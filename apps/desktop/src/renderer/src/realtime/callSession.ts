@@ -1,5 +1,7 @@
 import type { TokenResponse } from '@hostbridge/shared';
 import {
+  MAX_SHARERS,
+  MAX_WATCHED_SHARES,
   MediaFailureError,
   type CallError,
   type CallErrorKind,
@@ -38,12 +40,20 @@ export interface CallSessionApi {
   leave(): Promise<void>;
   toggleMicrophone(): Promise<void>;
   toggleCamera(): Promise<void>;
+  /** Starts sharing your screen. Refused with error 'too_many_sharers' when three already share. */
+  startShare(): Promise<void>;
+  stopShare(): Promise<void>;
+  /** Starts watching a remote share. A third at once is refused with error 'watch_limit'. */
+  watchShare(participantId: string): void;
+  unwatchShare(participantId: string): void;
 }
 
 const INITIAL: CallState = {
   status: 'idle',
   micEnabled: false,
   cameraEnabled: false,
+  sharing: false,
+  watching: [],
   participants: [],
   error: null,
 };
@@ -87,6 +97,10 @@ export class CallSession implements CallSessionApi {
   private readonly switchingOff = new Set<MediaDevice>();
   /** Incremented by join and leave, so a slow step from an old attempt is ignored. */
   private generation = 0;
+  /** True while this session itself stops the share, so its "ended" event is not an error. */
+  private stoppingShare = false;
+  /** The first share is watched without asking, once per run of shares. */
+  private autoWatched = false;
 
   constructor(private readonly deps: CallSessionDeps) {}
 
@@ -135,7 +149,7 @@ export class CallSession implements CallSessionApi {
     this.room = room;
     this.unsubscribers.push(
       room.onChange(() => {
-        if (this.room === room) this.set({ participants: room.snapshotParticipants() });
+        if (this.room === room) this.refresh(room);
       }),
       room.onStatus((event) => {
         if (this.room !== room) return;
@@ -146,6 +160,7 @@ export class CallSession implements CallSessionApi {
         else void this.connectionLost(room, 'connection_lost');
       }),
       room.onDeviceEnded((device) => this.deviceEnded(room, device)),
+      room.onShareEnded(() => this.shareEnded(room)),
     );
 
     try {
@@ -163,7 +178,8 @@ export class CallSession implements CallSessionApi {
       return;
     }
 
-    this.set({ status: 'connected', participants: room.snapshotParticipants() });
+    this.set({ status: 'connected' });
+    this.refresh(room);
     // Audio first: the microphone is enabled before the camera. A device that cannot be used
     // leaves the call running (you can still hear and see others) and shows a clear message.
     await this.setDevice('microphone', true);
@@ -186,6 +202,107 @@ export class CallSession implements CallSessionApi {
     await this.setDevice('camera', !this.state.cameraEnabled);
   }
 
+  async startShare(): Promise<void> {
+    const room = this.room;
+    if (!room || this.state.sharing || this.state.status !== 'connected') return;
+    if (this.state.participants.filter((p) => p.shareAvailable).length >= MAX_SHARERS) {
+      this.set({ error: { kind: 'too_many_sharers' } });
+      return;
+    }
+    try {
+      await room.setScreenShareEnabled(true);
+    } catch (error) {
+      if (this.room !== room) {
+        await room.disconnect().catch(() => undefined);
+        return;
+      }
+      // Cancelling the picker looks like a denied permission: that is not an error to show.
+      const cancelled = error instanceof MediaFailureError && error.kind === 'permission_denied';
+      this.set({ sharing: false, error: cancelled ? this.state.error : { kind: 'share_failed' } });
+      return;
+    }
+    if (this.room !== room) {
+      await room.disconnect().catch(() => undefined);
+      return;
+    }
+    this.set({ sharing: true, error: null });
+    this.refresh(room);
+  }
+
+  async stopShare(): Promise<void> {
+    const room = this.room;
+    if (!room || !this.state.sharing) return;
+    this.stoppingShare = true;
+    try {
+      await room.setScreenShareEnabled(false);
+    } catch {
+      // Nothing more can be done; the share is treated as stopped.
+    } finally {
+      this.stoppingShare = false;
+    }
+    if (this.room !== room) return;
+    this.set({ sharing: false });
+    this.refresh(room);
+  }
+
+  watchShare(participantId: string): void {
+    const room = this.room;
+    if (!room) return;
+    const { watching, participants } = this.state;
+    if (watching.includes(participantId)) return;
+    if (!participants.some((p) => p.id === participantId && !p.isLocal && p.shareAvailable)) return;
+    if (watching.length >= MAX_WATCHED_SHARES) {
+      this.set({ error: { kind: 'watch_limit' } });
+      return;
+    }
+    room.setShareSubscribed(participantId, true);
+    this.set({ watching: [...watching, participantId], error: null });
+    this.refresh(room);
+  }
+
+  unwatchShare(participantId: string): void {
+    const room = this.room;
+    if (!room || !this.state.watching.includes(participantId)) return;
+    room.setShareSubscribed(participantId, false);
+    this.autoWatched = true; // do not bring it back by itself
+    this.set({ watching: this.state.watching.filter((id) => id !== participantId) });
+    this.refresh(room);
+  }
+
+  /** Takes a fresh snapshot, drops watches whose share is gone, and auto-watches the first share. */
+  private refresh(room: RoomLike): void {
+    const participants = room.snapshotParticipants();
+    const available = new Set(
+      participants.filter((p) => !p.isLocal && p.shareAvailable).map((p) => p.id),
+    );
+    let watching = this.state.watching.filter((id) => available.has(id));
+    if (available.size === 0) this.autoWatched = false;
+    else if (!this.autoWatched && watching.length === 0) {
+      const first = [...available][0];
+      if (first !== undefined) {
+        this.autoWatched = true;
+        room.setShareSubscribed(first, true);
+        watching = [first];
+      }
+    }
+    const unchanged =
+      watching.length === this.state.watching.length &&
+      watching.every((id, i) => id === this.state.watching[i]);
+    this.set({
+      participants: participants.map((p) =>
+        watching.includes(p.id) || p.shareTrack === null ? p : { ...p, shareTrack: null },
+      ),
+      // The SDK keeps a share's track until its unsubscribe event arrives, so only watched shares show one.
+      ...(unchanged ? {} : { watching }),
+    });
+  }
+
+  private shareEnded(room: RoomLike): void {
+    if (this.room !== room || this.stoppingShare || !this.state.sharing) return;
+    this.set({ sharing: false, error: { kind: 'share_ended' } });
+    this.refresh(room);
+  }
+
   private async setDevice(device: MediaDevice, enabled: boolean): Promise<void> {
     const room = this.room;
     if (!room) return;
@@ -201,9 +318,9 @@ export class CallSession implements CallSessionApi {
       }
       this.set({
         [flag]: enabled,
-        participants: room.snapshotParticipants(),
         error: this.state.error?.device === device ? null : this.state.error,
       });
+      this.refresh(room);
     } catch (error) {
       if (this.room !== room) {
         await room.disconnect().catch(() => undefined);
@@ -221,11 +338,8 @@ export class CallSession implements CallSessionApi {
     if (this.room !== room || this.switchingOff.has(device)) return;
     const flag = device === 'microphone' ? 'micEnabled' : 'cameraEnabled';
     if (!this.state[flag]) return;
-    this.set({
-      [flag]: false,
-      participants: room.snapshotParticipants(),
-      error: { kind: 'device_lost', device },
-    });
+    this.set({ [flag]: false, error: { kind: 'device_lost', device } });
+    this.refresh(room);
   }
 
   private async connectionLost(room: RoomLike, kind: CallErrorKind): Promise<void> {

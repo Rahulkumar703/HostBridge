@@ -143,7 +143,7 @@ describe('POST /rooms/:code/token', () => {
     expect(video['room']).toBe(code);
     expect(video['roomJoin']).toBe(true);
     expect(video['canPublishData']).toBe(false);
-    expect(video['canPublishSources']).toEqual(['microphone', 'camera']);
+    expect(video['canPublishSources']).toEqual(['microphone', 'camera', 'screen_share']);
     for (const forbidden of ['roomAdmin', 'roomCreate', 'roomList', 'roomRecord']) {
       expect(video[forbidden] ?? false).toBe(false);
     }

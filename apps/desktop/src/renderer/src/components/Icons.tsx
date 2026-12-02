@@ -73,3 +73,13 @@ export function LogoMark() {
     </span>
   );
 }
+
+export function ScreenIcon({ off = false }: { off?: boolean }) {
+  return (
+    <Svg>
+      <rect x="3" y="4" width="18" height="12" rx="2.5" />
+      <path d="M8 20h8M12 16v4" />
+      {off && <path d="M9 10l3-3 3 3M12 7v6" />}
+    </Svg>
+  );
+}

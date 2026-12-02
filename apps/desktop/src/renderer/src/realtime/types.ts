@@ -21,7 +21,15 @@ export type CallErrorKind =
   | 'signed_out'
   | 'token_unreachable'
   | 'connect_failed'
-  | 'connection_lost';
+  | 'connection_lost'
+  /** Three people already share; a fourth share is refused on this side. */
+  | 'too_many_sharers'
+  /** Two shares are already being watched; a third watch request is refused. */
+  | 'watch_limit'
+  /** Starting the share failed for a reason other than the person cancelling. */
+  | 'share_failed'
+  /** The share stopped by itself (the OS or the shared window ended it). */
+  | 'share_ended';
 
 export interface CallError {
   kind: CallErrorKind;
@@ -51,12 +59,24 @@ export interface ParticipantView {
   videoTrack: AttachableTrack | null;
   /** Remote participants only. Local audio is never played back (no echo). */
   audioTrack: AttachableTrack | null;
+  /** This person has a screen share running (also true for you while you share). */
+  shareAvailable: boolean;
+  /** The share video, only for a remote share that is being watched (subscribed). Never your own. */
+  shareTrack: AttachableTrack | null;
 }
+
+/** Most shares one person can watch at once, and most people who can share at once. */
+export const MAX_WATCHED_SHARES = 2;
+export const MAX_SHARERS = 3;
 
 export interface CallState {
   status: ConnectionStatus;
   micEnabled: boolean;
   cameraEnabled: boolean;
+  /** You are sharing your screen. */
+  sharing: boolean;
+  /** Ids of the participants whose share you are watching (at most MAX_WATCHED_SHARES). */
+  watching: string[];
   participants: ParticipantView[];
   error: CallError | null;
 }
@@ -81,6 +101,12 @@ export interface RoomLike {
   /** Throws MediaFailureError when the device cannot be used. */
   setMicrophoneEnabled(enabled: boolean): Promise<void>;
   setCameraEnabled(enabled: boolean): Promise<void>;
+  /** Starts or stops your screen share (no audio). Throws MediaFailureError on failure. */
+  setScreenShareEnabled(enabled: boolean): Promise<void>;
+  /** Subscribes to or drops one remote participant's screen share. */
+  setShareSubscribed(participantId: string, subscribed: boolean): void;
+  /** Called when your own share track ends by itself (the OS or the shared window ended it). */
+  onShareEnded(listener: () => void): () => void;
   snapshotParticipants(): ParticipantView[];
   /** Called when participants or their tracks change. Returns an unsubscribe function. */
   onChange(listener: () => void): () => void;

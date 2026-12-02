@@ -32,6 +32,14 @@ export function describeError(error: CallError): string {
       return 'Could not connect to the call server. Try again.';
     case 'connection_lost':
       return 'The connection to the call was lost.';
+    case 'too_many_sharers':
+      return 'Three people are already sharing their screens. Ask one of them to stop, then try again.';
+    case 'watch_limit':
+      return 'You can watch two shared screens at a time. Stop watching one to watch another.';
+    case 'share_failed':
+      return 'Could not start sharing your screen. Try again.';
+    case 'share_ended':
+      return 'Screen sharing stopped.';
     default:
       return 'Something went wrong. Try again.';
   }

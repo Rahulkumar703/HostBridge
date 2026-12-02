@@ -1,4 +1,5 @@
 import { mkdtempSync } from 'node:fs';
+import { cleanLocalDatabase } from './global-setup';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -78,6 +79,7 @@ export async function joinCall(page: Page, name: string, code: string): Promise<
 /** Creates an account through the screens (test accounts use e2e- emails, see global-setup). */
 export async function registerAccount(page: Page, name: string): Promise<void> {
   const email = `e2e-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
+  await page.getByRole('button', { name: 'Sign in to create rooms' }).click();
   await page.getByRole('button', { name: 'Create an account' }).click();
   await page.getByLabel('Your name', { exact: true }).last().fill(name);
   await page.getByLabel('Email').fill(email);
@@ -88,6 +90,7 @@ export async function registerAccount(page: Page, name: string): Promise<void> {
 
 /** Signs in as a new account, creates a room and joins it. Returns the room code. */
 export async function ownerCreatesRoom(page: Page, name: string): Promise<string> {
+  await cleanLocalDatabase(); // registration is rate limited per run; start each test fresh
   await registerAccount(page, name);
   await page.getByRole('button', { name: 'Create room' }).click();
   const call = page.getByRole('region', { name: 'Call' });

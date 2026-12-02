@@ -8,6 +8,11 @@ import { join } from 'node:path';
  * is never printed.
  */
 export default async function globalSetup(): Promise<void> {
+  await checkLiveKit();
+  await cleanLocalDatabase();
+}
+
+async function checkLiveKit(): Promise<void> {
   try {
     const response = await fetch('http://127.0.0.1:7880/');
     if (!response.ok) throw new Error(`status ${response.status}`);
@@ -17,7 +22,10 @@ export default async function globalSetup(): Promise<void> {
         'Start Docker Desktop and run "pnpm services:up", then try again.',
     );
   }
+}
 
+/** Removes e2e accounts and clears rate limits. Safe to call between tests (register is limited per run). */
+export async function cleanLocalDatabase(): Promise<void> {
   const apiDir = join(__dirname, '..', '..', 'api');
   process.loadEnvFile(join(apiDir, '.env.local'));
   const url = process.env['DATABASE_URL'];

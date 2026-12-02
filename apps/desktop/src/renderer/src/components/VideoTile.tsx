@@ -61,3 +61,39 @@ export function RemoteAudio({ participant }: { participant: ParticipantView }) {
 
   return track ? <audio ref={audioRef} autoPlay data-testid={`audio-${participant.id}`} /> : null;
 }
+
+/** A watched screen share. Only rendered while the viewer chose Watch, so nothing is decoded otherwise. */
+export function ShareTile({
+  participant,
+  onUnwatch,
+}: {
+  participant: ParticipantView;
+  onUnwatch(): void;
+}) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const track = participant.shareTrack;
+
+  useEffect(() => {
+    const element = videoRef.current;
+    if (!element || !track) return;
+    track.attach(element);
+    return () => {
+      track.detach(element);
+    };
+  }, [track]);
+
+  return (
+    <figure
+      aria-label={`Screen share of ${participant.name}`}
+      className="card relative aspect-video overflow-hidden rounded-[1.25rem]"
+    >
+      <video ref={videoRef} autoPlay playsInline muted className="h-full w-full object-contain" />
+      <figcaption className="absolute bottom-3 left-3 flex items-center gap-3 rounded-full bg-black/60 px-3 py-1 text-sm backdrop-blur">
+        {participant.name}&apos;s screen
+        <button type="button" onClick={onUnwatch} className="font-semibold text-accent">
+          Stop watching
+        </button>
+      </figcaption>
+    </figure>
+  );
+}

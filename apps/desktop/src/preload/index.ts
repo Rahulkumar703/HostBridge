@@ -2,6 +2,9 @@ import { contextBridge, ipcRenderer } from 'electron';
 import {
   appConfigSchema,
   appInfoSchema,
+  captureSourceIdSchema,
+  captureSourcesResultSchema,
+  selectCaptureSourceResultSchema,
   IPC,
   loadRefreshTokenResultSchema,
   refreshTokenPayloadSchema,
@@ -22,6 +25,12 @@ const api: HostBridgeApi = {
   clearRefreshToken: async () => {
     await ipcRenderer.invoke(IPC.clearRefreshToken);
   },
+  listCaptureSources: async () =>
+    captureSourcesResultSchema.parse(await ipcRenderer.invoke(IPC.listCaptureSources)),
+  selectCaptureSource: async (id) =>
+    selectCaptureSourceResultSchema.parse(
+      await ipcRenderer.invoke(IPC.selectCaptureSource, captureSourceIdSchema.parse(id)),
+    ),
 };
 
 contextBridge.exposeInMainWorld('hostbridge', api);

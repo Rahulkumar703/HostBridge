@@ -1,13 +1,19 @@
 import type { CallState } from '../realtime/types';
 import { describeStatus } from '../realtime/errorMessages';
-import { CameraIcon, MicIcon, PhoneDownIcon } from './Icons';
-import { RemoteAudio, VideoTile } from './VideoTile';
+import { useState } from 'react';
+import { CameraIcon, MicIcon, PhoneDownIcon, ScreenIcon } from './Icons';
+import { SourcePicker } from './SourcePicker';
+import { RemoteAudio, ShareTile, VideoTile } from './VideoTile';
 
 interface CallViewProps {
   state: CallState;
   roomCode: string;
   onToggleMicrophone(): void;
   onToggleCamera(): void;
+  onStartShare(): void;
+  onStopShare(): void;
+  onWatch(participantId: string): void;
+  onUnwatch(participantId: string): void;
   onLeave(): void;
 }
 
@@ -21,9 +27,15 @@ export function CallView({
   roomCode,
   onToggleMicrophone,
   onToggleCamera,
+  onStartShare,
+  onStopShare,
+  onWatch,
+  onUnwatch,
   onLeave,
 }: CallViewProps) {
   const remote = state.participants.filter((participant) => !participant.isLocal);
+  const [picking, setPicking] = useState(false);
+  const sharers = remote.filter((participant) => participant.shareAvailable);
 
   const count = state.participants.length;
   const cols =
@@ -43,6 +55,48 @@ export function CallView({
           {describeStatus(state.status)}
         </p>
       </div>
+
+      {state.sharing && (
+        <p className="pill mx-auto border-accent text-accent">
+          <span aria-hidden className="dot bg-accent" />
+          You are sharing your screen
+          <button type="button" onClick={onStopShare} className="font-semibold underline">
+            Stop sharing
+          </button>
+        </p>
+      )}
+
+      {sharers.length > 0 && (
+        <div
+          aria-label="Screen shares"
+          className="mx-auto grid w-full max-w-5xl gap-4 sm:grid-cols-2"
+        >
+          {sharers.map((participant) =>
+            participant.shareTrack ? (
+              <ShareTile
+                key={participant.id}
+                participant={participant}
+                onUnwatch={() => onUnwatch(participant.id)}
+              />
+            ) : (
+              <div
+                key={participant.id}
+                className="card flex items-center justify-between gap-4 p-5"
+              >
+                <span className="truncate">{participant.name} is sharing their screen</span>
+                <button
+                  type="button"
+                  onClick={() => onWatch(participant.id)}
+                  aria-label={`Watch ${participant.name}'s screen`}
+                  className="btn btn-secondary"
+                >
+                  Watch
+                </button>
+              </div>
+            ),
+          )}
+        </div>
+      )}
 
       <div className={`mx-auto grid w-full max-w-5xl grid-cols-1 gap-4 ${cols}`}>
         {state.participants.map((participant) => (
@@ -78,6 +132,16 @@ export function CallView({
         </button>
         <button
           type="button"
+          onClick={state.sharing ? onStopShare : () => setPicking(true)}
+          aria-pressed={state.sharing}
+          aria-label={state.sharing ? 'Stop sharing' : 'Share screen'}
+          title={state.sharing ? 'Stop sharing' : 'Share screen'}
+          className={`ctl ${state.sharing ? 'ctl-on' : ''}`}
+        >
+          <ScreenIcon off={state.sharing} />
+        </button>
+        <button
+          type="button"
           onClick={onLeave}
           aria-label="Leave"
           title="Leave"
@@ -101,6 +165,15 @@ export function CallView({
           Camera: {state.cameraEnabled ? 'sending' : 'off'}
         </span>
       </div>
+      {picking && (
+        <SourcePicker
+          onClose={() => setPicking(false)}
+          onChosen={() => {
+            setPicking(false);
+            onStartShare();
+          }}
+        />
+      )}
     </section>
   );
 }

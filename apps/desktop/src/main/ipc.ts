@@ -1,6 +1,14 @@
-import { app, ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
+import {
+  app,
+  desktopCapturer,
+  ipcMain,
+  session,
+  type BrowserWindow,
+  type IpcMainInvokeEvent,
+} from 'electron';
 import {
   APP_NAME,
+  captureSourceIdSchema,
   IPC,
   noPayloadSchema,
   refreshTokenPayloadSchema,
@@ -8,7 +16,8 @@ import {
 } from '@hostbridge/shared';
 import type { RuntimeConfig } from './config';
 import type { SecureStore } from './secure-store';
-import { getDevUrl, isTrustedSender } from './trust';
+import { createCaptureSelection } from './capture-selection';
+import { getDevUrl, isTrustedSender, isTrustedUrl } from './trust';
 
 /**
  * Registers one IPC channel. Every call is checked: the sender must be the main frame of the
@@ -35,6 +44,43 @@ function handle<I, O>(
   });
 }
 
+const THUMBNAIL_SIZE = { width: 320, height: 180 };
+
+/** Capture source listing, one-time selection, and the display-media grant (SEC-04). */
+function registerCapture(win: BrowserWindow): void {
+  const selection = createCaptureSelection();
+
+  handle(win, IPC.listCaptureSources, noPayloadSchema, async () => {
+    const own = win.getMediaSourceId();
+    const found = await desktopCapturer.getSources({
+      types: ['screen', 'window'],
+      thumbnailSize: THUMBNAIL_SIZE,
+    });
+    const sources = found
+      .filter((s) => s.id !== own && !s.thumbnail.isEmpty())
+      .map((s) => ({
+        id: s.id,
+        name: s.name,
+        kind: s.id.startsWith('screen:') ? ('screen' as const) : ('window' as const),
+        thumbnail: s.thumbnail.toDataURL(),
+      }));
+    selection.setListed(sources);
+    return sources;
+  });
+
+  handle(win, IPC.selectCaptureSource, captureSourceIdSchema, (id) => selection.select(id));
+
+  // Grants only the stored one-time selection, video only. Anything else is denied.
+  session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
+    const picked = selection.take();
+    if (!picked || !isTrustedUrl(request.securityOrigin, getDevUrl(app.isPackaged))) {
+      callback(null);
+      return;
+    }
+    callback({ video: { id: picked.id, name: picked.name } });
+  });
+}
+
 export function registerIpcHandlers(
   win: BrowserWindow,
   config: RuntimeConfig,
@@ -51,6 +97,8 @@ export function registerIpcHandlers(
     apiUrl: config.apiUrl,
     livekitUrl: config.livekitUrl,
   }));
+
+  registerCapture(win);
 
   handle(win, IPC.saveRefreshToken, refreshTokenPayloadSchema, (token) => store.save(token));
   handle(win, IPC.loadRefreshToken, noPayloadSchema, () => store.load());

@@ -7,6 +7,8 @@ export const IPC = {
   saveRefreshToken: 'auth:saveRefreshToken',
   loadRefreshToken: 'auth:loadRefreshToken',
   clearRefreshToken: 'auth:clear',
+  listCaptureSources: 'capture:listSources',
+  selectCaptureSource: 'capture:selectSource',
 } as const;
 
 /** Anything with a `parse` method that throws on invalid input (a Zod schema fits). */
@@ -46,6 +48,21 @@ export const refreshTokenPayloadSchema = z.string().min(20).max(200);
 export const saveRefreshTokenResultSchema = z.boolean();
 export const loadRefreshTokenResultSchema = z.string().min(20).max(200).nullable();
 
+/** A screen or window the user can share. The thumbnail is a small `data:image/` URL. */
+export const captureSourceSchema = z.object({
+  id: z.string().min(1).max(200),
+  name: z.string().max(500),
+  kind: z.enum(['screen', 'window']),
+  thumbnail: z.string().max(500_000).startsWith('data:image/'),
+});
+export type CaptureSource = z.infer<typeof captureSourceSchema>;
+export const captureSourcesResultSchema = z.array(captureSourceSchema).max(100);
+
+/** Id of a source returned by the last listing. The main process rejects any other id. */
+export const captureSourceIdSchema = z.string().min(1).max(200);
+/** True if the selection was stored (valid for a few seconds, one use). */
+export const selectCaptureSourceResultSchema = z.boolean();
+
 /** The only object the preload script exposes to the renderer (`window.hostbridge`). */
 export interface HostBridgeApi {
   getAppInfo(): Promise<AppInfo>;
@@ -53,4 +70,7 @@ export interface HostBridgeApi {
   saveRefreshToken(token: string): Promise<boolean>;
   loadRefreshToken(): Promise<string | null>;
   clearRefreshToken(): Promise<void>;
+  listCaptureSources(): Promise<CaptureSource[]>;
+  /** Resolves true if stored. The next getDisplayMedia call within ~10 s gets this source. */
+  selectCaptureSource(id: string): Promise<boolean>;
 }

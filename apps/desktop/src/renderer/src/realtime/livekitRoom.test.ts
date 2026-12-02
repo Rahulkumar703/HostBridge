@@ -13,9 +13,12 @@ vi.mock('livekit-client', () => {
       getTrackPublication: () => undefined,
       setMicrophoneEnabled: vi.fn(async () => undefined),
       setCameraEnabled: vi.fn(async () => undefined),
+      setScreenShareEnabled: vi.fn(async () => undefined),
     };
     remoteParticipants = new Map<string, unknown>();
-    connect = vi.fn(async () => undefined);
+    connect = vi.fn<(url: string, token: string, options: unknown) => Promise<void>>(
+      async () => undefined,
+    );
     disconnect = vi.fn(async () => undefined);
     constructor(options: unknown) {
       this.options = options;
@@ -45,11 +48,20 @@ vi.mock('livekit-client', () => {
       TrackUnmuted: 'trackUnmuted',
       LocalTrackPublished: 'localTrackPublished',
       LocalTrackUnpublished: 'localTrackUnpublished',
+      TrackPublished: 'trackPublished',
+      TrackUnpublished: 'trackUnpublished',
       Reconnecting: 'reconnecting',
       Reconnected: 'reconnected',
       Disconnected: 'disconnected',
     },
-    Track: { Source: { Camera: 'camera', Microphone: 'microphone' } },
+    Track: {
+      Source: {
+        Camera: 'camera',
+        Microphone: 'microphone',
+        ScreenShare: 'screen_share',
+        ScreenShareAudio: 'screen_share_audio',
+      },
+    },
     TrackEvent: { Ended: 'ended' },
     DisconnectReason: { PARTICIPANT_REMOVED: 'REMOVED', ROOM_DELETED: 'DELETED' },
     VideoPresets: { h720: { resolution: { width: 1280, height: 720, frameRate: 30 } } },
@@ -72,6 +84,7 @@ type MockRoomType = {
   localParticipant: Record<string, ReturnType<typeof vi.fn>> & Record<string, unknown>;
   remoteParticipants: Map<string, unknown>;
   disconnect: ReturnType<typeof vi.fn>;
+  connect: ReturnType<typeof vi.fn>;
   emit(event: string, ...args: unknown[]): void;
 };
 const mockRoom = () => (Room as unknown as { last: MockRoomType }).last;
@@ -80,7 +93,7 @@ const track = () => ({ attach: vi.fn(), detach: vi.fn() });
 const participant = (
   identity: string,
   name: string | undefined,
-  publications: Record<string, { track?: unknown; isMuted: boolean }>,
+  publications: Record<string, { track?: unknown; isMuted: boolean; setSubscribed?: () => void }>,
 ) => ({
   identity,
   name,
@@ -143,6 +156,8 @@ describe('createLiveKitRoom', () => {
       'participantConnected',
       'participantDisconnected',
       'participantNameChanged',
+      'trackPublished',
+      'trackUnpublished',
       'trackSubscribed',
       'trackUnsubscribed',
       'trackMuted',
@@ -228,7 +243,9 @@ describe('createLiveKitRoom', () => {
       getTrackPublication: (source: string) =>
         source === 'camera'
           ? { track: localVideo, isMuted: false }
-          : { track: localAudio, isMuted: false },
+          : source === 'microphone'
+            ? { track: localAudio, isMuted: false }
+            : undefined,
     });
     mockRoom().remoteParticipants.set(
       'sam',
@@ -249,5 +266,94 @@ describe('createLiveKitRoom', () => {
     expect(sam?.videoTrack).toBe(remoteVideo);
     expect(sam?.audioTrack).toBe(remoteAudio);
     expect(kim).toMatchObject({ name: 'Guest', videoTrack: null, audioTrack: null });
+  });
+  it('connects without auto-subscribe and subscribes to audio and camera but not to shares', async () => {
+    const room = createLiveKitRoom();
+    const pub = (source: string) => ({ source, setSubscribed: vi.fn() });
+    const existing = [pub('microphone'), pub('screen_share')];
+    mockRoom().remoteParticipants.set('sam', {
+      identity: 'sam',
+      trackPublications: new Map(existing.map((p, i) => [String(i), p])),
+    });
+    await room.connect('ws://x', 'jwt');
+    expect(mockRoom().connect).toHaveBeenCalledWith('ws://x', 'jwt', { autoSubscribe: false });
+    expect(existing[0]?.setSubscribed).toHaveBeenCalledWith(true);
+    expect(existing[1]?.setSubscribed).not.toHaveBeenCalled();
+
+    const camera = pub('camera');
+    const share = pub('screen_share');
+    const shareAudio = pub('screen_share_audio');
+    for (const p of [camera, share, shareAudio]) mockRoom().emit('trackPublished', p);
+    expect(camera.setSubscribed).toHaveBeenCalledWith(true);
+    expect(share.setSubscribed).not.toHaveBeenCalled();
+    expect(shareAudio.setSubscribed).not.toHaveBeenCalled();
+
+    await room.disconnect();
+    const later = pub('camera');
+    mockRoom().emit('trackPublished', later);
+    expect(later.setSubscribed).not.toHaveBeenCalled();
+  });
+
+  it('shares the screen at detail quality, 15 fps, 1080p, 1.5 Mbps and without audio', async () => {
+    const room = createLiveKitRoom();
+    await room.setScreenShareEnabled(true);
+    expect(mockRoom().localParticipant['setScreenShareEnabled']).toHaveBeenCalledWith(
+      true,
+      {
+        audio: false,
+        contentHint: 'detail',
+        resolution: { width: 1920, height: 1080, frameRate: 15 },
+      },
+      { screenShareEncoding: { maxBitrate: 1_500_000, maxFramerate: 15 }, simulcast: false },
+    );
+    await room.setScreenShareEnabled(false);
+    expect(mockRoom().localParticipant['setScreenShareEnabled']).toHaveBeenLastCalledWith(false);
+  });
+
+  it('subscribes to and drops one remote share, and shows tracks only for remote shares', () => {
+    const room = createLiveKitRoom();
+    const shareTrack = track();
+    const setSubscribed = vi.fn();
+    mockRoom().remoteParticipants.set(
+      'sam',
+      participant('sam', 'Sam', {
+        screen_share: { track: shareTrack, isMuted: false, setSubscribed },
+      }),
+    );
+    mockRoom().remoteParticipants.set(
+      'kim',
+      participant('kim', 'Kim', { screen_share: { isMuted: false } }),
+    );
+    Object.assign(mockRoom().localParticipant, {
+      getTrackPublication: (source: string) =>
+        source === 'screen_share' ? { track: track(), isMuted: false } : undefined,
+    });
+    room.setShareSubscribed('sam', true);
+    room.setShareSubscribed('sam', false);
+    room.setShareSubscribed('nobody', true); // unknown id: ignored
+    expect(setSubscribed.mock.calls).toEqual([[true], [false]]);
+
+    const [me, sam, kim] = room.snapshotParticipants();
+    expect(me).toMatchObject({ shareAvailable: true, shareTrack: null });
+    expect(sam?.shareTrack).toBe(shareTrack);
+    expect(kim).toMatchObject({ shareAvailable: true, shareTrack: null });
+  });
+
+  it('reports your own share ending by itself, and stops listening on unsubscribe', () => {
+    const room = createLiveKitRoom();
+    const ended = vi.fn();
+    const unsubscribe = room.onShareEnded(ended);
+    const handlers = new Set<() => void>();
+    const screen = {
+      on: (_e: string, h: () => void) => handlers.add(h),
+      off: (_e: string, h: () => void) => handlers.delete(h),
+    };
+    mockRoom().emit('localTrackPublished', { source: 'screen_share', track: screen });
+    mockRoom().emit('localTrackPublished', { source: 'camera', track: screen });
+    expect(handlers.size).toBe(1);
+    handlers.forEach((h) => h());
+    expect(ended).toHaveBeenCalledTimes(1);
+    unsubscribe();
+    expect(handlers.size).toBe(0);
   });
 });

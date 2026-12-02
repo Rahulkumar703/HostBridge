@@ -24,7 +24,10 @@ const view = (id: string, isLocal = false): ParticipantView => ({
   isLocal,
   videoTrack: null,
   audioTrack: null,
+  shareAvailable: false,
+  shareTrack: null,
 });
+const sharer = (id: string): ParticipantView => ({ ...view(id), shareAvailable: true });
 
 class FakeRoom implements RoomLike {
   calls: string[] = [];
@@ -39,6 +42,9 @@ class FakeRoom implements RoomLike {
   connectGate: Promise<void> | null = null;
   micFailure: MediaFailureKind | null = null;
   cameraFailure: MediaFailureKind | null = null;
+  shareFailure: MediaFailureKind | null = null;
+  shareEndedListeners = new Set<() => void>();
+  subscriptions: string[] = [];
 
   async connect(url: string): Promise<void> {
     this.calls.push(`connect:${url}`);
@@ -57,6 +63,17 @@ class FakeRoom implements RoomLike {
   async setCameraEnabled(enabled: boolean): Promise<void> {
     this.calls.push(`camera:${enabled}`);
     if (enabled && this.cameraFailure) throw new MediaFailureError(this.cameraFailure);
+  }
+  async setScreenShareEnabled(enabled: boolean): Promise<void> {
+    this.calls.push(`share:${enabled}`);
+    if (enabled && this.shareFailure) throw new MediaFailureError(this.shareFailure);
+  }
+  setShareSubscribed(id: string, subscribed: boolean): void {
+    this.subscriptions.push(`${subscribed ? '+' : '-'}${id}`);
+  }
+  onShareEnded(listener: () => void): () => void {
+    this.shareEndedListeners.add(listener);
+    return () => this.shareEndedListeners.delete(listener);
   }
   snapshotParticipants(): ParticipantView[] {
     return this.participants;
@@ -469,5 +486,141 @@ describe('subscription', () => {
   it('returns the same state object while nothing changes', () => {
     const { session } = setup();
     expect(session.getState()).toBe(session.getState());
+  });
+});
+
+describe('screen sharing', () => {
+  it('starts and stops your share', async () => {
+    const { room, session } = setup();
+    await session.join(params);
+    await session.startShare();
+    expect(session.getState().sharing).toBe(true);
+    await session.stopShare();
+    expect(session.getState().sharing).toBe(false);
+    expect(room.calls.filter((c) => c.startsWith('share:'))).toEqual(['share:true', 'share:false']);
+    expect(session.getState().error).toBeNull();
+  });
+
+  it('refuses a fourth sharer with a clear error and does not ask for capture', async () => {
+    const { room, session } = setup((r) => {
+      r.participants = [view('me', true), sharer('a'), sharer('b'), sharer('c')];
+    });
+    await session.join(params);
+    await session.startShare();
+    expect(session.getState()).toMatchObject({
+      sharing: false,
+      error: { kind: 'too_many_sharers' },
+    });
+    expect(room.calls).not.toContain('share:true');
+  });
+
+  it('lets a third person share when two already do', async () => {
+    const { session } = setup((r) => {
+      r.participants = [view('me', true), sharer('a'), sharer('b')];
+    });
+    await session.join(params);
+    await session.startShare();
+    expect(session.getState().sharing).toBe(true);
+  });
+
+  it('stays quiet when the person cancels the picker, and reports other failures', async () => {
+    const { room, session } = setup((r) => {
+      r.shareFailure = 'permission_denied';
+    });
+    await session.join(params);
+    await session.startShare();
+    expect(session.getState()).toMatchObject({ sharing: false, error: null });
+    room.shareFailure = 'unknown';
+    await session.startShare();
+    expect(session.getState().error).toEqual({ kind: 'share_failed' });
+  });
+
+  it('shows a message when the OS ends the capture, but not when you stop it yourself', async () => {
+    const { room, session } = setup();
+    await session.join(params);
+    await session.startShare();
+    for (const listener of [...room.shareEndedListeners]) listener();
+    expect(session.getState()).toMatchObject({ sharing: false, error: { kind: 'share_ended' } });
+
+    await session.startShare();
+    expect(session.getState().error).toBeNull();
+    await session.stopShare();
+    for (const listener of [...room.shareEndedListeners]) listener();
+    expect(session.getState().error).toBeNull();
+  });
+
+  it('stops sharing and removes the share listener when leaving', async () => {
+    const { room, session } = setup();
+    await session.join(params);
+    await session.startShare();
+    await session.leave();
+    expect(room.calls).toContain('disconnect'); // disconnect stops the local share track
+    expect(room.shareEndedListeners.size).toBe(0);
+    expect(session.getState()).toMatchObject({ sharing: false, watching: [] });
+  });
+
+  it('auto-watches only the first share, and lets you add one more', async () => {
+    const { room, session } = setup();
+    await session.join(params);
+    room.participants = [view('me', true), sharer('a')];
+    room.emitChange();
+    expect(session.getState().watching).toEqual(['a']);
+    room.participants = [view('me', true), sharer('a'), sharer('b'), sharer('c')];
+    room.emitChange();
+    expect(session.getState().watching).toEqual(['a']);
+    session.watchShare('b');
+    expect(session.getState().watching).toEqual(['a', 'b']);
+    expect(room.subscriptions).toEqual(['+a', '+b']);
+  });
+
+  it('refuses a third watched share with a flag the screen can show', async () => {
+    const { room, session } = setup();
+    await session.join(params);
+    room.participants = [view('me', true), sharer('a'), sharer('b'), sharer('c')];
+    room.emitChange();
+    session.watchShare('b');
+    session.watchShare('c');
+    expect(session.getState().watching).toEqual(['a', 'b']);
+    expect(session.getState().error).toEqual({ kind: 'watch_limit' });
+    expect(room.subscriptions).not.toContain('+c');
+  });
+
+  it('never exposes a share track for a share that is not being watched', async () => {
+    const { room, session } = setup();
+    await session.join(params);
+    const track = { attach: () => undefined, detach: () => undefined } as never;
+    // The SDK keeps the old track on the publication until the unsubscribe event arrives.
+    room.participants = [view('me', true), { ...sharer('a'), shareTrack: track }];
+    room.emitChange();
+    session.unwatchShare('a');
+    const shown = session.getState().participants.find((p) => p.id === 'a');
+    expect(shown?.shareAvailable).toBe(true);
+    expect(shown?.shareTrack).toBeNull();
+  });
+
+  it('unwatching drops the subscription and does not auto-watch again', async () => {
+    const { room, session } = setup();
+    await session.join(params);
+    room.participants = [view('me', true), sharer('a')];
+    room.emitChange();
+    session.unwatchShare('a');
+    room.emitChange();
+    expect(session.getState().watching).toEqual([]);
+    expect(room.subscriptions).toEqual(['+a', '-a']);
+    session.watchShare('a');
+    expect(session.getState().watching).toEqual(['a']);
+  });
+
+  it('forgets a watched share when the sharer stops, and ignores unknown or own shares', async () => {
+    const { room, session } = setup();
+    await session.join(params);
+    room.participants = [view('me', true), sharer('a')];
+    room.emitChange();
+    session.watchShare('ghost');
+    session.watchShare('me');
+    expect(session.getState().watching).toEqual(['a']);
+    room.participants = [view('me', true), view('a')];
+    room.emitChange();
+    expect(session.getState().watching).toEqual([]);
   });
 });

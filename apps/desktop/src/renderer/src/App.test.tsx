@@ -13,6 +13,8 @@ const IDLE: CallState = {
   status: 'idle',
   micEnabled: false,
   cameraEnabled: false,
+  sharing: false,
+  watching: [],
   participants: [],
   error: null,
 };
@@ -24,6 +26,10 @@ class FakeSession implements CallSessionApi {
   leave = vi.fn(async () => undefined);
   toggleMicrophone = vi.fn(async () => undefined);
   toggleCamera = vi.fn(async () => undefined);
+  startShare = vi.fn(async () => undefined);
+  stopShare = vi.fn(async () => undefined);
+  watchShare = vi.fn();
+  unwatchShare = vi.fn();
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
     return () => {
@@ -99,6 +105,8 @@ function setBridge(overrides: Partial<HostBridgeApi> = {}): void {
     saveRefreshToken: async () => true,
     loadRefreshToken: async () => null,
     clearRefreshToken: async () => undefined,
+    listCaptureSources: async () => [],
+    selectCaptureSource: async () => true,
     ...overrides,
   };
   Object.defineProperty(window, 'hostbridge', { value: api, configurable: true });
@@ -114,6 +122,8 @@ const person = (
   isLocal,
   videoTrack: null,
   audioTrack: null,
+  shareAvailable: false,
+  shareTrack: null,
   ...extra,
 });
 
@@ -247,6 +257,34 @@ describe('call screen', () => {
     expect(session.toggleMicrophone).toHaveBeenCalledTimes(1);
     expect(session.toggleCamera).toHaveBeenCalledTimes(1);
     expect(session.leave).toHaveBeenCalledTimes(1);
+  });
+
+  it('shares through the picker, and watches a share only after Watch', async () => {
+    setBridge({
+      listCaptureSources: async () => [
+        {
+          id: 'screen:1:0',
+          name: 'Entire screen',
+          kind: 'screen',
+          thumbnail: 'data:image/png;base64,AA',
+        },
+      ],
+    });
+    renderApp();
+    session.set(
+      inCall({ participants: [person('Rahul', true), { ...person('Sam'), shareAvailable: true }] }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: "Watch Sam's screen" }));
+    expect(session.watchShare).toHaveBeenCalledWith(person('Sam').id);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Share screen' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Entire screen/ }));
+    await waitFor(() => expect(session.startShare).toHaveBeenCalledTimes(1));
+
+    session.set({ sharing: true });
+    expect(screen.getByText('You are sharing your screen')).toBeTruthy();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Stop sharing' })[0]!);
+    expect(session.stopShare).toHaveBeenCalledTimes(1);
   });
 
   it('shows the off state clearly', () => {

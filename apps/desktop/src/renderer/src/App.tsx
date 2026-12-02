@@ -171,6 +171,10 @@ export default function App({ session, auth, rooms }: AppProps) {
             roomCode={roomCode}
             onToggleMicrophone={() => void session.toggleMicrophone()}
             onToggleCamera={() => void session.toggleCamera()}
+            onStartShare={() => void session.startShare()}
+            onStopShare={() => void session.stopShare()}
+            onWatch={(id) => session.watchShare(id)}
+            onUnwatch={(id) => session.unwatchShare(id)}
             onLeave={() => void session.leave()}
           />
           {ownedCode !== null && ownedCode === roomCode && account.user && (

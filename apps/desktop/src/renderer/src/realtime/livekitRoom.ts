@@ -23,6 +23,8 @@ const CHANGE_EVENTS = [
   RoomEvent.ParticipantConnected,
   RoomEvent.ParticipantDisconnected,
   RoomEvent.ParticipantNameChanged,
+  RoomEvent.TrackPublished,
+  RoomEvent.TrackUnpublished,
   RoomEvent.TrackSubscribed,
   RoomEvent.TrackUnsubscribed,
   RoomEvent.TrackMuted,
@@ -75,10 +77,34 @@ async function guardDevice(action: () => Promise<unknown>): Promise<void> {
   }
 }
 
+/** Screen shares: 5 to 15 fps, "detail" hint, at most 1080p and about 1.5 Mbps, no audio. */
+const SHARE_CAPTURE = {
+  audio: false,
+  contentHint: 'detail',
+  resolution: { width: 1920, height: 1080, frameRate: 15 },
+} as const;
+const SHARE_PUBLISH = {
+  screenShareEncoding: { maxBitrate: 1_500_000, maxFramerate: 15 },
+  simulcast: false,
+} as const;
+
+interface SubscribablePublication {
+  source?: string;
+  setSubscribed(subscribed: boolean): void;
+}
+
+function isShareSource(source: string | undefined): boolean {
+  return source === Track.Source.ScreenShare || source === Track.Source.ScreenShareAudio;
+}
+
 function toView(participant: Participant, isLocal: boolean): ParticipantView {
   const camera = participant.getTrackPublication(Track.Source.Camera);
   const microphone = participant.getTrackPublication(Track.Source.Microphone);
+  const share = participant.getTrackPublication(Track.Source.ScreenShare);
   return {
+    shareAvailable: !!share,
+    // Your own share is never shown back to you (no mirror effect, no extra decoding).
+    shareTrack: !isLocal && share?.track ? (share.track as AttachableTrack) : null,
     id: participant.identity,
     name: participant.name || 'Guest',
     isLocal,
@@ -104,6 +130,15 @@ export function createLiveKitRoom(): RoomLike {
   });
   const emitter = room as unknown as LooseEmitter;
 
+  // autoSubscribe is off: audio and camera are subscribed here, a screen share only on request.
+  const subscribeUnlessShare = (publication: SubscribablePublication): void => {
+    if (isShareSource(publication.source)) return;
+    publication.setSubscribed(true);
+  };
+  const onTrackPublished = (publication: SubscribablePublication) =>
+    subscribeUnlessShare(publication);
+  const stopAutoSubscribing = () => emitter.off(RoomEvent.TrackPublished, onTrackPublished);
+
   const listen = (events: readonly string[], handler: () => void): (() => void) => {
     for (const event of events) emitter.on(event, handler);
     return () => {
@@ -112,10 +147,50 @@ export function createLiveKitRoom(): RoomLike {
   };
 
   return {
-    connect: (url, token) => room.connect(url, token),
-    // disconnect(true) stops every local track.
+    connect: async (url, token) => {
+      emitter.on(RoomEvent.TrackPublished, onTrackPublished);
+      try {
+        await room.connect(url, token, { autoSubscribe: false });
+      } catch (error) {
+        stopAutoSubscribing();
+        throw error;
+      }
+      // Tracks that were already published before this listener could see them.
+      for (const participant of room.remoteParticipants.values()) {
+        for (const publication of participant.trackPublications.values()) {
+          subscribeUnlessShare(publication);
+        }
+      }
+    },
+    // disconnect(true) stops every local track (the share included).
     disconnect: async () => {
+      stopAutoSubscribing();
       await room.disconnect(true);
+    },
+    setScreenShareEnabled: (enabled) =>
+      guardDevice(() =>
+        enabled
+          ? room.localParticipant.setScreenShareEnabled(true, SHARE_CAPTURE, SHARE_PUBLISH)
+          : room.localParticipant.setScreenShareEnabled(false),
+      ),
+    setShareSubscribed: (participantId, subscribed) => {
+      const publication = room.remoteParticipants
+        .get(participantId)
+        ?.getTrackPublication(Track.Source.ScreenShare);
+      publication?.setSubscribed(subscribed);
+    },
+    onShareEnded: (listener) => {
+      const attached: Array<{ track: LooseEmitter; handler: () => void }> = [];
+      const onPublished = (publication: { source?: string; track?: LooseEmitter }) => {
+        if (publication.source !== Track.Source.ScreenShare || !publication.track) return;
+        publication.track.on(TrackEvent.Ended, listener);
+        attached.push({ track: publication.track, handler: listener });
+      };
+      emitter.on(RoomEvent.LocalTrackPublished, onPublished);
+      return () => {
+        emitter.off(RoomEvent.LocalTrackPublished, onPublished);
+        for (const { track, handler } of attached) track.off(TrackEvent.Ended, handler);
+      };
     },
     setMicrophoneEnabled: (enabled) =>
       guardDevice(() => room.localParticipant.setMicrophoneEnabled(enabled)),

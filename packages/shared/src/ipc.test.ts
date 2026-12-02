@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { appConfigSchema, appInfoSchema, IPC } from './ipc';
+import {
+  appConfigSchema,
+  appInfoSchema,
+  captureSourceIdSchema,
+  captureSourcesResultSchema,
+  IPC,
+} from './ipc';
 
 describe('ipc contracts', () => {
   it('uses domain:action channel names', () => {
@@ -40,6 +46,21 @@ describe('ipc contracts', () => {
     ['nothing', null],
   ])('rejects app config with %s', (_name, value) => {
     expect(appConfigSchema.safeParse(value).success).toBe(false);
+  });
+
+  it('validates capture sources', () => {
+    const ok = {
+      id: 'screen:0:0',
+      name: 'Screen 1',
+      kind: 'screen',
+      thumbnail: 'data:image/png;base64,AA',
+    };
+    expect(captureSourcesResultSchema.safeParse([ok]).success).toBe(true);
+    expect(captureSourcesResultSchema.safeParse([{ ...ok, kind: 'tab' }]).success).toBe(false);
+    expect(
+      captureSourcesResultSchema.safeParse([{ ...ok, thumbnail: 'https://x/y.png' }]).success,
+    ).toBe(false);
+    expect(captureSourceIdSchema.safeParse('').success).toBe(false);
   });
 
   it('rejects an invalid app info payload', () => {
