@@ -28,13 +28,15 @@ test('starts with secure defaults and shows app info', async () => {
 
   // The UI loads and gets its data through the preload bridge and a validated IPC channel.
   await expect(page.getByRole('heading', { name: 'HostBridge' })).toBeVisible();
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('tab', { name: 'About' }).click();
   await expect(page.getByText('Hidden from screen capture')).toBeVisible();
   await expect(page.getByText('On', { exact: true })).toBeVisible();
 
   // It is served from the app origin.
   expect(page.url()).toMatch(/^app:\/\/hostbridge\//);
 
-  // No Node in the renderer; the bridge exposes exactly one method and nothing raw.
+  // No Node in the renderer; the bridge exposes exactly only typed methods and nothing raw.
   const exposure = await page.evaluate(() => {
     const w = window as unknown as Record<string, unknown>;
     return {
@@ -53,6 +55,11 @@ test('starts with secure defaults and shows app info', async () => {
     'saveRefreshToken',
     'loadRefreshToken',
     'clearRefreshToken',
+    'listCaptureSources',
+    'copyText',
+    'getKeymap',
+    'setShortcut',
+    'selectCaptureSource',
   ]);
 });
 

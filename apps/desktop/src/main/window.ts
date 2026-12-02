@@ -1,6 +1,7 @@
 import { join } from 'node:path';
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, Menu } from 'electron';
 import { APP_HOST, APP_SCHEME, DEFAULT_SETTINGS } from '@hostbridge/shared';
+import { buildEditMenuTemplate } from './context-menu';
 import { getDevUrl } from './trust';
 
 export function createMainWindow(): BrowserWindow {
@@ -11,6 +12,7 @@ export function createMainWindow(): BrowserWindow {
     minHeight: 420,
     show: false, // shown only after capture exclusion is applied
     skipTaskbar: true, // not in the taskbar (FR-07)
+    alwaysOnTop: true, // stays above other windows (product decision, 2026-12-03)
     title: 'HostBridge',
     backgroundColor: '#000000', // matches --color-bg, so there is no flash before the UI loads
     webPreferences: {
@@ -22,6 +24,14 @@ export function createMainWindow(): BrowserWindow {
       backgroundThrottling: false, // audio must keep running while hidden (NFR-05)
       devTools: !app.isPackaged,
     },
+  });
+
+  win.removeMenu(); // no File / Edit / View / Window menu bar
+
+  // Right-click: Cut / Copy / Paste in text fields (there is no Edit menu any more).
+  win.webContents.on('context-menu', (_event, params) => {
+    const template = buildEditMenuTemplate(params);
+    if (template) Menu.buildFromTemplate(template).popup({ window: win });
   });
 
   // Capture exclusion is on by default (D-04). Applied before the window is first shown.

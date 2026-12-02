@@ -29,8 +29,14 @@ test.describe('two app instances in one call', () => {
     await expect(b.page.getByLabel('Video of Alice')).toBeVisible();
 
     // What is being sent is visible in the window (FR-11).
-    await expect(a.page.getByLabel('What you are sharing')).toContainText('Microphone: sending');
-    await expect(a.page.getByLabel('What you are sharing')).toContainText('Camera: sending');
+    await expect(a.page.getByRole('button', { name: 'Turn microphone off' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(a.page.getByRole('button', { name: 'Turn camera off' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
 
     // Real video frames arrive: the remote <video> has dimensions.
     for (const [page, other] of [
@@ -91,7 +97,10 @@ test.describe('two app instances in one call', () => {
     await expect(a.page.getByLabel(/^Video of /)).toHaveCount(2);
 
     await a.page.getByRole('button', { name: 'Turn camera off' }).click();
-    await expect(a.page.getByLabel('What you are sharing')).toContainText('Camera: off');
+    await expect(a.page.getByRole('button', { name: 'Turn camera on' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
     const liveVideo = await a.page.evaluate(
       () =>
         (window as unknown as { __tracks: MediaStreamTrack[] }).__tracks.filter(
@@ -101,6 +110,9 @@ test.describe('two app instances in one call', () => {
     expect(liveVideo).toBe(0);
 
     await a.page.getByRole('button', { name: 'Turn camera on' }).click();
-    await expect(a.page.getByLabel('What you are sharing')).toContainText('Camera: sending');
+    await expect(a.page.getByRole('button', { name: 'Turn camera off' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
   });
 });

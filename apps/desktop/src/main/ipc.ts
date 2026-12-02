@@ -1,5 +1,6 @@
 import {
   app,
+  clipboard,
   desktopCapturer,
   ipcMain,
   session,
@@ -9,12 +10,15 @@ import {
 import {
   APP_NAME,
   captureSourceIdSchema,
+  copyTextSchema,
   IPC,
   noPayloadSchema,
   refreshTokenPayloadSchema,
+  setShortcutPayloadSchema,
   type Schema,
 } from '@hostbridge/shared';
 import type { RuntimeConfig } from './config';
+import type { KeymapService } from './keymap-service';
 import type { SecureStore } from './secure-store';
 import { createCaptureSelection } from './capture-selection';
 import { getDevUrl, isTrustedSender, isTrustedUrl } from './trust';
@@ -85,6 +89,7 @@ export function registerIpcHandlers(
   win: BrowserWindow,
   config: RuntimeConfig,
   store: SecureStore,
+  keymap: KeymapService,
 ): void {
   handle(win, IPC.getAppInfo, noPayloadSchema, () => ({
     name: APP_NAME,
@@ -99,6 +104,12 @@ export function registerIpcHandlers(
   }));
 
   registerCapture(win);
+  handle(win, IPC.copyText, copyTextSchema, (text) => clipboard.writeText(text));
+
+  handle(win, IPC.getKeymap, noPayloadSchema, () => keymap.get());
+  handle(win, IPC.setShortcut, setShortcutPayloadSchema, ({ action, accelerator }) =>
+    keymap.set(action, accelerator),
+  );
 
   handle(win, IPC.saveRefreshToken, refreshTokenPayloadSchema, (token) => store.save(token));
   handle(win, IPC.loadRefreshToken, noPayloadSchema, () => store.load());

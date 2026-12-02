@@ -1,5 +1,7 @@
-/** Default toggle key (open question Q-12 on defaults; remapping comes later in M3). */
-export const DEFAULT_TOGGLE_KEY = 'Control+\\';
+import { DEFAULT_KEYMAP } from '@hostbridge/shared';
+
+/** Default toggle key; the user's choice comes from the key map store. */
+export const DEFAULT_TOGGLE_KEY = DEFAULT_KEYMAP.toggleWindow;
 
 interface ShortcutRegistry {
   register(accelerator: string, callback: () => void): boolean;
@@ -15,17 +17,37 @@ interface Hideable {
   restore(): void;
 }
 
+export interface ToggleShortcut {
+  /** True while the toggle key is registered (the window may be hidden only then, FR-10). */
+  readonly registered: boolean;
+  /**
+   * Switches to another key. If the new key cannot be registered, the old one is restored and
+   * false is returned.
+   */
+  rebind(accelerator: string): boolean;
+  /** Frees the key on quit. */
+  unregister(): void;
+}
+
+/** Electron throws on a malformed accelerator and returns false on a conflict. Both mean "no". */
+function tryRegister(registry: ShortcutRegistry, accelerator: string, cb: () => void): boolean {
+  try {
+    return registry.register(accelerator, cb);
+  } catch {
+    return false;
+  }
+}
+
 /**
- * One key hides and shows the window (D-03). Returns true only when the key is registered:
- * the window may be hidden only while the key that brings it back works (FR-10).
- * The returned `unregister` frees the key on quit.
+ * One key hides and shows the window (D-03). `registered` is true only when the key is
+ * registered: the window may be hidden only while the key that brings it back works (FR-10).
  */
 export function registerToggleShortcut(
   win: Hideable,
   registry: ShortcutRegistry,
   accelerator: string = DEFAULT_TOGGLE_KEY,
-): { registered: boolean; unregister(): void } {
-  const registered = registry.register(accelerator, () => {
+): ToggleShortcut {
+  const toggle = (): void => {
     if (win.isVisible() && !win.isMinimized()) {
       win.hide();
     } else {
@@ -33,6 +55,31 @@ export function registerToggleShortcut(
       win.show();
       win.focus();
     }
-  });
-  return { registered, unregister: () => registered && registry.unregister(accelerator) };
+  };
+  let current = accelerator;
+  let registered = tryRegister(registry, current, toggle);
+
+  return {
+    get registered() {
+      return registered;
+    },
+    rebind(next) {
+      if (registered && next === current) return true;
+      const previous = current;
+      const hadPrevious = registered;
+      if (hadPrevious) registry.unregister(previous);
+      if (tryRegister(registry, next, toggle)) {
+        current = next;
+        registered = true;
+        return true;
+      }
+      // Restore the old key so the window stays recoverable.
+      registered = hadPrevious ? tryRegister(registry, previous, toggle) : false;
+      return false;
+    },
+    unregister() {
+      if (registered) registry.unregister(current);
+      registered = false;
+    },
+  };
 }

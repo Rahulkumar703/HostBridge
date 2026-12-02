@@ -29,7 +29,9 @@ export type CallErrorKind =
   /** Starting the share failed for a reason other than the person cancelling. */
   | 'share_failed'
   /** The share stopped by itself (the OS or the shared window ended it). */
-  | 'share_ended';
+  | 'share_ended'
+  /** Switching to the chosen microphone, speaker or camera failed. */
+  | 'device_failed';
 
 export interface CallError {
   kind: CallErrorKind;
@@ -69,6 +71,28 @@ export interface ParticipantView {
 export const MAX_WATCHED_SHARES = 2;
 export const MAX_SHARERS = 3;
 
+export type DeviceKind = 'audioinput' | 'audiooutput' | 'videoinput';
+export type VideoResolution = '360p' | '720p' | '1080p';
+export const DEFAULT_VIDEO_RESOLUTION: VideoResolution = '720p';
+
+export interface DeviceOption {
+  id: string;
+  label: string;
+}
+
+export interface DeviceLists {
+  audioInputs: DeviceOption[];
+  audioOutputs: DeviceOption[];
+  videoInputs: DeviceOption[];
+}
+
+/** The chosen device per kind. null means the system default. */
+export interface SelectedDevices {
+  audioInput: string | null;
+  audioOutput: string | null;
+  videoInput: string | null;
+}
+
 export interface CallState {
   status: ConnectionStatus;
   micEnabled: boolean;
@@ -78,6 +102,9 @@ export interface CallState {
   /** Ids of the participants whose share you are watching (at most MAX_WATCHED_SHARES). */
   watching: string[];
   participants: ParticipantView[];
+  /** Kept across calls: the choices are applied when the next call starts. */
+  selectedDevices: SelectedDevices;
+  videoResolution: VideoResolution;
   error: CallError | null;
 }
 
@@ -107,6 +134,13 @@ export interface RoomLike {
   setShareSubscribed(participantId: string, subscribed: boolean): void;
   /** Called when your own share track ends by itself (the OS or the shared window ended it). */
   onShareEnded(listener: () => void): () => void;
+  /** Switches the active device of one kind (before or during the call). Throws MediaFailureError. */
+  switchDevice(kind: DeviceKind, deviceId: string): Promise<void>;
+  /**
+   * Sets the camera capture and publish quality. With restartCamera the camera track is
+   * stopped and started again so the new quality takes effect now. Throws MediaFailureError.
+   */
+  setVideoResolution(resolution: VideoResolution, restartCamera: boolean): Promise<void>;
   snapshotParticipants(): ParticipantView[];
   /** Called when participants or their tracks change. Returns an unsubscribe function. */
   onChange(listener: () => void): () => void;

@@ -5,6 +5,9 @@
  * CRED-style look: near-black, raised soft "neopop" surfaces, warm gold accent.
  * Guide: docs/development/DESIGN_SYSTEM.md. Change a value here, not in a component.
  */
+/* Short windows (the minimum is 420 px high): the `short:` variant compacts the layout. */
+@custom-variant short (@media (max-height: 560px));
+
 @theme {
   --font-sans:
     'Segoe UI Variable Display', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
@@ -98,7 +101,7 @@
   }
 
   .field {
-    @apply w-full rounded-field border border-line bg-bg px-4 py-3.5 text-fg shadow-inset transition-colors placeholder:text-muted/70 focus:border-accent;
+    @apply w-full rounded-field border border-line bg-bg px-4 py-3.5 short:py-2 text-fg shadow-inset transition-colors placeholder:text-muted/70 focus:border-accent;
   }
 
   .label {
@@ -110,7 +113,7 @@
   }
 
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-full px-6 py-3 font-semibold transition duration-150 select-none active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40;
+    @apply inline-flex items-center justify-center gap-2 rounded-full px-6 py-3 short:py-1.5 font-semibold transition duration-150 select-none active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40;
   }
 
   /* The one main action and "on" state: gold. */

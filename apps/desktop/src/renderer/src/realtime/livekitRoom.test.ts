@@ -5,7 +5,10 @@ import { MediaFailureError } from './types';
 vi.mock('livekit-client', () => {
   class MockRoom {
     static last: MockRoom;
-    options: unknown;
+    options: Record<string, unknown>;
+    switchActiveDevice = vi.fn<(kind: string, id: string, exact?: boolean) => Promise<boolean>>(
+      async () => true,
+    );
     listeners = new Map<string, Set<(...args: unknown[]) => void>>();
     localParticipant: Record<string, unknown> = {
       identity: 'local-id',
@@ -20,7 +23,7 @@ vi.mock('livekit-client', () => {
       async () => undefined,
     );
     disconnect = vi.fn(async () => undefined);
-    constructor(options: unknown) {
+    constructor(options: Record<string, unknown>) {
       this.options = options;
       MockRoom.last = this;
     }
@@ -64,7 +67,20 @@ vi.mock('livekit-client', () => {
     },
     TrackEvent: { Ended: 'ended' },
     DisconnectReason: { PARTICIPANT_REMOVED: 'REMOVED', ROOM_DELETED: 'DELETED' },
-    VideoPresets: { h720: { resolution: { width: 1280, height: 720, frameRate: 30 } } },
+    VideoPresets: {
+      h360: {
+        resolution: { width: 640, height: 360, frameRate: 20 },
+        encoding: { maxBitrate: 500_000 },
+      },
+      h720: {
+        resolution: { width: 1280, height: 720, frameRate: 30 },
+        encoding: { maxBitrate: 1_700_000 },
+      },
+      h1080: {
+        resolution: { width: 1920, height: 1080, frameRate: 30 },
+        encoding: { maxBitrate: 3_000_000 },
+      },
+    },
     MediaDeviceFailure: {
       PermissionDenied: 'PermissionDenied',
       NotFound: 'NotFound',
@@ -84,6 +100,7 @@ type MockRoomType = {
   localParticipant: Record<string, ReturnType<typeof vi.fn>> & Record<string, unknown>;
   remoteParticipants: Map<string, unknown>;
   disconnect: ReturnType<typeof vi.fn>;
+  switchActiveDevice: ReturnType<typeof vi.fn>;
   connect: ReturnType<typeof vi.fn>;
   emit(event: string, ...args: unknown[]): void;
 };
@@ -355,5 +372,29 @@ describe('createLiveKitRoom', () => {
     expect(ended).toHaveBeenCalledTimes(1);
     unsubscribe();
     expect(handlers.size).toBe(0);
+  });
+
+  it('switches the active device exactly, and maps a refusal to a failure', async () => {
+    const room = createLiveKitRoom();
+    await room.switchDevice('videoinput', 'cam1');
+    expect(mockRoom().switchActiveDevice).toHaveBeenCalledWith('videoinput', 'cam1', true);
+    mockRoom().switchActiveDevice.mockResolvedValueOnce(false);
+    await expect(room.switchDevice('audiooutput', 'x')).rejects.toBeInstanceOf(MediaFailureError);
+  });
+
+  it('sets capture and encoding for a resolution, restarting the camera only when asked', async () => {
+    const room = createLiveKitRoom();
+    await room.setVideoResolution('1080p', false);
+    expect(mockRoom().options['videoCaptureDefaults']).toEqual({
+      resolution: { width: 1920, height: 1080, frameRate: 30 },
+    });
+    expect(mockRoom().options['publishDefaults']).toMatchObject({
+      simulcast: true,
+      videoEncoding: { maxBitrate: 3_000_000 },
+    });
+    expect(mockRoom().localParticipant['setCameraEnabled']).not.toHaveBeenCalled();
+    await room.setVideoResolution('360p', true);
+    expect(mockRoom().localParticipant['setCameraEnabled']).toHaveBeenNthCalledWith(1, false);
+    expect(mockRoom().localParticipant['setCameraEnabled']).toHaveBeenNthCalledWith(2, true);
   });
 });

@@ -1,15 +1,32 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
-import type { AppConfig, AppInfo } from '@hostbridge/shared';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import {
+  acceleratorFromKeyEvent,
+  DEFAULT_KEYMAP,
+  normalizeAccelerator,
+  type AppConfig,
+  type AppInfo,
+  type Keymap,
+  type KeymapAction,
+} from '@hostbridge/shared';
 import { ApiError } from './api/apiClient';
 import type { RoomsApi } from './api/roomsClient';
 import type { AuthSessionApi } from './auth/authSession';
 import { AuthForm } from './components/AuthForm';
 import { CallView } from './components/CallView';
 import { JoinForm } from './components/JoinForm';
-import { GearIcon, LogoMark, VideoPlusIcon } from './components/Icons';
-import { SettingsDialog } from './components/SettingsDialog';
+import {
+  BackIcon,
+  GearIcon,
+  LockIcon,
+  LogoMark,
+  UsersIcon,
+  VideoPlusIcon,
+} from './components/Icons';
+import { isStaged } from './components/layout';
+import { SettingsDialog, type SettingsTab } from './components/SettingsDialog';
 import { describeError } from './realtime/errorMessages';
 import type { CallSessionApi } from './realtime/callSession';
+import type { DeviceKind, VideoResolution } from './realtime/types';
 
 const alertClass = 'mt-6 max-w-xl rounded-field border border-danger/50 bg-danger/10 p-4 text-sm';
 
@@ -21,7 +38,8 @@ interface AppProps {
 
 function describeCreateError(error: unknown): string {
   if (error instanceof ApiError) {
-    if (error.status === 403) return 'You have reached your room limit. End a room and try again.';
+    if (error.status === 403)
+      return 'You have reached your room limit. End one in Settings, My rooms, then try again.';
     if (error.status === 429) return 'Too many attempts. Wait a few minutes, then try again.';
     if (error.status === 401) return 'Your sign-in has ended. Sign in again to continue.';
   }
@@ -41,7 +59,20 @@ export default function App({ session, auth, rooms }: AppProps) {
   const [creating, setCreating] = useState(false);
   /** Sign in and sign up live on their own screen, opened from the join screen. */
   const [showAuth, setShowAuth] = useState(false);
+  const devices = useMemo(
+    () => ({
+      list: () => session.listDevices(),
+      set: (kind: DeviceKind, id: string) => void session.setDevice(kind, id),
+      setResolution: (resolution: VideoResolution) => void session.setVideoResolution(resolution),
+    }),
+    [session],
+  );
+  const [participantsOpen, setParticipantsOpen] = useState(true);
+  const [locked, setLocked] = useState(false);
+  const [keymap, setKeymap] = useState<Keymap>({ ...DEFAULT_KEYMAP });
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('audio');
+  const [roomLimit, setRoomLimit] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -61,6 +92,12 @@ export default function App({ session, auth, rooms }: AppProps) {
       .catch(() => {
         if (!cancelled) setFailed(true);
       });
+    window.hostbridge
+      .getKeymap()
+      .then((result) => {
+        if (!cancelled) setKeymap(result);
+      })
+      .catch(() => undefined); // the defaults stay
     void auth.restore();
     return () => {
       cancelled = true;
@@ -77,9 +114,30 @@ export default function App({ session, auth, rooms }: AppProps) {
   const inCall = state.status === 'connected' || state.status === 'reconnecting';
   const connecting = state.status === 'connecting';
 
+  // In-app shortcuts (microphone, camera, lock). The hide/show key is global and lives in main.
+  useEffect(() => {
+    if (!inCall || settingsOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      const pressed = acceleratorFromKeyEvent(event);
+      if (!pressed) return;
+      const match = (action: KeymapAction) =>
+        normalizeAccelerator(pressed) === normalizeAccelerator(keymap[action]);
+      if (match('toggleMicrophone')) void session.toggleMicrophone();
+      else if (match('toggleCamera')) void session.toggleCamera();
+      else if (match('toggleLock')) setLocked((current) => !current);
+      else return;
+      event.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [inCall, settingsOpen, keymap, session]);
+
   // Owner controls belong to a call; they go away when the call ends for any reason.
   useEffect(() => {
-    if (!inCall && !connecting) setOwnedCode(null);
+    if (!inCall && !connecting) {
+      setOwnedCode(null);
+      setLocked(false);
+    }
   }, [inCall, connecting]);
 
   async function joinRoom(code: string, guestName: string) {
@@ -104,6 +162,7 @@ export default function App({ session, auth, rooms }: AppProps) {
     if (!config || creating) return;
     setCreating(true);
     setHomeError(null);
+    setRoomLimit(false);
     try {
       const token = await auth.getAccessToken();
       if (!token) return;
@@ -112,9 +171,18 @@ export default function App({ session, auth, rooms }: AppProps) {
       await joinRoom(room.code, '');
     } catch (error) {
       setHomeError(describeCreateError(error));
+      setRoomLimit(error instanceof ApiError && error.status === 403);
     } finally {
       setCreating(false);
     }
+  }
+
+  /** Joins one of this account's open rooms again (leaving the current call first). */
+  async function joinOwnRoom(code: string) {
+    setSettingsOpen(false);
+    if (inCall || connecting) await session.leave();
+    setOwnedCode(code);
+    await joinRoom(code, '');
   }
 
   async function leaveAndSignOut() {
@@ -123,25 +191,88 @@ export default function App({ session, auth, rooms }: AppProps) {
   }
 
   return (
-    <main className="mx-auto min-h-screen max-w-6xl px-8 py-6">
-      <header className="flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <LogoMark />
-          <h1 className="text-lg font-semibold tracking-tight">HostBridge</h1>
-        </div>
-        <div className="flex items-center gap-3 text-sm">
-          {account.status === 'signedIn' && account.user && (
-            <span className="pill text-muted">Signed in as {account.user.displayName}</span>
-          )}
+    <main
+      className={
+        inCall
+          ? 'flex h-screen flex-col gap-3 overflow-hidden px-5 py-3'
+          : 'mx-auto flex h-screen max-w-6xl flex-col gap-2 overflow-hidden px-5 py-3 short:py-1 sm:px-8 sm:py-4 short:sm:py-1'
+      }
+    >
+      <header className="flex shrink-0 items-center justify-between gap-4">
+        {showAuth && !inCall && account.status !== 'signedIn' ? (
           <button
             type="button"
-            onClick={() => setSettingsOpen(true)}
-            aria-label="Settings"
-            title="Settings"
+            onClick={() => setShowAuth(false)}
+            aria-label="Back to join a call"
+            title="Back"
             className="ctl h-11 w-11"
           >
-            <GearIcon />
+            <BackIcon />
           </button>
+        ) : (
+          <div className="flex items-center gap-3">
+            <LogoMark />
+            <h1 className="text-lg font-semibold tracking-tight">HostBridge</h1>
+          </div>
+        )}
+        <div className="flex items-center gap-3 text-sm">
+          {inCall && (
+            <button
+              type="button"
+              onClick={() => setLocked(!locked)}
+              aria-pressed={locked}
+              aria-label={locked ? 'Unlock view' : 'Lock view'}
+              title={
+                locked ? 'Unlock view (show buttons on hover again)' : 'Lock view (hide buttons)'
+              }
+              className={`ctl h-11 w-11 ${locked ? 'ctl-on' : ''}`}
+            >
+              <LockIcon open={!locked} />
+            </button>
+          )}
+          {inCall && isStaged(state) && (
+            <button
+              type="button"
+              onClick={() => setParticipantsOpen(!participantsOpen)}
+              aria-expanded={participantsOpen}
+              aria-label={
+                participantsOpen
+                  ? 'Hide participants'
+                  : `Show participants (${state.participants.length})`
+              }
+              title={participantsOpen ? 'Hide participants' : 'Show participants'}
+              className={`ctl h-11 w-11 ${participantsOpen ? 'ctl-on' : ''}`}
+            >
+              <UsersIcon />
+            </button>
+          )}
+          {account.status === 'signedIn' && account.user ? (
+            <button
+              type="button"
+              onClick={() => {
+                setSettingsTab('profile');
+                setSettingsOpen(true);
+              }}
+              aria-label={`Signed in as ${account.user.displayName}`}
+              title={account.user.displayName}
+              className="grid h-11 w-11 place-items-center rounded-full bg-accent text-lg font-semibold text-accent-ink shadow-glow"
+            >
+              {account.user.displayName.slice(0, 1).toUpperCase()}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setSettingsTab('audio');
+                setSettingsOpen(true);
+              }}
+              aria-label="Settings"
+              title="Settings"
+              className="ctl h-11 w-11"
+            >
+              <GearIcon />
+            </button>
+          )}
         </div>
       </header>
 
@@ -158,9 +289,21 @@ export default function App({ session, auth, rooms }: AppProps) {
       )}
 
       {homeError && (
-        <p role="alert" className={alertClass}>
-          {homeError}
-        </p>
+        <div role="alert" className={`${alertClass} flex flex-wrap items-center gap-4`}>
+          <span>{homeError}</span>
+          {roomLimit && (
+            <button
+              type="button"
+              onClick={() => {
+                setSettingsTab('myrooms');
+                setSettingsOpen(true);
+              }}
+              className="btn btn-secondary px-4 py-2"
+            >
+              Open My rooms
+            </button>
+          )}
+        </div>
       )}
 
       {account.status === 'loading' ? (
@@ -168,44 +311,37 @@ export default function App({ session, auth, rooms }: AppProps) {
           Checking your sign-in…
         </p>
       ) : inCall ? (
-        <div className="grid gap-6">
-          <CallView
-            state={state}
-            roomCode={roomCode}
-            onToggleMicrophone={() => void session.toggleMicrophone()}
-            onToggleCamera={() => void session.toggleCamera()}
-            onStartShare={() => void session.startShare()}
-            onStopShare={() => void session.stopShare()}
-            onWatch={(id) => session.watchShare(id)}
-            onUnwatch={(id) => session.unwatchShare(id)}
-            onLeave={() => void session.leave()}
-          />
-        </div>
+        <CallView
+          state={state}
+          roomCode={roomCode}
+          participantsOpen={participantsOpen}
+          locked={locked}
+          onToggleMicrophone={() => void session.toggleMicrophone()}
+          onToggleCamera={() => void session.toggleCamera()}
+          onStartShare={() => void session.startShare()}
+          onStopShare={() => void session.stopShare()}
+          onWatch={(id) => session.watchShare(id)}
+          onUnwatch={(id) => session.unwatchShare(id)}
+          onLeave={() => void session.leave()}
+        />
       ) : (
-        <div className="flex min-h-[70vh] items-center justify-center">
+        <div className="flex min-h-0 flex-1 overflow-y-auto [scrollbar-width:none]">
           {account.status !== 'signedIn' && showAuth ? (
-            <div className="grid w-full justify-items-center gap-5">
+            <div className="m-auto grid w-full justify-items-center gap-4 short:gap-2">
               <AuthForm
                 busy={account.busy}
                 error={account.error}
                 onLogin={(email, password) => void auth.login(email, password)}
                 onRegister={(email, password, name) => void auth.register(email, password, name)}
               />
-              <button
-                type="button"
-                onClick={() => setShowAuth(false)}
-                className="text-sm text-muted hover:text-fg"
-              >
-                ← Back to join a call
-              </button>
             </div>
           ) : (
-            <div className="grid w-full max-w-md animate-rise justify-items-center gap-6 text-center">
-              <p className="eyebrow">Calls, quietly</p>
-              <h2 className="text-5xl leading-[1.05] font-semibold tracking-tight">
+            <div className="m-auto grid w-full max-w-md animate-rise justify-items-center gap-[clamp(0.5rem,2.5vh,1.5rem)] py-2 text-center short:py-0">
+              <p className="eyebrow short:hidden">Calls, quietly</p>
+              <h2 className="short:sr-only text-[clamp(1.75rem,6vh,3rem)] leading-[1.05] font-semibold tracking-tight">
                 {account.status === 'signedIn' ? 'Start or join a call' : 'Join a call'}
               </h2>
-              <p className="text-lg text-muted">
+              <p className="text-[clamp(0.875rem,2.2vh,1.125rem)] text-muted short:hidden">
                 {account.status === 'signedIn'
                   ? 'Create a room and share its code, or enter a code you were given.'
                   : 'Enter a room code as a guest, or sign in to create rooms.'}
@@ -221,7 +357,7 @@ export default function App({ session, auth, rooms }: AppProps) {
                     type="button"
                     onClick={() => void createRoom()}
                     disabled={!config || creating || connecting}
-                    className="btn btn-primary w-full py-4 text-lg"
+                    className="btn btn-primary w-full py-[clamp(0.5rem,2vh,1rem)] text-[clamp(0.875rem,2.4vh,1.125rem)]"
                   >
                     <VideoPlusIcon />
                     {creating ? 'Creating…' : 'Create room'}
@@ -235,7 +371,9 @@ export default function App({ session, auth, rooms }: AppProps) {
                 </div>
               ) : (
                 <div className="grid w-full justify-items-center gap-4 text-left">
-                  <h3 className="text-xl font-semibold tracking-tight">Join as a guest</h3>
+                  <h3 className="text-xl font-semibold tracking-tight short:sr-only">
+                    Join as a guest
+                  </h3>
                   <JoinForm
                     busy={connecting}
                     disabled={!config}
@@ -261,6 +399,24 @@ export default function App({ session, auth, rooms }: AppProps) {
           inCall={inCall}
           user={account.user}
           info={info}
+          initialTab={settingsTab}
+          devices={devices}
+          keymap={{
+            value: keymap,
+            set: (action, accelerator) => window.hostbridge.setShortcut(action, accelerator),
+            onChanged: setKeymap,
+          }}
+          myRooms={
+            account.status === 'signedIn'
+              ? {
+                  rooms,
+                  getAccessToken: auth.getAccessToken,
+                  currentCode: inCall ? roomCode : null,
+                  onJoin: (code) => void joinOwnRoom(code),
+                  onEndedCurrent: () => void session.leave(),
+                }
+              : null
+          }
           owner={
             inCall && ownedCode !== null && ownedCode === roomCode && account.user
               ? {

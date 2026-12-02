@@ -1,11 +1,33 @@
 import { useEffect, useRef } from 'react';
 import type { ParticipantView } from '../realtime/types';
+import { ExpandIcon } from './Icons';
+
+/** Fills the whole window with no border, radius or chrome while maximized. */
+const MAXIMIZED = 'fixed inset-0 z-30 !rounded-none !border-0 bg-black';
+
+function ExpandButton({ maximized, onToggle }: { maximized: boolean; onToggle(): void }) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-label={maximized ? 'Exit full window' : 'Full window'}
+      title={maximized ? 'Exit full window' : 'Full window'}
+      className="absolute top-2 right-2 z-10 grid h-9 w-9 place-items-center rounded-full bg-black/60 text-fg opacity-0 backdrop-blur transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
+    >
+      <ExpandIcon shrink={maximized} />
+    </button>
+  );
+}
 
 export function VideoTile({
   participant,
   compact = false,
+  maximized = false,
+  onToggleMaximize,
 }: {
   participant: ParticipantView;
+  maximized?: boolean;
+  onToggleMaximize?: () => void;
   /** Small square tile for the strip under a pinned screen share. */
   compact?: boolean;
 }) {
@@ -26,7 +48,7 @@ export function VideoTile({
   return (
     <figure
       aria-label={`Video of ${label}`}
-      className={`card relative overflow-hidden rounded-[1.25rem] ${compact ? 'aspect-square w-32 shrink-0' : 'aspect-video'}`}
+      className={`group card overflow-hidden rounded-[1.25rem] ${maximized ? MAXIMIZED : `relative ${compact ? 'h-24 w-full shrink-0' : 'h-full min-h-0 w-full'}`}`}
     >
       {track ? (
         <video
@@ -45,6 +67,7 @@ export function VideoTile({
           </span>
         </div>
       )}
+      {onToggleMaximize && <ExpandButton maximized={maximized} onToggle={onToggleMaximize} />}
       <figcaption
         className={`absolute rounded-full bg-black/60 font-medium backdrop-blur ${compact ? 'right-2 bottom-2 left-2 truncate px-2 py-0.5 text-xs' : 'bottom-3 left-3 px-3 py-1 text-sm'}`}
       >
@@ -77,9 +100,16 @@ export function RemoteAudio({ participant }: { participant: ParticipantView }) {
 export function ShareTile({
   participant,
   onUnwatch,
+  maximized = false,
+  showControls = true,
+  onToggleMaximize,
 }: {
   participant: ParticipantView;
   onUnwatch(): void;
+  /** The text button fades with the control bar (false while idle). */
+  showControls?: boolean;
+  maximized?: boolean;
+  onToggleMaximize?: () => void;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const track = participant.shareTrack;
@@ -96,10 +126,19 @@ export function ShareTile({
   return (
     <figure
       aria-label={`Screen share of ${participant.name}`}
-      className="card relative aspect-video overflow-hidden rounded-[1.25rem]"
+      className={`group card overflow-hidden rounded-[1.25rem] ${maximized ? MAXIMIZED : 'relative h-full min-h-0 w-full'}`}
     >
-      <video ref={videoRef} autoPlay playsInline muted className="h-full w-full object-contain" />
-      <figcaption className="absolute bottom-3 left-3 flex items-center gap-3 rounded-full bg-black/60 px-3 py-1 text-sm backdrop-blur">
+      <video
+        ref={videoRef}
+        autoPlay
+        playsInline
+        muted
+        className={`h-full w-full ${maximized ? 'object-cover' : 'object-contain'}`}
+      />
+      {onToggleMaximize && <ExpandButton maximized={maximized} onToggle={onToggleMaximize} />}
+      <figcaption
+        className={`absolute bottom-3 left-3 flex items-center gap-3 rounded-full bg-black/60 px-3 py-1 text-sm backdrop-blur transition-opacity duration-300 focus-within:opacity-100 ${showControls ? 'opacity-100' : 'opacity-0'}`}
+      >
         {participant.name}&apos;s screen
         <button type="button" onClick={onUnwatch} className="font-semibold text-accent">
           Stop watching

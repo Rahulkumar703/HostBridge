@@ -3,8 +3,10 @@ import { CallSession } from './callSession';
 import { TokenError } from './tokenClient';
 import {
   MediaFailureError,
+  type DeviceKind,
   type MediaDevice,
   type MediaFailureKind,
+  type VideoResolution,
   type ParticipantView,
   type RoomLike,
   type RoomStatusEvent,
@@ -63,6 +65,14 @@ class FakeRoom implements RoomLike {
   async setCameraEnabled(enabled: boolean): Promise<void> {
     this.calls.push(`camera:${enabled}`);
     if (enabled && this.cameraFailure) throw new MediaFailureError(this.cameraFailure);
+  }
+  deviceFailure = false;
+  async switchDevice(kind: DeviceKind, deviceId: string): Promise<void> {
+    this.calls.push(`switch:${kind}:${deviceId}`);
+    if (this.deviceFailure) throw new MediaFailureError('unknown');
+  }
+  async setVideoResolution(resolution: VideoResolution, restart: boolean): Promise<void> {
+    this.calls.push(`res:${resolution}:${restart}`);
   }
   async setScreenShareEnabled(enabled: boolean): Promise<void> {
     this.calls.push(`share:${enabled}`);
@@ -127,7 +137,12 @@ describe('CallSession.join', () => {
         displayName: params.displayName,
       }),
     );
-    expect(room.calls).toEqual(['connect:ws://127.0.0.1:7880', 'mic:true', 'camera:true']);
+    expect(room.calls).toEqual([
+      'connect:ws://127.0.0.1:7880',
+      'res:720p:false',
+      'mic:true',
+      'camera:true',
+    ]);
     expect(statuses[0]).toBe('connecting');
     expect(session.getState()).toMatchObject({
       status: 'connected',
@@ -622,5 +637,88 @@ describe('screen sharing', () => {
     room.participants = [view('me', true), view('a')];
     room.emitChange();
     expect(session.getState().watching).toEqual([]);
+  });
+});
+
+describe('CallSession devices and resolution', () => {
+  it('lists devices with fallback labels and drops the communications alias', async () => {
+    const session = new CallSession({
+      createRoom: vi.fn(),
+      fetchToken: vi.fn(),
+      enumerateDevices: async () => [
+        { deviceId: 'a', kind: 'audioinput', label: 'USB Mic' },
+        { deviceId: 'communications', kind: 'audioinput', label: 'Comms' },
+        { deviceId: 'b', kind: 'audioinput', label: '' },
+        { deviceId: 's', kind: 'audiooutput', label: '' },
+        { deviceId: 'c', kind: 'videoinput', label: '' },
+      ],
+    });
+    expect(await session.listDevices()).toEqual({
+      audioInputs: [
+        { id: 'a', label: 'USB Mic' },
+        { id: 'b', label: 'Microphone 2' },
+      ],
+      audioOutputs: [{ id: 's', label: 'Speaker 1' }],
+      videoInputs: [{ id: 'c', label: 'Camera 1' }],
+    });
+  });
+
+  it('stores choices before the call and applies them on join, before the mic starts', async () => {
+    const { room, session } = setup();
+    await session.setDevice('audioinput', 'm1');
+    await session.setVideoResolution('1080p');
+    expect(session.getState().selectedDevices.audioInput).toBe('m1');
+    await session.join(params);
+    expect(room.calls).toEqual([
+      'connect:ws://127.0.0.1:7880',
+      'switch:audioinput:m1',
+      'res:1080p:false',
+      'mic:true',
+      'camera:true',
+    ]);
+    expect(session.getState().videoResolution).toBe('1080p');
+  });
+
+  it('defaults to 720p and keeps the choices after leaving', async () => {
+    const { session } = setup();
+    expect(session.getState().videoResolution).toBe('720p');
+    await session.setDevice('videoinput', 'cam');
+    await session.join(params);
+    await session.leave();
+    expect(session.getState().selectedDevices.videoInput).toBe('cam');
+  });
+
+  it('switches live during a call and restarts the camera for a new resolution', async () => {
+    const { room, session } = setup();
+    await session.join(params);
+    room.calls.length = 0;
+    await session.setDevice('audiooutput', 'spk');
+    await session.setVideoResolution('360p');
+    expect(room.calls).toEqual(['switch:audiooutput:spk', 'res:360p:true']);
+    expect(session.getState()).toMatchObject({
+      selectedDevices: { audioOutput: 'spk' },
+      videoResolution: '360p',
+      cameraEnabled: true,
+    });
+  });
+
+  it('does not treat the camera ending during a resolution restart as a lost device', async () => {
+    const { room, session } = setup();
+    await session.join(params);
+    room.setVideoResolution = async () => {
+      room.emitDeviceEnded('camera');
+    };
+    await session.setVideoResolution('1080p');
+    expect(session.getState().error).toBeNull();
+    expect(session.getState().cameraEnabled).toBe(true);
+  });
+
+  it('reports device_failed and keeps the old choice when a switch fails', async () => {
+    const { room, session } = setup();
+    await session.join(params);
+    room.deviceFailure = true;
+    await session.setDevice('audioinput', 'gone');
+    expect(session.getState().error).toEqual({ kind: 'device_failed' });
+    expect(session.getState().selectedDevices.audioInput).toBeNull();
   });
 });

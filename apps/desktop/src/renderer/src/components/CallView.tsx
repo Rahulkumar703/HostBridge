@@ -1,13 +1,19 @@
+import { useEffect, useState } from 'react';
 import type { CallState } from '../realtime/types';
 import { describeStatus } from '../realtime/errorMessages';
-import { useState } from 'react';
-import { CameraIcon, MicIcon, PhoneDownIcon, ScreenIcon } from './Icons';
+import { CameraIcon, MicIcon, PhoneDownIcon, ScreenIcon, CheckIcon, CopyIcon } from './Icons';
+import { isStaged } from './layout';
 import { SourcePicker } from './SourcePicker';
+import { useIdle } from './useIdle';
 import { RemoteAudio, ShareTile, VideoTile } from './VideoTile';
 
 interface CallViewProps {
   state: CallState;
   roomCode: string;
+  /** Whether the participants sidebar is shown (the toggle lives in the app header). */
+  participantsOpen: boolean;
+  /** Locked view: hovering never brings the buttons, code or share messages back. */
+  locked: boolean;
   onToggleMicrophone(): void;
   onToggleCamera(): void;
   onStartShare(): void;
@@ -17,14 +23,23 @@ interface CallViewProps {
   onLeave(): void;
 }
 
-/** A small filled dot when something is being sent, an empty ring when it is off. */
-function Dot({ on }: { on: boolean }) {
-  return <span aria-hidden className={`dot ${on ? 'bg-accent' : 'border border-muted'}`} />;
+/** How many columns a grid of `count` tiles uses, so the tiles always fill the space. */
+function columns(count: number): string {
+  if (count <= 1) return 'grid-cols-1';
+  if (count <= 2) return 'grid-cols-1 sm:grid-cols-2';
+  if (count <= 4) return 'grid-cols-2';
+  if (count <= 6) return 'grid-cols-2 lg:grid-cols-3';
+  return 'grid-cols-3';
 }
+
+/** How long the control bar stays after the last movement (milliseconds). */
+const CONTROLS_HIDE_MS = 3000;
 
 export function CallView({
   state,
   roomCode,
+  participantsOpen,
+  locked,
   onToggleMicrophone,
   onToggleCamera,
   onStartShare,
@@ -35,54 +50,92 @@ export function CallView({
 }: CallViewProps) {
   const remote = state.participants.filter((participant) => !participant.isLocal);
   const [picking, setPicking] = useState(false);
+  /** Which tile fills the whole window: `cam:<id>` or `share:<id>`. */
+  const [maxKey, setMaxKey] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const toggleMax = (key: string) => setMaxKey((current) => (current === key ? null : key));
+
+  useEffect(() => {
+    if (!maxKey) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMaxKey(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [maxKey]);
+
+  async function copyCode() {
+    try {
+      await window.hostbridge.copyText(roomCode);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
+  }
+  const { active: awake, wake } = useIdle(CONTROLS_HIDE_MS);
+  const active = awake && !locked;
   const sharers = remote.filter((participant) => participant.shareAvailable);
   const watched = sharers.filter((participant) => participant.shareTrack);
   const offers = sharers.filter((participant) => !participant.shareTrack);
-  const staged = state.sharing || watched.length > 0;
-  const [stripOpen, setStripOpen] = useState(true);
-
+  const staged = isStaged(state);
   const count = state.participants.length;
-  const cols =
-    count <= 1 ? 'grid-cols-1' : count <= 4 ? 'sm:grid-cols-2' : 'sm:grid-cols-2 lg:grid-cols-3';
 
   return (
-    <section aria-label="Call" className="grid animate-rise gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="pill">
+    <section
+      aria-label="Call"
+      onPointerMove={locked ? undefined : wake}
+      onPointerDown={locked ? undefined : wake}
+      onKeyDown={wake}
+      className="relative flex min-h-0 flex-1 flex-col"
+    >
+      {/* Room code: a floating pill that fades with the control bar, so video gets the full height. */}
+      <div
+        className={`pointer-events-none absolute right-1 bottom-2 z-40 transition-opacity duration-300 focus-within:opacity-100 ${active ? 'opacity-100' : 'opacity-0'}`}
+      >
+        <p
+          className={`pill relative ${active ? 'pointer-events-auto' : 'focus-within:pointer-events-auto'}`}
+        >
           <span className="label">Room code</span>
           <span className="font-mono tracking-widest text-accent select-all">{roomCode}</span>
+          <button
+            type="button"
+            onClick={() => void copyCode()}
+            aria-label={copied ? 'Room code copied' : 'Copy room code'}
+            title="Copy room code"
+            className="grid h-6 w-6 place-items-center rounded-full text-muted transition hover:text-fg"
+          >
+            {copied ? <CheckIcon /> : <CopyIcon />}
+          </button>
+          {copied && (
+            <span
+              aria-live="polite"
+              className="absolute right-0 bottom-full mb-2 animate-rise rounded-full bg-accent px-3 py-1 text-xs font-semibold text-accent-ink shadow-glow"
+            >
+              Copied
+            </span>
+          )}
         </p>
+      </div>
+      {state.status !== 'connected' && (
         <p
           role="status"
-          className={`pill ${state.status === 'reconnecting' ? 'border-warn text-warn' : 'text-muted'}`}
+          className={`pill absolute top-1 right-1 z-40 ${state.status === 'reconnecting' ? 'border-warn text-warn' : 'text-muted'}`}
         >
           {describeStatus(state.status)}
         </p>
-      </div>
-
-      {state.sharing && (
-        <p className="pill mx-auto border-accent text-accent">
-          <span aria-hidden className="dot bg-accent" />
-          You are sharing your screen
-          <button type="button" onClick={onStopShare} className="font-semibold underline">
-            Stop sharing
-          </button>
-        </p>
       )}
 
-      {offers.length > 0 && (
-        <div
-          aria-label="Screen shares"
-          className="mx-auto grid w-full max-w-5xl gap-3 sm:grid-cols-2"
-        >
+      {offers.length > 0 && !locked && (
+        <div aria-label="Screen shares" className="absolute top-14 left-1 z-30 grid gap-2">
           {offers.map((participant) => (
-            <div key={participant.id} className="card flex items-center justify-between gap-4 p-4">
+            <div key={participant.id} className="card flex items-center gap-4 px-4 py-2">
               <span className="truncate">{participant.name} is sharing their screen</span>
               <button
                 type="button"
                 onClick={() => onWatch(participant.id)}
                 aria-label={`Watch ${participant.name}'s screen`}
-                className="btn btn-secondary"
+                className="btn btn-secondary px-4 py-1.5"
               >
                 Watch
               </button>
@@ -92,119 +145,125 @@ export function CallView({
       )}
 
       {staged ? (
-        <>
-          {/* Pinned stage: shares fill the view; people move to a small strip below. */}
+        // Pinned stage on the left; people live in a collapsible sidebar on the right.
+        <div className="relative flex min-h-0 flex-1 gap-3">
           <div
             aria-label="Pinned screen"
-            className={`mx-auto grid w-full gap-4 ${watched.length > 1 ? 'max-w-6xl lg:grid-cols-2' : 'max-w-5xl'}`}
+            className={`grid min-h-0 min-w-0 flex-1 auto-rows-fr gap-3 ${columns(watched.length || 1)}`}
           >
             {watched.map((participant) => (
               <ShareTile
                 key={participant.id}
                 participant={participant}
                 onUnwatch={() => onUnwatch(participant.id)}
+                showControls={active}
+                maximized={maxKey === `share:${participant.id}`}
+                onToggleMaximize={() => toggleMax(`share:${participant.id}`)}
               />
             ))}
             {state.sharing && watched.length === 0 && (
-              <div className="card grid aspect-video place-items-center p-8 text-center">
+              <div className="card grid place-items-center p-6 text-center">
                 <div className="grid justify-items-center gap-3">
-                  <span className="grid h-16 w-16 place-items-center rounded-full bg-accent text-accent-ink shadow-glow">
+                  <span className="grid h-14 w-14 place-items-center rounded-full bg-accent text-accent-ink shadow-glow">
                     <ScreenIcon />
                   </span>
                   <p className="text-xl font-semibold">Everyone can see your screen now</p>
-                  <p className="text-sm text-muted">Use Stop sharing in the bar below when done.</p>
+                  <button type="button" onClick={onStopShare} className="btn btn-danger">
+                    Stop sharing
+                  </button>
                 </div>
               </div>
             )}
           </div>
 
-          <div className="mx-auto grid w-full max-w-5xl gap-3">
-            <button
-              type="button"
-              onClick={() => setStripOpen(!stripOpen)}
-              aria-expanded={stripOpen}
-              className="pill mx-auto text-muted hover:text-fg"
+          {participantsOpen && (
+            <aside
+              aria-label="Participants"
+              className="flex min-h-0 w-40 shrink-0 flex-col gap-3 overflow-y-auto pb-20 [scrollbar-width:none]"
             >
-              {stripOpen ? 'Hide participants' : `Show participants (${count})`}
-            </button>
-            {stripOpen && (
-              <div className="flex justify-center gap-3 overflow-x-auto pb-1">
-                {state.participants.map((participant) => (
-                  <VideoTile key={participant.id} participant={participant} compact />
-                ))}
-              </div>
-            )}
-          </div>
-        </>
+              {state.participants.map((participant) => (
+                <VideoTile
+                  key={participant.id}
+                  participant={participant}
+                  compact
+                  maximized={maxKey === `cam:${participant.id}`}
+                  onToggleMaximize={() => toggleMax(`cam:${participant.id}`)}
+                />
+              ))}
+            </aside>
+          )}
+        </div>
       ) : (
-        <div className={`mx-auto grid w-full max-w-5xl grid-cols-1 gap-4 ${cols}`}>
+        <div className={`grid min-h-0 flex-1 auto-rows-fr gap-3 ${columns(count)}`}>
           {state.participants.map((participant) => (
-            <VideoTile key={participant.id} participant={participant} />
+            <VideoTile
+              key={participant.id}
+              participant={participant}
+              maximized={maxKey === `cam:${participant.id}`}
+              onToggleMaximize={() => toggleMax(`cam:${participant.id}`)}
+            />
           ))}
         </div>
       )}
       {remote.map((participant) => (
         <RemoteAudio key={participant.id} participant={participant} />
       ))}
-      {remote.length === 0 && <p className="text-center text-muted">Waiting for others to join…</p>}
+      {remote.length === 0 && (
+        <p className="pointer-events-none absolute inset-x-0 top-1/2 z-20 text-center text-muted">
+          Waiting for others to join…
+        </p>
+      )}
 
-      {/* Meet-style control bar: round icon buttons, filled gold = sending, raised dark = off. */}
-      <div className="card mx-auto flex items-center justify-center gap-4 rounded-full px-6 py-3">
-        <button
-          type="button"
-          onClick={onToggleMicrophone}
-          aria-pressed={state.micEnabled}
-          aria-label={state.micEnabled ? 'Turn microphone off' : 'Turn microphone on'}
-          title={state.micEnabled ? 'Turn microphone off' : 'Turn microphone on'}
-          className={`ctl ${state.micEnabled ? 'ctl-on' : ''}`}
-        >
-          <MicIcon off={!state.micEnabled} />
-        </button>
-        <button
-          type="button"
-          onClick={onToggleCamera}
-          aria-pressed={state.cameraEnabled}
-          aria-label={state.cameraEnabled ? 'Turn camera off' : 'Turn camera on'}
-          title={state.cameraEnabled ? 'Turn camera off' : 'Turn camera on'}
-          className={`ctl ${state.cameraEnabled ? 'ctl-on' : ''}`}
-        >
-          <CameraIcon off={!state.cameraEnabled} />
-        </button>
-        <button
-          type="button"
-          onClick={state.sharing ? onStopShare : () => setPicking(true)}
-          aria-pressed={state.sharing}
-          aria-label={state.sharing ? 'Stop sharing' : 'Share screen'}
-          title={state.sharing ? 'Stop sharing' : 'Share screen'}
-          className={`ctl ${state.sharing ? 'ctl-on' : ''}`}
-        >
-          <ScreenIcon off={state.sharing} />
-        </button>
-        <button
-          type="button"
-          onClick={onLeave}
-          aria-label="Leave"
-          title="Leave"
-          className="ctl ctl-end"
-        >
-          <PhoneDownIcon />
-        </button>
-      </div>
-
-      {/* Visible state of what is being sent (FR-11), while the window is visible. */}
+      {/* Floating control bar: shows on movement, hides when idle, takes no space of its own.
+          The icons show their own state (gold = on, slashed = off). Keyboard focus keeps it open. */}
       <div
-        aria-label="What you are sharing"
-        className="flex flex-wrap items-center justify-center gap-2"
+        className={`pointer-events-none absolute inset-x-0 bottom-2 z-40 flex justify-center transition-opacity duration-300 focus-within:opacity-100 ${active ? 'opacity-100' : 'opacity-0'}`}
       >
-        <span className={`pill ${state.micEnabled ? '' : 'text-muted'}`}>
-          <Dot on={state.micEnabled} />
-          Microphone: {state.micEnabled ? 'sending' : 'off'}
-        </span>
-        <span className={`pill ${state.cameraEnabled ? '' : 'text-muted'}`}>
-          <Dot on={state.cameraEnabled} />
-          Camera: {state.cameraEnabled ? 'sending' : 'off'}
-        </span>
+        <div
+          className={`card flex items-center gap-3 rounded-full px-4 py-2 ${active ? 'pointer-events-auto' : 'pointer-events-none focus-within:pointer-events-auto'}`}
+        >
+          <button
+            type="button"
+            onClick={onToggleMicrophone}
+            aria-pressed={state.micEnabled}
+            aria-label={state.micEnabled ? 'Turn microphone off' : 'Turn microphone on'}
+            title={state.micEnabled ? 'Turn microphone off' : 'Turn microphone on'}
+            className={`ctl ${state.micEnabled ? 'ctl-on' : ''}`}
+          >
+            <MicIcon off={!state.micEnabled} />
+          </button>
+          <button
+            type="button"
+            onClick={onToggleCamera}
+            aria-pressed={state.cameraEnabled}
+            aria-label={state.cameraEnabled ? 'Turn camera off' : 'Turn camera on'}
+            title={state.cameraEnabled ? 'Turn camera off' : 'Turn camera on'}
+            className={`ctl ${state.cameraEnabled ? 'ctl-on' : ''}`}
+          >
+            <CameraIcon off={!state.cameraEnabled} />
+          </button>
+          <button
+            type="button"
+            onClick={state.sharing ? onStopShare : () => setPicking(true)}
+            aria-pressed={state.sharing}
+            aria-label={state.sharing ? 'Stop sharing' : 'Share screen'}
+            title={state.sharing ? 'Stop sharing' : 'Share screen'}
+            className={`ctl ${state.sharing ? 'ctl-on' : ''}`}
+          >
+            <ScreenIcon off={state.sharing} />
+          </button>
+          <button
+            type="button"
+            onClick={onLeave}
+            aria-label="Leave"
+            title="Leave"
+            className="ctl ctl-end"
+          >
+            <PhoneDownIcon />
+          </button>
+        </div>
       </div>
+
       {picking && (
         <SourcePicker
           onClose={() => setPicking(false)}

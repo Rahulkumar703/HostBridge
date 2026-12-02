@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { HostBridgeApi } from '@hostbridge/shared';
+import { DEFAULT_KEYMAP, type HostBridgeApi } from '@hostbridge/shared';
 import App from './App';
 import { ApiError } from './api/apiClient';
 import type { RoomsApi } from './api/roomsClient';
@@ -16,6 +16,8 @@ const IDLE: CallState = {
   sharing: false,
   watching: [],
   participants: [],
+  selectedDevices: { audioInput: null, audioOutput: null, videoInput: null },
+  videoResolution: '720p',
   error: null,
 };
 
@@ -30,6 +32,9 @@ class FakeSession implements CallSessionApi {
   stopShare = vi.fn(async () => undefined);
   watchShare = vi.fn();
   unwatchShare = vi.fn();
+  listDevices = vi.fn(async () => ({ audioInputs: [], audioOutputs: [], videoInputs: [] }));
+  setDevice = vi.fn(async () => undefined);
+  setVideoResolution = vi.fn(async () => undefined);
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
     return () => {
@@ -81,6 +86,7 @@ const OTHER = { identity: 'guest:22222222-2222-4222-8222-222222222222', name: 'G
 function fakeRooms(): RoomsApi & { [K in keyof RoomsApi]: ReturnType<typeof vi.fn> } {
   return {
     createRoom: vi.fn(async () => ({ code: 'ABCDEFGHJK', expiresAt: '2030-01-01T00:00:00Z' })),
+    listMyRooms: vi.fn(async () => []),
     listParticipants: vi.fn(async () => [OTHER]),
     removeParticipant: vi.fn(async () => undefined),
     endRoom: vi.fn(async () => undefined),
@@ -107,6 +113,9 @@ function setBridge(overrides: Partial<HostBridgeApi> = {}): void {
     clearRefreshToken: async () => undefined,
     listCaptureSources: async () => [],
     selectCaptureSource: async () => true,
+    copyText: async () => undefined,
+    getKeymap: vi.fn(async () => ({ ...DEFAULT_KEYMAP })),
+    setShortcut: vi.fn(async () => ({ ok: true as const, keymap: { ...DEFAULT_KEYMAP } })),
     ...overrides,
   };
   Object.defineProperty(window, 'hostbridge', { value: api, configurable: true });
@@ -150,7 +159,10 @@ async function settle() {
 }
 
 function openSettings(tab?: string) {
-  fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+  fireEvent.click(
+    screen.queryByRole('button', { name: 'Settings' }) ??
+      screen.getByRole('button', { name: /^Signed in as/ }),
+  );
   if (tab) fireEvent.click(screen.getByRole('tab', { name: tab }));
 }
 
@@ -261,9 +273,9 @@ describe('call screen', () => {
     session.set(inCall());
     expect(screen.getByLabelText('Video of Rahul (you)')).toBeTruthy();
     expect(screen.getByLabelText('Video of Sam')).toBeTruthy();
-    expect(screen.getByLabelText('What you are sharing').textContent).toContain(
-      'Microphone: sending',
-    );
+    expect(
+      screen.getByRole('button', { name: 'Turn microphone off' }).getAttribute('aria-pressed'),
+    ).toBe('true');
 
     fireEvent.click(screen.getByRole('button', { name: 'Turn microphone off' }));
     fireEvent.click(screen.getByRole('button', { name: 'Turn camera off' }));
@@ -296,7 +308,7 @@ describe('call screen', () => {
     await waitFor(() => expect(session.startShare).toHaveBeenCalledTimes(1));
 
     session.set({ sharing: true });
-    expect(screen.getByText('You are sharing your screen')).toBeTruthy();
+    expect(screen.getByText('Everyone can see your screen now')).toBeTruthy();
     fireEvent.click(screen.getAllByRole('button', { name: 'Stop sharing' })[0]!);
     expect(session.stopShare).toHaveBeenCalledTimes(1);
   });
@@ -331,11 +343,85 @@ describe('call screen', () => {
     expect(screen.getByLabelText('Video of Sam')).toBeTruthy();
   });
 
+  it('copies the room code through the bridge and says Copied', async () => {
+    const copyText = vi.fn(async () => undefined);
+    setBridge({ copyText });
+    renderApp();
+    session.set(inCall());
+    fireEvent.click(screen.getByRole('button', { name: 'Copy room code' }));
+    await waitFor(() => expect(copyText).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText('Copied')).toBeTruthy();
+  });
+
+  it('maximizes a video to the whole window and back', () => {
+    renderApp();
+    session.set(inCall());
+    fireEvent.click(screen.getAllByRole('button', { name: 'Full window' })[0]!);
+    expect(screen.getByRole('button', { name: 'Exit full window' })).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('button', { name: 'Exit full window' })).toBeNull();
+  });
+
+  it('stops sharing from the pinned card', () => {
+    renderApp();
+    session.set(inCall({ sharing: true }));
+    const card = screen.getByText('Everyone can see your screen now').parentElement!;
+    fireEvent.click(card.querySelector('button')!);
+    expect(session.stopShare).toHaveBeenCalledTimes(1);
+  });
+
+  it('toggles the microphone with its mapped key and never while Settings is open', () => {
+    renderApp();
+    session.set(inCall());
+    fireEvent.keyDown(window, { key: 'd', code: 'KeyD', ctrlKey: true });
+    expect(session.toggleMicrophone).toHaveBeenCalledTimes(1);
+    openSettings();
+    fireEvent.keyDown(window, { key: 'd', code: 'KeyD', ctrlKey: true });
+    expect(session.toggleMicrophone).toHaveBeenCalledTimes(1);
+  });
+
+  it('changes a shortcut from the Key mapping page', async () => {
+    const setShortcut = vi.fn(async (action: string, accelerator: string | null) => ({
+      ok: true as const,
+      keymap: { ...DEFAULT_KEYMAP, [action]: accelerator ?? 'x' },
+    }));
+    setBridge({ setShortcut: setShortcut as unknown as HostBridgeApi['setShortcut'] });
+    renderApp();
+    await settle();
+    openSettings('Key mapping');
+    fireEvent.click(screen.getByRole('button', { name: 'Change key for Microphone on or off' }));
+    fireEvent.keyDown(window, { key: 'm', code: 'KeyM', ctrlKey: true });
+    await waitFor(() => expect(setShortcut).toHaveBeenCalledWith('toggleMicrophone', 'Control+M'));
+    expect(
+      await screen.findByRole('button', { name: 'Reset key for Microphone on or off' }),
+    ).toBeTruthy();
+  });
+
+  it('picks a device with the custom dropdown', async () => {
+    (session.listDevices as ReturnType<typeof vi.fn>).mockResolvedValue({
+      audioInputs: [{ id: 'mic-2', label: 'USB Microphone' }],
+      audioOutputs: [],
+      videoInputs: [],
+    });
+    renderApp();
+    await settle();
+    openSettings('Audio');
+    const button = await screen.findByRole('button', { name: /Microphone source/ });
+    fireEvent.click(button);
+    fireEvent.click(await screen.findByRole('option', { name: /USB Microphone/ }));
+    expect(session.setDevice).toHaveBeenCalledWith('audioinput', 'mic-2');
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
   it('shows the off state clearly', () => {
     renderApp();
     session.set(inCall({ micEnabled: false, cameraEnabled: false }));
-    expect(screen.getByLabelText('What you are sharing').textContent).toContain('Microphone: off');
-    expect(screen.getByRole('button', { name: 'Turn microphone on' })).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'Turn microphone on' }).getAttribute('aria-pressed'),
+    ).toBe('false');
+    expect(
+      screen.getByRole('button', { name: 'Turn camera on' }).getAttribute('aria-pressed'),
+    ).toBe('false');
   });
 
   it('tells you when it is waiting for others, and when it is reconnecting', () => {
@@ -469,7 +555,7 @@ describe('accounts', () => {
   it('shows who is signed in, Create room, and no name field when signed in', () => {
     auth.state = SIGNED_IN;
     renderApp();
-    expect(screen.getByText('Signed in as Olly')).toBeTruthy();
+    expect(screen.getByLabelText('Signed in as Olly')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Create room' })).toBeTruthy();
     expect(screen.queryByLabelText('Your name')).toBeNull();
   });

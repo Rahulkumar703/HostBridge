@@ -96,14 +96,20 @@ test('first resource measurements: idle, 1:1 audio, 1:1 video', async () => {
     await expect(a.page.getByLabel(/^Video of /)).toHaveCount(2);
     for (const client of [a, b]) {
       await client.page.getByRole('button', { name: 'Turn camera off' }).click();
-      await expect(client.page.getByLabel('What you are sharing')).toContainText('Camera: off');
+      await expect(client.page.getByRole('button', { name: 'Turn camera on' })).toHaveAttribute(
+        'aria-pressed',
+        'false',
+      );
     }
     await measure(a.app, '1:1 audio call (cameras off)', 30);
 
     // 3. 1:1 call with both cameras on (720p synthetic camera, one remote video decoded).
     for (const client of [a, b]) {
       await client.page.getByRole('button', { name: 'Turn camera on' }).click();
-      await expect(client.page.getByLabel('What you are sharing')).toContainText('Camera: sending');
+      await expect(client.page.getByRole('button', { name: 'Turn camera off' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
     }
     const video = a.page.getByLabel('Video of Bob').locator('video');
     await expect

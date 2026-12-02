@@ -45,15 +45,15 @@ export function AuthForm({ busy, error, onLogin, onRegister }: AuthFormProps) {
   return (
     <form
       onSubmit={submit}
-      className={`card grid animate-rise gap-5 p-8 ${register ? 'max-w-xl' : 'max-w-md'} w-full`}
+      className={`card short:p-3 grid animate-rise gap-[clamp(0.5rem,2vh,1.25rem)] p-[clamp(1rem,3vh,2rem)] ${register ? 'max-w-xl' : 'max-w-md'} w-full`}
       noValidate
     >
-      <div className="grid gap-2">
-        <p className="eyebrow">{register ? 'New here' : 'Welcome back'}</p>
-        <h3 className="text-3xl font-semibold tracking-tight">
+      <div className="grid gap-2 short:gap-1">
+        <p className="eyebrow short:hidden">{register ? 'New here' : 'Welcome back'}</p>
+        <h3 className="text-[clamp(1.5rem,4vh,1.875rem)] font-semibold tracking-tight">
           {register ? 'Create an account' : 'Sign in'}
         </h3>
-        <p className="text-sm text-muted">
+        <p className="text-sm text-muted short:hidden">
           {register
             ? 'One minute. Then your rooms are yours to start.'
             : 'Pick up where you left off.'}
@@ -61,7 +61,7 @@ export function AuthForm({ busy, error, onLogin, onRegister }: AuthFormProps) {
       </div>
 
       {register && (
-        <ul className="grid gap-2 text-sm text-muted">
+        <ul className="grid gap-2 text-sm text-muted [@media(max-height:700px)]:hidden">
           {perks.map((perk) => (
             <li key={perk} className="flex items-center gap-2">
               <span aria-hidden className="dot bg-accent" />
@@ -71,36 +71,38 @@ export function AuthForm({ busy, error, onLogin, onRegister }: AuthFormProps) {
         </ul>
       )}
 
-      {register && (
-        <div className="grid gap-2">
-          <label htmlFor="account-name" className="label">
-            Your name
+      <div className={`grid gap-[inherit] ${register ? 'short:grid-cols-2' : ''}`}>
+        {register && (
+          <div className="grid gap-2 short:gap-1">
+            <label htmlFor="account-name" className="label">
+              Your name
+            </label>
+            <input
+              id="account-name"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              maxLength={40}
+              autoComplete="name"
+              className="field"
+            />
+          </div>
+        )}
+        <div className="grid gap-2 short:gap-1">
+          <label htmlFor="account-email" className="label">
+            Email
           </label>
           <input
-            id="account-name"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            maxLength={40}
-            autoComplete="name"
+            id="account-email"
+            type="email"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            autoComplete="email"
+            spellCheck={false}
             className="field"
           />
         </div>
-      )}
-      <div className="grid gap-2">
-        <label htmlFor="account-email" className="label">
-          Email
-        </label>
-        <input
-          id="account-email"
-          type="email"
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
-          autoComplete="email"
-          spellCheck={false}
-          className="field"
-        />
       </div>
-      <div className="grid gap-2">
+      <div className="grid gap-2 short:gap-1">
         <label htmlFor="account-password" className="label">
           Password
         </label>
@@ -124,7 +126,7 @@ export function AuthForm({ busy, error, onLogin, onRegister }: AuthFormProps) {
           </button>
         </div>
         {register && (
-          <p id="password-hint" className="text-sm text-muted">
+          <p id="password-hint" className="text-sm text-muted short:hidden">
             At least {PASSWORD_MIN_LENGTH} characters. A few random words work well.
           </p>
         )}

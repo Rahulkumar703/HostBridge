@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { Keymap, KeymapAction, SetShortcutResult } from './keymap';
 
 /** IPC channel names, `domain:action`. Every channel needs a schema here before it is used. */
 export const IPC = {
@@ -9,6 +10,9 @@ export const IPC = {
   clearRefreshToken: 'auth:clear',
   listCaptureSources: 'capture:listSources',
   selectCaptureSource: 'capture:selectSource',
+  copyText: 'clipboard:copyText',
+  getKeymap: 'keymap:get',
+  setShortcut: 'keymap:set',
 } as const;
 
 /** Anything with a `parse` method that throws on invalid input (a Zod schema fits). */
@@ -61,6 +65,9 @@ export const captureSourcesResultSchema = z.array(captureSourceSchema).max(100);
 /** Id of a source returned by the last listing. The main process rejects any other id. */
 export const captureSourceIdSchema = z.string().min(1).max(200);
 /** True if the selection was stored (valid for a few seconds, one use). */
+/** Short text the UI may put on the clipboard (a room code). Write only; the UI can never read it. */
+export const copyTextSchema = z.string().min(1).max(64);
+
 export const selectCaptureSourceResultSchema = z.boolean();
 
 /** The only object the preload script exposes to the renderer (`window.hostbridge`). */
@@ -73,4 +80,10 @@ export interface HostBridgeApi {
   listCaptureSources(): Promise<CaptureSource[]>;
   /** Resolves true if stored. The next getDisplayMedia call within ~10 s gets this source. */
   selectCaptureSource(id: string): Promise<boolean>;
+  /** Copies short text (a room code) to the clipboard. */
+  copyText(text: string): Promise<void>;
+  /** The current key map (defaults merged with the user's choices). */
+  getKeymap(): Promise<Keymap>;
+  /** Remaps one action; `null` resets it to its default. */
+  setShortcut(action: KeymapAction, accelerator: string | null): Promise<SetShortcutResult>;
 }

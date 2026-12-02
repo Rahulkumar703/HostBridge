@@ -20,6 +20,17 @@ export const createRoomResponseSchema = z.object({
 });
 export type CreateRoomResponse = z.infer<typeof createRoomResponseSchema>;
 
+/** One of the caller's open rooms in GET /rooms. */
+export const myRoomSchema = z.object({
+  code: roomCodeSchema,
+  expiresAt: z.string(),
+  createdAt: z.string(),
+});
+export type MyRoom = z.infer<typeof myRoomSchema>;
+
+/** Response of GET /rooms: the caller's open rooms, newest first. */
+export const myRoomsResponseSchema = z.array(myRoomSchema);
+
 export const participantSchema = z.object({
   identity: identitySchema,
   name: z.string(),

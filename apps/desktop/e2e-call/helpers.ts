@@ -85,7 +85,7 @@ export async function registerAccount(page: Page, name: string): Promise<void> {
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill('an-e2e-test-password');
   await page.getByRole('button', { name: 'Create account' }).click();
-  await expect(page.getByText(`Signed in as ${name}`)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByLabel(`Signed in as ${name}`)).toBeVisible({ timeout: 20_000 });
 }
 
 /** Signs in as a new account, creates a room and joins it. Returns the room code. */

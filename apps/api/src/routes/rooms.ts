@@ -1,9 +1,10 @@
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { AccessToken, TrackSource } from 'livekit-server-sdk';
 import {
   createRoomResponseSchema,
+  myRoomsResponseSchema,
   participantsResponseSchema,
   removeParticipantRequestSchema,
   ROOM_MAX_PARTICIPANTS,
@@ -68,6 +69,37 @@ export function roomsRoute(
   const route = new Hono<{ Variables: AuthVariables }>();
   const proxy = config.trustedProxyHeader;
   const auth = requireAuth(config.jwtSecret);
+
+  /** GET /rooms: the signed-in account's own open rooms, newest first. */
+  route.get(
+    '/rooms',
+    rateLimit(db, proxy, { rule: OWNER_PER_ADDRESS, by: 'address' }),
+    auth,
+    async (c) => {
+      const mine = await db
+        .select({ code: rooms.code, expiresAt: rooms.expiresAt, createdAt: rooms.createdAt })
+        .from(rooms)
+        .where(
+          and(
+            eq(rooms.ownerId, c.get('userId')),
+            isNull(rooms.endedAt),
+            gt(rooms.expiresAt, sql`now()`),
+          ),
+        )
+        .orderBy(desc(rooms.createdAt))
+        .limit(50);
+      c.header('Cache-Control', 'no-store');
+      return c.json(
+        myRoomsResponseSchema.parse(
+          mine.map((room) => ({
+            code: room.code,
+            expiresAt: room.expiresAt.toISOString(),
+            createdAt: room.createdAt.toISOString(),
+          })),
+        ),
+      );
+    },
+  );
 
   route.post(
     '/rooms',

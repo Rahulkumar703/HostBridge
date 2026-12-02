@@ -40,6 +40,8 @@ export function describeError(error: CallError): string {
       return 'Could not start sharing your screen. Try again.';
     case 'share_ended':
       return 'Screen sharing stopped.';
+    case 'device_failed':
+      return 'Could not switch to that device. It may have been unplugged or be in use by another app. Pick another one and try again.';
     default:
       return 'Something went wrong. Try again.';
   }

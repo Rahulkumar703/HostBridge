@@ -1,8 +1,10 @@
 import { join } from 'node:path';
-import { app, globalShortcut, safeStorage, type BrowserWindow } from 'electron';
+import { app, globalShortcut, Menu, safeStorage, type BrowserWindow } from 'electron';
 import { registerAppProtocol, registerAppScheme } from './app-protocol';
 import { loadRuntimeConfig } from './config';
 import { registerIpcHandlers } from './ipc';
+import { createKeymapService } from './keymap-service';
+import { loadKeymap, saveKeymap } from './keymap-store';
 import { createSecureStore } from './secure-store';
 import { applySecurity } from './security';
 import { registerToggleShortcut } from './shortcuts';
@@ -30,19 +32,27 @@ if (!app.requestSingleInstanceLock()) {
     mainWindow.focus();
   });
 
-  void app.whenReady().then(() => {
+  void app.whenReady().then(async () => {
+    const keymapFile = join(app.getPath('userData'), 'keymap.json');
+    const initialKeymap = await loadKeymap(keymapFile);
+    Menu.setApplicationMenu(null); // no menu bar at all
     registerAppProtocol();
     applySecurity(config);
     mainWindow = createMainWindow();
+    // Hide/show key (D-03). Start Menu launch also brings the window back (single instance).
+    const toggle = registerToggleShortcut(mainWindow, globalShortcut, initialKeymap.toggleWindow);
+    app.on('will-quit', toggle.unregister);
+    const keymap = createKeymapService(initialKeymap, {
+      rebindToggle: (accelerator) => toggle.rebind(accelerator),
+      persist: (map) => saveKeymap(keymapFile, map),
+    });
     registerIpcHandlers(
       mainWindow,
       config,
       createSecureStore(join(app.getPath('userData'), 'session.bin'), safeStorage),
+      keymap,
     ); // before the UI loads, so its first call has a handler
     loadMainWindow(mainWindow);
-    // Hide/show key (D-03). Start Menu launch also brings the window back (single instance).
-    const toggle = registerToggleShortcut(mainWindow, globalShortcut);
-    app.on('will-quit', toggle.unregister);
   });
 
   // Closing the window ends the app (FR-09). There is no tray icon (D-06).

@@ -6,6 +6,11 @@ import {
   type CallError,
   type CallErrorKind,
   type CallState,
+  type DeviceKind,
+  type DeviceLists,
+  type DeviceOption,
+  type VideoResolution,
+  DEFAULT_VIDEO_RESOLUTION,
   type MediaDevice,
   type RoomLike,
 } from './types';
@@ -20,6 +25,8 @@ export interface CallSessionDeps {
     accessToken?: string;
     signal: AbortSignal;
   }): Promise<TokenResponse>;
+  /** Lists the media devices (navigator.mediaDevices.enumerateDevices). Fakeable in tests. */
+  enumerateDevices?(): Promise<Array<{ deviceId: string; kind: string; label: string }>>;
 }
 
 export interface JoinParams {
@@ -46,6 +53,12 @@ export interface CallSessionApi {
   /** Starts watching a remote share. A third at once is refused with error 'watch_limit'. */
   watchShare(participantId: string): void;
   unwatchShare(participantId: string): void;
+  /** Lists microphones, speakers and cameras. Labels fall back to "Microphone 1" etc. */
+  listDevices(): Promise<DeviceLists>;
+  /** Picks a device. During a call it switches live; before a call it is applied on join. */
+  setDevice(kind: DeviceKind, deviceId: string): Promise<void>;
+  /** Camera quality. Restarts the camera live when it is on. Default 720p. */
+  setVideoResolution(resolution: VideoResolution): Promise<void>;
 }
 
 const INITIAL: CallState = {
@@ -55,8 +68,26 @@ const INITIAL: CallState = {
   sharing: false,
   watching: [],
   participants: [],
+  selectedDevices: { audioInput: null, audioOutput: null, videoInput: null },
+  videoResolution: DEFAULT_VIDEO_RESOLUTION,
   error: null,
 };
+
+const SELECTED_KEY = {
+  audioinput: 'audioInput',
+  audiooutput: 'audioOutput',
+  videoinput: 'videoInput',
+} as const;
+
+function options(
+  devices: Array<{ deviceId: string; kind: string; label: string }>,
+  kind: DeviceKind,
+  fallback: string,
+): DeviceOption[] {
+  return devices
+    .filter((d) => d.kind === kind && d.deviceId !== 'communications')
+    .map((d, i) => ({ id: d.deviceId, label: d.label || `${fallback} ${i + 1}` }));
+}
 
 /** Maps a failed token request to what the person should be told. */
 function tokenFailure(error: unknown): CallErrorKind {
@@ -121,7 +152,7 @@ export class CallSession implements CallSessionApi {
     const generation = ++this.generation;
     const abort = new AbortController();
     this.abort = abort;
-    this.set({ ...INITIAL, status: 'connecting' });
+    this.set(this.fresh({ status: 'connecting' }));
 
     let token: TokenResponse;
     try {
@@ -180,10 +211,12 @@ export class CallSession implements CallSessionApi {
 
     this.set({ status: 'connected' });
     this.refresh(room);
+    await this.applyChoices(room, generation);
+    if (generation !== this.generation) return;
     // Audio first: the microphone is enabled before the camera. A device that cannot be used
     // leaves the call running (you can still hear and see others) and shows a clear message.
-    await this.setDevice('microphone', true);
-    if (generation === this.generation) await this.setDevice('camera', true);
+    await this.setMedia('microphone', true);
+    if (generation === this.generation) await this.setMedia('camera', true);
   }
 
   async leave(): Promise<void> {
@@ -191,15 +224,100 @@ export class CallSession implements CallSessionApi {
     this.abort?.abort();
     this.abort = null;
     await this.teardown();
-    this.set({ ...INITIAL });
+    this.set(this.fresh());
   }
 
   async toggleMicrophone(): Promise<void> {
-    await this.setDevice('microphone', !this.state.micEnabled);
+    await this.setMedia('microphone', !this.state.micEnabled);
   }
 
   async toggleCamera(): Promise<void> {
-    await this.setDevice('camera', !this.state.cameraEnabled);
+    await this.setMedia('camera', !this.state.cameraEnabled);
+  }
+
+  async listDevices(): Promise<DeviceLists> {
+    const list = this.deps.enumerateDevices
+      ? await this.deps.enumerateDevices()
+      : await navigator.mediaDevices.enumerateDevices();
+    return {
+      audioInputs: options(list, 'audioinput', 'Microphone'),
+      audioOutputs: options(list, 'audiooutput', 'Speaker'),
+      videoInputs: options(list, 'videoinput', 'Camera'),
+    };
+  }
+
+  async setDevice(kind: DeviceKind, deviceId: string): Promise<void> {
+    const room = this.room;
+    const key = SELECTED_KEY[kind];
+    if (!room || this.state.status !== 'connected') {
+      this.set({ selectedDevices: { ...this.state.selectedDevices, [key]: deviceId } });
+      return;
+    }
+    // A switch can end the old track; that is not a lost device.
+    const device = kind === 'audioinput' ? 'microphone' : kind === 'videoinput' ? 'camera' : null;
+    if (device) this.switchingOff.add(device);
+    try {
+      await room.switchDevice(kind, deviceId);
+      if (this.room !== room) return;
+      this.set({
+        selectedDevices: { ...this.state.selectedDevices, [key]: deviceId },
+        error: this.state.error?.kind === 'device_failed' ? null : this.state.error,
+      });
+    } catch {
+      if (this.room === room) this.set({ error: { kind: 'device_failed' } });
+    } finally {
+      if (device) this.switchingOff.delete(device);
+    }
+  }
+
+  async setVideoResolution(resolution: VideoResolution): Promise<void> {
+    const room = this.room;
+    if (!room || this.state.status !== 'connected') {
+      this.set({ videoResolution: resolution });
+      return;
+    }
+    const restart = this.state.cameraEnabled;
+    if (restart) this.switchingOff.add('camera');
+    try {
+      await room.setVideoResolution(resolution, restart);
+      if (this.room !== room) return;
+      this.set({ videoResolution: resolution });
+      this.refresh(room);
+    } catch (error) {
+      if (this.room !== room) return;
+      const kind = error instanceof MediaFailureError ? error.kind : 'unknown';
+      // The restart may have left the camera off.
+      this.set(
+        restart
+          ? { cameraEnabled: false, error: { kind, device: 'camera' } }
+          : { error: { kind: 'device_failed' } },
+      );
+    } finally {
+      this.switchingOff.delete('camera');
+    }
+  }
+
+  /** Applies the choices made before the call. A failed one is reported; the call goes on. */
+  private async applyChoices(room: RoomLike, generation: number): Promise<void> {
+    const { selectedDevices, videoResolution } = this.state;
+    const wanted: Array<[DeviceKind, string | null]> = [
+      ['audioinput', selectedDevices.audioInput],
+      ['audiooutput', selectedDevices.audioOutput],
+      ['videoinput', selectedDevices.videoInput],
+    ];
+    for (const [kind, id] of wanted) {
+      if (!id || generation !== this.generation) continue;
+      await room.switchDevice(kind, id).catch(() => {
+        if (this.room === room) this.set({ error: { kind: 'device_failed' } });
+      });
+    }
+    if (generation !== this.generation) return;
+    await room.setVideoResolution(videoResolution, false).catch(() => undefined);
+  }
+
+  private fresh(partial: Partial<CallState> = {}): CallState {
+    const { selectedDevices, videoResolution } = this.state;
+    return { ...INITIAL, selectedDevices, videoResolution, ...partial };
   }
 
   async startShare(): Promise<void> {
@@ -303,7 +421,7 @@ export class CallSession implements CallSessionApi {
     this.refresh(room);
   }
 
-  private async setDevice(device: MediaDevice, enabled: boolean): Promise<void> {
+  private async setMedia(device: MediaDevice, enabled: boolean): Promise<void> {
     const room = this.room;
     if (!room) return;
     const flag = device === 'microphone' ? 'micEnabled' : 'cameraEnabled';
@@ -345,12 +463,12 @@ export class CallSession implements CallSessionApi {
   private async connectionLost(room: RoomLike, kind: CallErrorKind): Promise<void> {
     if (this.room !== room) return;
     await this.teardown();
-    this.set({ ...INITIAL, status: 'disconnected', error: { kind } });
+    this.set(this.fresh({ status: 'disconnected', error: { kind } }));
   }
 
   private fail(kind: CallErrorKind): void {
     void this.teardown();
-    this.set({ ...INITIAL, status: 'failed', error: { kind } satisfies CallError });
+    this.set(this.fresh({ status: 'failed', error: { kind } satisfies CallError }));
   }
 
   /** Removes listeners first, then leaves the room (which stops every local track). */

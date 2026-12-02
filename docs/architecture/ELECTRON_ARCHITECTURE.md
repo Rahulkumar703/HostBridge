@@ -51,7 +51,9 @@ Window settings (SEC-01, mandatory): `contextIsolation: true`, `nodeIntegration:
 
 ## 4. Window visibility and shortcuts (D-03)
 
-**One toggle key** hides and shows the window; it is user-remappable. Other shortcuts (move, resize) use separate remappable keys. Default keys and what "move" and "resize" do are still open (Q-12).
+**One toggle key** hides and shows the window; it is user-remappable. Default keys beyond the ones below are still open (Q-12).
+
+**Implemented (decision, remappable key map):** four actions (`toggleWindow`, `toggleMicrophone`, `toggleCamera`, `toggleLock`) with defaults `Ctrl+\`, `Ctrl+D`, `Ctrl+E`, `Ctrl+L` (`packages/shared/src/keymap.ts`). Accepted keys: 1-3 modifiers from Control, Alt, Shift (at least one Control or Alt, no Meta/Super) plus one key from A-Z, 0-9, F1-F12 or `\ / ; ' , . - = [ ] \``. IPC: `keymap:get` and `keymap:set` (`{action, accelerator | null}`, null resets to default; result `{ok:true, keymap}` or `{ok:false, reason:'invalid'|'duplicate'|'unavailable'}`). The map is stored in `userData/keymap.json` (`keymap-store.ts`; a missing or damaged file means defaults, invalid entries are ignored). Only `toggleWindow` is a global shortcut: `shortcuts.ts` re-registers it and restores the old key if the new one fails (result `unavailable`). The other three are in-app keys: main only stores them, the renderer handles the key presses. Re-registration after sleep resume is not implemented yet.
 
 ```mermaid
 stateDiagram-v2

@@ -132,6 +132,55 @@ describe('POST /rooms', () => {
   });
 });
 
+describe('GET /rooms', () => {
+  it('needs an account', async () => {
+    expect((await call('GET', '/rooms')).status).toBe(401);
+  });
+
+  it("lists only the caller's open rooms, newest first, never cached", async () => {
+    const owner = await signUp('o@example.com');
+    const other = await signUp('x@example.com');
+    const first = await newRoom(owner);
+    const second = await newRoom(owner);
+    await newRoom(other);
+    await db
+      .update(rooms)
+      .set({ createdAt: new Date(Date.now() - 60_000) })
+      .where(eq(rooms.code, first));
+    const res = await call('GET', '/rooms', undefined, owner.headers);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    const body = (await res.json()) as { code: string; expiresAt: string; createdAt: string }[];
+    expect(body.map((room) => room.code)).toEqual([second, first]);
+    expect(Object.keys(body[0] ?? {}).sort()).toEqual(['code', 'createdAt', 'expiresAt']);
+    const others = await call('GET', '/rooms', undefined, other.headers);
+    expect(((await others.json()) as unknown[]).length).toBe(1);
+  });
+
+  it('leaves out ended and expired rooms', async () => {
+    const owner = await signUp('o@example.com');
+    const open = await newRoom(owner);
+    const ended = await newRoom(owner);
+    const expired = await newRoom(owner);
+    await call('POST', `/rooms/${ended}/end`, undefined, owner.headers);
+    await db
+      .update(rooms)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(rooms.code, expired));
+    const res = await call('GET', '/rooms', undefined, owner.headers);
+    expect(((await res.json()) as { code: string }[]).map((room) => room.code)).toEqual([open]);
+  });
+
+  it('limits attempts per address', async () => {
+    const owner = await signUp('o@example.com');
+    let last = 0;
+    for (let i = 0; i <= ROOM_RATE_RULES.OWNER_PER_ADDRESS.limit; i += 1) {
+      last = (await call('GET', '/rooms', undefined, owner.headers)).status;
+    }
+    expect(last).toBe(429);
+  });
+});
+
 describe('POST /rooms/:code/token', () => {
   it('gives a guest a room-scoped token with minimal grants (SEC-09)', async () => {
     const code = await newRoom(await signUp('o@example.com'));

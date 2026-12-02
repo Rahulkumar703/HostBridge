@@ -49,7 +49,10 @@ test('screenshots of the join screen and the call screen', async () => {
 
     // Call screen with the camera off.
     await a.page.getByRole('button', { name: 'Turn camera off' }).click();
-    await expect(a.page.getByLabel('What you are sharing')).toContainText('Camera: off');
+    await expect(a.page.getByRole('button', { name: 'Turn camera on' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
     await a.page.waitForTimeout(400);
     await a.page.screenshot({ path: join(outDir, '4-call-camera-off.png') });
   } finally {

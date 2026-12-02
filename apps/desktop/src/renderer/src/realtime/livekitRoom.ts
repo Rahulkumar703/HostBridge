@@ -12,7 +12,9 @@ import {
   MediaFailureError,
   type AttachableTrack,
   type MediaDevice,
+  type DeviceKind,
   type MediaFailureKind,
+  type VideoResolution,
   type ParticipantView,
   type RoomLike,
   type RoomStatusEvent,
@@ -86,6 +88,12 @@ const SHARE_CAPTURE = {
 const SHARE_PUBLISH = {
   screenShareEncoding: { maxBitrate: 1_500_000, maxFramerate: 15 },
   simulcast: false,
+} as const;
+
+const CAMERA_PRESETS = {
+  '360p': VideoPresets.h360,
+  '720p': VideoPresets.h720,
+  '1080p': VideoPresets.h1080,
 } as const;
 
 interface SubscribablePublication {
@@ -192,6 +200,29 @@ export function createLiveKitRoom(): RoomLike {
         for (const { track, handler } of attached) track.off(TrackEvent.Ended, handler);
       };
     },
+    switchDevice: (kind: DeviceKind, deviceId: string) =>
+      guardDevice(async () => {
+        const ok = await room.switchActiveDevice(kind, deviceId, true);
+        if (!ok) throw new MediaFailureError('unknown');
+      }),
+    setVideoResolution: (resolution: VideoResolution, restartCamera: boolean) =>
+      guardDevice(async () => {
+        const preset = CAMERA_PRESETS[resolution];
+        // Used the next time the camera starts: capture size and the top publish encoding.
+        // Simulcast stays on, the SDK derives the lower layers from the capture size.
+        room.options.videoCaptureDefaults = {
+          ...room.options.videoCaptureDefaults,
+          resolution: preset.resolution,
+        };
+        room.options.publishDefaults = {
+          ...room.options.publishDefaults,
+          videoEncoding: preset.encoding,
+        };
+        if (restartCamera) {
+          await room.localParticipant.setCameraEnabled(false);
+          await room.localParticipant.setCameraEnabled(true);
+        }
+      }),
     setMicrophoneEnabled: (enabled) =>
       guardDevice(() => room.localParticipant.setMicrophoneEnabled(enabled)),
     setCameraEnabled: (enabled) =>

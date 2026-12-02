@@ -31,9 +31,13 @@ export function JoinForm({ busy, disabled = false, askName = true, onJoin }: Joi
   }
 
   return (
-    <form onSubmit={submit} className="card grid w-full max-w-md gap-5 p-6" noValidate>
+    <form
+      onSubmit={submit}
+      className="card grid w-full max-w-md gap-[clamp(0.5rem,2vh,1.25rem)] p-[clamp(1rem,2.5vh,1.5rem)]"
+      noValidate
+    >
       {askName && (
-        <div className="grid gap-2">
+        <div className="grid gap-2 short:gap-1">
           <label htmlFor="display-name" className="label">
             Your name
           </label>
@@ -48,7 +52,7 @@ export function JoinForm({ busy, disabled = false, askName = true, onJoin }: Joi
         </div>
       )}
 
-      <div className="grid gap-2">
+      <div className="grid gap-2 short:gap-1">
         <label htmlFor="room-code" className="label">
           Room code
         </label>
@@ -65,7 +69,7 @@ export function JoinForm({ busy, disabled = false, askName = true, onJoin }: Joi
             className="field min-w-0 flex-1 font-mono tracking-widest"
           />
         </div>
-        <p id="room-code-hint" className="text-sm text-muted">
+        <p id="room-code-hint" className="text-sm text-muted short:hidden">
           {touched && rawCode !== '' && !codeValid
             ? 'A room code has 10 letters and numbers (no 0, 1, I, L or O).'
             : 'Enter the code the room owner gave you.'}

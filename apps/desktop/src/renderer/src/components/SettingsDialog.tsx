@@ -1,10 +1,14 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { AppInfo } from '@hostbridge/shared';
 import type { RoomsApi } from '../api/roomsClient';
-import type { CallState } from '../realtime/types';
+import type { CallState, DeviceKind, DeviceLists, VideoResolution } from '../realtime/types';
+import type { Keymap, KeymapAction, SetShortcutResult } from '@hostbridge/shared';
+import { KeyMapping } from './KeyMapping';
+import { Dropdown, type DropdownOption } from './Dropdown';
+import { MyRooms } from './MyRooms';
 import { OwnerPanel } from './OwnerPanel';
 
-export type SettingsTab = 'audio' | 'video' | 'profile' | 'room' | 'about';
+export type SettingsTab = 'audio' | 'video' | 'profile' | 'myrooms' | 'room' | 'keys' | 'about';
 
 interface SettingsDialogProps {
   state: CallState;
@@ -19,6 +23,24 @@ interface SettingsDialogProps {
     getAccessToken(): Promise<string | null>;
     onEnded(): void;
   } | null;
+  /** Present when signed in: the My rooms page. */
+  myRooms: {
+    rooms: RoomsApi;
+    getAccessToken(): Promise<string | null>;
+    currentCode: string | null;
+    onJoin(code: string): void;
+    onEndedCurrent(): void;
+  } | null;
+  keymap: {
+    value: Keymap;
+    set(action: KeymapAction, accelerator: string | null): Promise<SetShortcutResult>;
+    onChanged(keymap: Keymap): void;
+  };
+  devices: {
+    list(): Promise<DeviceLists>;
+    set(kind: DeviceKind, deviceId: string): void;
+    setResolution(resolution: VideoResolution): void;
+  };
   initialTab?: SettingsTab;
   onToggleMicrophone(): void;
   onToggleCamera(): void;
@@ -60,6 +82,17 @@ function Switch({
   );
 }
 
+/** Every device list starts with the system default. */
+function withDefault(devices: DropdownOption[] = []): DropdownOption[] {
+  return [{ id: 'default', label: 'System default' }, ...devices];
+}
+
+const RESOLUTIONS: Array<{ id: VideoResolution; label: string }> = [
+  { id: '360p', label: '360p (saves bandwidth)' },
+  { id: '720p', label: '720p (recommended)' },
+  { id: '1080p', label: '1080p (sharpest)' },
+];
+
 function Row({ term, children }: { term: string; children: ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-6 border-b border-line py-3 last:border-0">
@@ -76,6 +109,9 @@ export function SettingsDialog({
   user,
   info,
   owner,
+  myRooms,
+  keymap,
+  devices,
   initialTab = 'audio',
   onToggleMicrophone,
   onToggleCamera,
@@ -83,6 +119,22 @@ export function SettingsDialog({
   onClose,
 }: SettingsDialogProps) {
   const [tab, setTab] = useState<SettingsTab>(initialTab);
+  const [lists, setLists] = useState<DeviceLists | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    devices
+      .list()
+      .then((result) => {
+        if (!cancelled) setLists(result);
+      })
+      .catch(() => {
+        if (!cancelled) setLists({ audioInputs: [], audioOutputs: [], videoInputs: [] });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [devices]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -96,7 +148,9 @@ export function SettingsDialog({
     { id: 'audio', label: 'Audio' },
     { id: 'video', label: 'Video' },
     ...(user ? [{ id: 'profile' as const, label: 'Profile' }] : []),
+    ...(myRooms ? [{ id: 'myrooms' as const, label: 'My rooms' }] : []),
     ...(owner ? [{ id: 'room' as const, label: 'Room controls' }] : []),
+    { id: 'keys', label: 'Key mapping' },
     { id: 'about', label: 'About' },
   ];
 
@@ -105,15 +159,15 @@ export function SettingsDialog({
       role="dialog"
       aria-modal="true"
       aria-label="Settings"
-      className="fixed inset-0 z-20 grid place-items-center bg-black/70 p-6 backdrop-blur-sm"
+      className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-3 backdrop-blur-sm sm:p-6"
     >
-      <div className="card grid h-[34rem] max-h-full w-full max-w-4xl animate-rise grid-cols-[13rem_1fr] overflow-hidden">
+      <div className="card grid h-[min(34rem,100%)] w-full max-w-4xl animate-rise grid-cols-1 grid-rows-[auto_minmax(0,1fr)] overflow-hidden md:grid-cols-[13rem_1fr] md:grid-rows-1">
         <nav
           aria-label="Settings sections"
-          className="grid content-start gap-1 border-r border-line p-4"
+          className="grid content-start gap-1 border-b border-line p-2 md:border-r md:border-b-0 md:p-4"
         >
-          <p className="eyebrow px-3 pt-2 pb-4">Settings</p>
-          <div role="tablist" aria-orientation="vertical" className="grid gap-1">
+          <p className="eyebrow hidden px-3 pt-2 pb-4 md:block">Settings</p>
+          <div role="tablist" className="flex gap-1 overflow-x-auto [scrollbar-width:none] md:grid">
             {tabs.map((item) => (
               <button
                 key={item.id}
@@ -123,7 +177,7 @@ export function SettingsDialog({
                 aria-selected={tab === item.id}
                 aria-controls="settings-panel"
                 onClick={() => setTab(item.id)}
-                className={`rounded-field px-3 py-2.5 text-left transition ${tab === item.id ? 'bg-surface-2 font-semibold text-accent shadow-raised' : 'text-muted hover:text-fg'}`}
+                className={`shrink-0 rounded-field px-3 py-2 text-left whitespace-nowrap transition md:py-2.5 ${tab === item.id ? 'bg-surface-2 font-semibold text-accent shadow-raised' : 'text-muted hover:text-fg'}`}
               >
                 {item.label}
               </button>
@@ -135,7 +189,7 @@ export function SettingsDialog({
           role="tabpanel"
           id="settings-panel"
           aria-labelledby={`settings-tab-${tab}`}
-          className="grid content-start gap-5 overflow-auto p-8"
+          className="grid content-start gap-4 overflow-y-auto p-4 [scrollbar-width:none] md:gap-5 md:p-8"
         >
           <div className="flex items-start justify-between gap-4">
             <h2 className="text-2xl font-semibold tracking-tight">
@@ -156,10 +210,18 @@ export function SettingsDialog({
                 on={state.micEnabled}
                 onChange={onToggleMicrophone}
               />
-              <p className="text-sm text-muted">
-                Windows decides which microphone and speaker are used. Change them in Windows sound
-                settings.
-              </p>
+              <Dropdown
+                label="Microphone source"
+                value={state.selectedDevices.audioInput ?? 'default'}
+                options={withDefault(lists?.audioInputs)}
+                onChange={(id) => devices.set('audioinput', id)}
+              />
+              <Dropdown
+                label="Speaker"
+                value={state.selectedDevices.audioOutput ?? 'default'}
+                options={withDefault(lists?.audioOutputs)}
+                onChange={(id) => devices.set('audiooutput', id)}
+              />
             </>
           )}
 
@@ -170,6 +232,18 @@ export function SettingsDialog({
                 hint={inCall ? 'Send your video to the room.' : 'Join a call to use your camera.'}
                 on={state.cameraEnabled}
                 onChange={onToggleCamera}
+              />
+              <Dropdown
+                label="Camera source"
+                value={state.selectedDevices.videoInput ?? 'default'}
+                options={withDefault(lists?.videoInputs)}
+                onChange={(id) => devices.set('videoinput', id)}
+              />
+              <Dropdown
+                label="Video resolution"
+                value={state.videoResolution}
+                options={RESOLUTIONS}
+                onChange={(id) => devices.setResolution(id as VideoResolution)}
               />
               <p className="text-sm text-muted">
                 Your own video is shown mirrored to you. Others see it the normal way round.
@@ -191,6 +265,8 @@ export function SettingsDialog({
             </>
           )}
 
+          {tab === 'myrooms' && myRooms && <MyRooms {...myRooms} />}
+
           {tab === 'room' && owner && (
             <OwnerPanel
               code={owner.code}
@@ -204,6 +280,10 @@ export function SettingsDialog({
             />
           )}
 
+          {tab === 'keys' && (
+            <KeyMapping keymap={keymap.value} set={keymap.set} onChanged={keymap.onChanged} />
+          )}
+
           {tab === 'about' && (
             <dl>
               <Row term="Version">{info?.version ?? '…'}</Row>
@@ -211,7 +291,6 @@ export function SettingsDialog({
               <Row term="Hidden from screen capture">
                 {info ? (info.contentProtection ? 'On' : 'Off') : '…'}
               </Row>
-              <Row term="Show or hide the window">Ctrl + \</Row>
             </dl>
           )}
         </div>

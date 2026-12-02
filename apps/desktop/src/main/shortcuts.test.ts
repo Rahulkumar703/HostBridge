@@ -42,6 +42,33 @@ describe('registerToggleShortcut', () => {
     expect(win.hide).not.toHaveBeenCalled();
   });
 
+  it('rebinds: frees the old key and registers the new one', () => {
+    const { registry, win } = setup();
+    const toggle = registerToggleShortcut(win, registry, 'Control+A');
+    expect(toggle.rebind('Control+B')).toBe(true);
+    expect(registry.unregister).toHaveBeenCalledWith('Control+A');
+    expect(registry.register).toHaveBeenLastCalledWith('Control+B', expect.any(Function));
+    toggle.unregister();
+    expect(registry.unregister).toHaveBeenLastCalledWith('Control+B');
+  });
+
+  it('restores the old key when the new one cannot be registered', () => {
+    const { registry, win } = setup();
+    const toggle = registerToggleShortcut(win, registry, 'Control+A');
+    registry.register.mockImplementation((key: string) => key === 'Control+A');
+    expect(toggle.rebind('Control+B')).toBe(false);
+    expect(registry.register).toHaveBeenLastCalledWith('Control+A', expect.any(Function));
+    expect(toggle.registered).toBe(true);
+  });
+
+  it('treats a throwing register as a failure', () => {
+    const { registry, win } = setup();
+    registry.register.mockImplementation(() => {
+      throw new TypeError('Invalid accelerator');
+    });
+    expect(registerToggleShortcut(win, registry).registered).toBe(false);
+  });
+
   it('reports a key conflict and frees nothing', () => {
     const { registry, win } = setup(false);
     const result = registerToggleShortcut(win, registry);

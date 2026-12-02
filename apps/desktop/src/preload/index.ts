@@ -3,9 +3,13 @@ import {
   appConfigSchema,
   appInfoSchema,
   captureSourceIdSchema,
+  copyTextSchema,
   captureSourcesResultSchema,
   selectCaptureSourceResultSchema,
   IPC,
+  keymapSchema,
+  setShortcutPayloadSchema,
+  setShortcutResultSchema,
   loadRefreshTokenResultSchema,
   refreshTokenPayloadSchema,
   saveRefreshTokenResultSchema,
@@ -27,6 +31,17 @@ const api: HostBridgeApi = {
   },
   listCaptureSources: async () =>
     captureSourcesResultSchema.parse(await ipcRenderer.invoke(IPC.listCaptureSources)),
+  copyText: async (text) => {
+    await ipcRenderer.invoke(IPC.copyText, copyTextSchema.parse(text));
+  },
+  getKeymap: async () => keymapSchema.parse(await ipcRenderer.invoke(IPC.getKeymap)),
+  setShortcut: async (action, accelerator) =>
+    setShortcutResultSchema.parse(
+      await ipcRenderer.invoke(
+        IPC.setShortcut,
+        setShortcutPayloadSchema.parse({ action, accelerator }),
+      ),
+    ),
   selectCaptureSource: async (id) =>
     selectCaptureSourceResultSchema.parse(
       await ipcRenderer.invoke(IPC.selectCaptureSource, captureSourceIdSchema.parse(id)),
