@@ -2,7 +2,7 @@
 
 Windows-first desktop app for voice calls, video calls and multi-person screen sharing, for a small user base (under 100 users). Low CPU, memory and bandwidth; runs unobtrusively (Start Menu launch, shortcut hide/show).
 
-**Source of truth:** `requirement.md` (never overwrite). Detailed specs go in `docs/product/`. Current progress: `docs/PROJECT_STATUS.md`.
+**Source of truth:** `requirement.md` (never overwrite). Detailed specs go in `docs/product/`. Current progress: `docs/PROJECT_STATUS.md`. Overview of everything and how to work: `docs/HANDOVER.md`.
 
 ## Status
 

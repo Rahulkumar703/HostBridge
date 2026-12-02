@@ -50,6 +50,7 @@ Capture exclusion (`setContentProtection`) is a privacy feature, on by default a
 
 ## Documentation
 
+- **Start here: [`docs/HANDOVER.md`](docs/HANDOVER.md)** (state of the project, how to work, what to do next)
 - Requirements: [`requirement.md`](requirement.md), [`docs/product/`](docs/product/)
 - Architecture: [`docs/architecture/`](docs/architecture/), decisions in [`docs/architecture/decisions/`](docs/architecture/decisions/)
 - Contributing conventions: Conventional Commits, feature branches, no force-push; see [`.claude/rules/git-workflow.md`](.claude/rules/git-workflow.md)
