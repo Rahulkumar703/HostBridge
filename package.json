@@ -8,6 +8,7 @@
     "node": ">=24.23.0 <25"
   },
   "scripts": {
+    "setup:env": "node scripts/create-local-env.mjs",
     "dev:desktop": "pnpm --filter @hostbridge/desktop dev",
     "dev:api": "pnpm --filter @hostbridge/api dev",
     "build": "pnpm -r run build",
@@ -17,6 +18,7 @@
     "format:check": "prettier --check .",
     "test": "pnpm -r run test",
     "test:e2e": "pnpm --filter @hostbridge/desktop build && playwright test -c apps/desktop/playwright.config.ts",
+    "test:e2e:call": "pnpm --filter @hostbridge/desktop build && playwright test -c apps/desktop/playwright.call.config.ts",
     "audit:deps": "pnpm audit --audit-level=high",
     "services:up": "docker compose --env-file infrastructure/.env -f infrastructure/docker-compose.yml up -d",
     "services:stop": "docker compose --env-file infrastructure/.env -f infrastructure/docker-compose.yml stop",

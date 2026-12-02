@@ -21,6 +21,7 @@ secrets/
 coverage/
 playwright-report/
 test-results/
+test-results-call/
 .vitest-cache/
 
 # Logs

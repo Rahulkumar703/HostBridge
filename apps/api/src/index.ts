@@ -1,10 +1,6 @@
-import { Hono } from 'hono';
-import { healthResponseSchema } from '@hostbridge/shared';
+import { createApp } from './app';
+import { loadConfig } from './config';
 
 // Default export of the app: this is what Vercel (and any other host) runs.
-// Keep this file free of Node-only code so the API stays portable (ADR-0010).
-const app = new Hono();
-
-app.get('/health', (c) => c.json(healthResponseSchema.parse({ status: 'ok' })));
-
-export default app;
+// Configuration comes from environment variables and is validated at start (fail fast).
+export default createApp(loadConfig());

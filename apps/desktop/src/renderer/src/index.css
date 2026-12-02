@@ -1,1 +1,84 @@
 @import 'tailwindcss';
+
+/*
+ * HostBridge design tokens (decision D-14): minimal, rounded, black and white.
+ * Guide: docs/development/DESIGN_SYSTEM.md. Change a value here, not in a component.
+ */
+@theme {
+  --font-sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'Cascadia Mono', Consolas, ui-monospace, monospace;
+
+  --color-bg: #000000;
+  --color-surface: #0c0c0c;
+  --color-surface-2: #171717;
+  --color-line: #2a2a2a;
+  --color-fg: #ffffff;
+  --color-muted: #a3a3a3;
+  /* The only two colors: danger (leave, errors) and warn (connection trouble). Always with text. */
+  --color-danger: #ff453a;
+  --color-warn: #ffb020;
+
+  --radius-card: 1.75rem;
+  --radius-field: 1rem;
+}
+
+@layer base {
+  html,
+  body {
+    background: var(--color-bg);
+    color: var(--color-fg);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    color-scheme: dark; /* dark scrollbars and form controls */
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-fg);
+    outline-offset: 3px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-card border border-line bg-surface;
+  }
+
+  .field {
+    @apply w-full rounded-field border border-line bg-bg px-4 py-3 text-fg transition-colors placeholder:text-muted focus:border-fg;
+  }
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-full px-6 py-3 font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40;
+  }
+
+  /* Main action and "on" state: white pill. */
+  .btn-primary {
+    @apply bg-fg text-bg hover:bg-white/85;
+  }
+
+  /* Quiet action and "off" state: outline. */
+  .btn-secondary {
+    @apply border border-line text-fg hover:bg-surface-2;
+  }
+
+  .btn-danger {
+    @apply bg-danger text-bg hover:bg-danger/85;
+  }
+
+  .pill {
+    @apply inline-flex items-center gap-2 rounded-full border border-line bg-surface px-3 py-1.5 text-sm;
+  }
+
+  .dot {
+    @apply inline-block h-2 w-2 rounded-full;
+  }
+}

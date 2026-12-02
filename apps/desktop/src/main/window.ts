@@ -12,7 +12,7 @@ export function createMainWindow(): BrowserWindow {
     show: false, // shown only after capture exclusion is applied
     skipTaskbar: true, // not in the taskbar (FR-07)
     title: 'HostBridge',
-    backgroundColor: '#020617',
+    backgroundColor: '#000000', // matches --color-bg, so there is no flash before the UI loads
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,

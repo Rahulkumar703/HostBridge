@@ -1,11 +1,18 @@
 import { app, type BrowserWindow } from 'electron';
 import { registerAppProtocol, registerAppScheme } from './app-protocol';
+import { loadRuntimeConfig } from './config';
 import { registerIpcHandlers } from './ipc';
 import { applySecurity } from './security';
 import { createMainWindow, loadMainWindow } from './window';
 
 // Must happen before the app is ready.
 registerAppScheme();
+
+// Where the API and LiveKit are (build-time values; local services by default).
+const config = loadRuntimeConfig({
+  MAIN_VITE_API_URL: import.meta.env.MAIN_VITE_API_URL,
+  MAIN_VITE_LIVEKIT_URL: import.meta.env.MAIN_VITE_LIVEKIT_URL,
+});
 
 // Single instance (FR-07): a second launch focuses the existing window.
 if (!app.requestSingleInstanceLock()) {
@@ -22,9 +29,9 @@ if (!app.requestSingleInstanceLock()) {
 
   void app.whenReady().then(() => {
     registerAppProtocol();
-    applySecurity();
+    applySecurity(config);
     mainWindow = createMainWindow();
-    registerIpcHandlers(mainWindow); // before the UI loads, so its first call has a handler
+    registerIpcHandlers(mainWindow, config); // before the UI loads, so its first call has a handler
     loadMainWindow(mainWindow);
   });
 

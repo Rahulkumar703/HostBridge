@@ -1,0 +1,242 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { MediaFailureError } from './types';
+
+// A stand-in for the SDK that records how the room is built and which events are listened to.
+vi.mock('livekit-client', () => {
+  class MockRoom {
+    static last: MockRoom;
+    options: unknown;
+    listeners = new Map<string, Set<(...args: unknown[]) => void>>();
+    localParticipant: Record<string, unknown> = {
+      identity: 'local-id',
+      name: 'Me',
+      getTrackPublication: () => undefined,
+      setMicrophoneEnabled: vi.fn(async () => undefined),
+      setCameraEnabled: vi.fn(async () => undefined),
+    };
+    remoteParticipants = new Map<string, unknown>();
+    connect = vi.fn(async () => undefined);
+    disconnect = vi.fn(async () => undefined);
+    constructor(options: unknown) {
+      this.options = options;
+      MockRoom.last = this;
+    }
+    on(event: string, listener: (...args: unknown[]) => void) {
+      const set = this.listeners.get(event) ?? new Set();
+      set.add(listener);
+      this.listeners.set(event, set);
+    }
+    off(event: string, listener: (...args: unknown[]) => void) {
+      this.listeners.get(event)?.delete(listener);
+    }
+    emit(event: string, ...args: unknown[]) {
+      for (const listener of [...(this.listeners.get(event) ?? [])]) listener(...args);
+    }
+  }
+  return {
+    Room: MockRoom,
+    RoomEvent: {
+      ParticipantConnected: 'participantConnected',
+      ParticipantDisconnected: 'participantDisconnected',
+      ParticipantNameChanged: 'participantNameChanged',
+      TrackSubscribed: 'trackSubscribed',
+      TrackUnsubscribed: 'trackUnsubscribed',
+      TrackMuted: 'trackMuted',
+      TrackUnmuted: 'trackUnmuted',
+      LocalTrackPublished: 'localTrackPublished',
+      LocalTrackUnpublished: 'localTrackUnpublished',
+      Reconnecting: 'reconnecting',
+      Reconnected: 'reconnected',
+      Disconnected: 'disconnected',
+    },
+    Track: { Source: { Camera: 'camera', Microphone: 'microphone' } },
+    TrackEvent: { Ended: 'ended' },
+    VideoPresets: { h720: { resolution: { width: 1280, height: 720, frameRate: 30 } } },
+    MediaDeviceFailure: {
+      PermissionDenied: 'PermissionDenied',
+      NotFound: 'NotFound',
+      DeviceInUse: 'DeviceInUse',
+      Other: 'Other',
+      getFailure: (error: { failure?: string } | null) => error?.failure,
+    },
+  };
+});
+
+import { Room } from 'livekit-client';
+import { createLiveKitRoom } from './livekitRoom';
+
+type MockRoomType = {
+  options: Record<string, unknown>;
+  listeners: Map<string, Set<() => void>>;
+  localParticipant: Record<string, ReturnType<typeof vi.fn>> & Record<string, unknown>;
+  remoteParticipants: Map<string, unknown>;
+  disconnect: ReturnType<typeof vi.fn>;
+  emit(event: string, ...args: unknown[]): void;
+};
+const mockRoom = () => (Room as unknown as { last: MockRoomType }).last;
+
+const track = () => ({ attach: vi.fn(), detach: vi.fn() });
+const participant = (
+  identity: string,
+  name: string | undefined,
+  publications: Record<string, { track?: unknown; isMuted: boolean }>,
+) => ({
+  identity,
+  name,
+  getTrackPublication: (source: string) => publications[source],
+});
+
+beforeEach(() => {
+  createLiveKitRoom();
+});
+
+describe('createLiveKitRoom', () => {
+  it('uses the documented media defaults', () => {
+    expect(mockRoom().options).toEqual({
+      adaptiveStream: true,
+      dynacast: true,
+      videoCaptureDefaults: { resolution: { width: 1280, height: 720, frameRate: 30 } },
+      publishDefaults: { dtx: true, red: true, simulcast: true },
+    });
+  });
+
+  it('stops every local track when leaving', async () => {
+    const room = createLiveKitRoom();
+    await room.disconnect();
+    expect(mockRoom().disconnect).toHaveBeenCalledWith(true);
+  });
+
+  it.each([
+    ['PermissionDenied', 'permission_denied'],
+    ['NotFound', 'no_device'],
+    ['DeviceInUse', 'device_in_use'],
+  ])('maps the SDK failure %s to %s', async (failure, kind) => {
+    const room = createLiveKitRoom();
+    mockRoom().localParticipant['setMicrophoneEnabled'] = vi.fn(async () => {
+      throw { failure };
+    });
+    const error = await room.setMicrophoneEnabled(true).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(MediaFailureError);
+    expect((error as MediaFailureError).kind).toBe(kind);
+  });
+
+  it.each([
+    ['NotAllowedError', 'permission_denied'],
+    ['NotFoundError', 'no_device'],
+    ['NotReadableError', 'device_in_use'],
+    ['SomethingElse', 'unknown'],
+  ])('falls back to the browser error name %s', async (name, kind) => {
+    const room = createLiveKitRoom();
+    mockRoom().localParticipant['setCameraEnabled'] = vi.fn(async () => {
+      throw { name };
+    });
+    const error = await room.setCameraEnabled(true).catch((e: unknown) => e);
+    expect((error as MediaFailureError).kind).toBe(kind);
+  });
+
+  it('listens to every event that can change the participant list, and stops on unsubscribe', () => {
+    const room = createLiveKitRoom();
+    const listener = vi.fn();
+    const unsubscribe = room.onChange(listener);
+    const events = [
+      'participantConnected',
+      'participantDisconnected',
+      'participantNameChanged',
+      'trackSubscribed',
+      'trackUnsubscribed',
+      'trackMuted',
+      'trackUnmuted',
+      'localTrackPublished',
+      'localTrackUnpublished',
+    ];
+    for (const event of events) mockRoom().emit(event);
+    expect(listener).toHaveBeenCalledTimes(events.length);
+    unsubscribe();
+    for (const event of events) mockRoom().emit(event);
+    expect(listener).toHaveBeenCalledTimes(events.length);
+    for (const set of mockRoom().listeners.values()) expect(set.size).toBe(0);
+  });
+
+  it('reports reconnecting, reconnected and disconnected', () => {
+    const room = createLiveKitRoom();
+    const seen: string[] = [];
+    const unsubscribe = room.onStatus((event) => seen.push(event));
+    mockRoom().emit('reconnecting');
+    mockRoom().emit('reconnected');
+    mockRoom().emit('disconnected');
+    expect(seen).toEqual(['reconnecting', 'reconnected', 'disconnected']);
+    unsubscribe();
+    mockRoom().emit('reconnecting');
+    expect(seen).toHaveLength(3);
+  });
+
+  it('reports a microphone or camera track that ends by itself, and stops listening on unsubscribe', () => {
+    const room = createLiveKitRoom();
+    const seen: string[] = [];
+    const unsubscribe = room.onDeviceEnded((device) => seen.push(device));
+
+    const emitters = () => {
+      const handlers = new Set<() => void>();
+      return {
+        handlers,
+        on: (_event: string, handler: () => void) => handlers.add(handler),
+        off: (_event: string, handler: () => void) => handlers.delete(handler),
+        end: () => handlers.forEach((handler) => handler()),
+      };
+    };
+    const mic = emitters();
+    const camera = emitters();
+    const screen = emitters();
+    mockRoom().emit('localTrackPublished', { source: 'microphone', track: mic });
+    mockRoom().emit('localTrackPublished', { source: 'camera', track: camera });
+    mockRoom().emit('localTrackPublished', { source: 'screen_share', track: screen });
+    mockRoom().emit('localTrackPublished', { source: 'camera' }); // no track yet: ignored
+
+    mic.end();
+    camera.end();
+    screen.end(); // not a device we report
+    expect(seen).toEqual(['microphone', 'camera']);
+    expect(screen.handlers.size).toBe(0);
+
+    unsubscribe();
+    expect(mic.handlers.size).toBe(0);
+    expect(camera.handlers.size).toBe(0);
+    mockRoom().emit('localTrackPublished', { source: 'microphone', track: mic });
+    expect(mic.handlers.size).toBe(0);
+  });
+
+  it('builds views: you first, video only when it is on, audio only for others', () => {
+    const room = createLiveKitRoom();
+    const localVideo = track();
+    const remoteVideo = track();
+    const remoteAudio = track();
+    const localAudio = track();
+    Object.assign(mockRoom().localParticipant, {
+      identity: 'me',
+      name: 'Rahul',
+      getTrackPublication: (source: string) =>
+        source === 'camera'
+          ? { track: localVideo, isMuted: false }
+          : { track: localAudio, isMuted: false },
+    });
+    mockRoom().remoteParticipants.set(
+      'sam',
+      participant('sam', 'Sam', {
+        camera: { track: remoteVideo, isMuted: false },
+        microphone: { track: remoteAudio, isMuted: false },
+      }),
+    );
+    mockRoom().remoteParticipants.set(
+      'kim',
+      participant('kim', undefined, { camera: { track: track(), isMuted: true } }),
+    );
+
+    const [me, sam, kim] = room.snapshotParticipants();
+    expect(me).toMatchObject({ id: 'me', name: 'Rahul', isLocal: true, audioTrack: null });
+    expect(me?.videoTrack).toBe(localVideo);
+    expect(sam).toMatchObject({ id: 'sam', name: 'Sam', isLocal: false });
+    expect(sam?.videoTrack).toBe(remoteVideo);
+    expect(sam?.audioTrack).toBe(remoteAudio);
+    expect(kim).toMatchObject({ name: 'Guest', videoTrack: null, audioTrack: null });
+  });
+});

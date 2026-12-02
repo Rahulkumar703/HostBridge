@@ -1,5 +1,6 @@
 import { app, ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { APP_NAME, IPC, noPayloadSchema, type Schema } from '@hostbridge/shared';
+import type { RuntimeConfig } from './config';
 import { getDevUrl, isTrustedSender } from './trust';
 
 /**
@@ -27,11 +28,16 @@ function handle<I, O>(
   });
 }
 
-export function registerIpcHandlers(win: BrowserWindow): void {
+export function registerIpcHandlers(win: BrowserWindow, config: RuntimeConfig): void {
   handle(win, IPC.getAppInfo, noPayloadSchema, () => ({
     name: APP_NAME,
     version: app.getVersion(),
     platform: process.platform,
     contentProtection: win.isContentProtected(),
+  }));
+
+  handle(win, IPC.getConfig, noPayloadSchema, () => ({
+    apiUrl: config.apiUrl,
+    livekitUrl: config.livekitUrl,
   }));
 }

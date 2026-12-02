@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appInfoSchema, IPC } from './ipc';
+import { appConfigSchema, appInfoSchema, IPC } from './ipc';
 
 describe('ipc contracts', () => {
   it('uses domain:action channel names', () => {
@@ -16,6 +16,30 @@ describe('ipc contracts', () => {
       contentProtection: true,
     });
     expect(result.success).toBe(true);
+  });
+
+  it('accepts app config with an http(s) API and a ws(s) call server', () => {
+    expect(
+      appConfigSchema.safeParse({
+        apiUrl: 'http://127.0.0.1:8787',
+        livekitUrl: 'ws://127.0.0.1:7880',
+      }).success,
+    ).toBe(true);
+    expect(
+      appConfigSchema.safeParse({
+        apiUrl: 'https://api.example.com',
+        livekitUrl: 'wss://live.example.com',
+      }).success,
+    ).toBe(true);
+  });
+
+  it.each([
+    ['no call server', { apiUrl: 'http://x' }],
+    ['a non-http API', { apiUrl: 'ftp://x', livekitUrl: 'ws://y' }],
+    ['a non-ws call server', { apiUrl: 'http://x', livekitUrl: 'http://y' }],
+    ['nothing', null],
+  ])('rejects app config with %s', (_name, value) => {
+    expect(appConfigSchema.safeParse(value).success).toBe(false);
   });
 
   it('rejects an invalid app info payload', () => {

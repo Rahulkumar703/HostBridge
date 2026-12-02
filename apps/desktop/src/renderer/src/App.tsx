@@ -1,12 +1,29 @@
-import { useEffect, useState } from 'react';
-import type { AppInfo } from '@hostbridge/shared';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import type { AppConfig, AppInfo } from '@hostbridge/shared';
+import { CallView } from './components/CallView';
+import { JoinForm } from './components/JoinForm';
+import { describeError } from './realtime/errorMessages';
+import type { CallSessionApi } from './realtime/callSession';
 
-export default function App() {
+const alertClass = 'mt-6 max-w-xl rounded-card border border-danger/50 bg-danger/10 p-4 text-sm';
+
+export default function App({ session }: { session: CallSessionApi }) {
+  const state = useSyncExternalStore(session.subscribe, session.getState);
+  const [config, setConfig] = useState<AppConfig | null>(null);
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [failed, setFailed] = useState(false);
+  const [roomCode, setRoomCode] = useState('');
 
   useEffect(() => {
     let cancelled = false;
+    window.hostbridge
+      .getConfig()
+      .then((result) => {
+        if (!cancelled) setConfig(result);
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
     window.hostbridge
       .getAppInfo()
       .then((result) => {
@@ -20,24 +37,73 @@ export default function App() {
     };
   }, []);
 
+  // Closing or reloading the window must always release camera and microphone.
+  useEffect(() => {
+    const leave = () => void session.leave();
+    window.addEventListener('beforeunload', leave);
+    return () => window.removeEventListener('beforeunload', leave);
+  }, [session]);
+
+  const inCall = state.status === 'connected' || state.status === 'reconnecting';
+  const connecting = state.status === 'connecting';
+
   return (
-    <main className="min-h-screen bg-slate-950 p-8 text-slate-100">
-      <h1 className="text-2xl font-semibold">HostBridge</h1>
-      <p className="mt-1 text-slate-400">Foundation build. Calls are not available yet.</p>
+    <main className="mx-auto min-h-screen max-w-3xl px-6 py-8">
+      <h1 className="text-lg font-semibold tracking-tight">HostBridge</h1>
 
       {failed && (
-        <p role="alert" className="mt-6 text-red-300">
+        <p role="alert" className={alertClass}>
           Could not read app information.
         </p>
       )}
 
+      {state.error && (
+        <p role="alert" className={alertClass}>
+          {describeError(state.error)}
+        </p>
+      )}
+
+      {inCall ? (
+        <CallView
+          state={state}
+          roomCode={roomCode}
+          onToggleMicrophone={() => void session.toggleMicrophone()}
+          onToggleCamera={() => void session.toggleCamera()}
+          onLeave={() => void session.leave()}
+        />
+      ) : (
+        <>
+          <h2 className="mt-8 text-3xl font-semibold tracking-tight">Join a call</h2>
+          <p className="mt-2 text-muted">Enter a room code, or start a new room.</p>
+          {connecting && (
+            <p role="status" className="pill mt-4 text-muted">
+              Connecting…
+            </p>
+          )}
+          <JoinForm
+            busy={connecting}
+            disabled={!config}
+            onJoin={(code, displayName) => {
+              if (!config) return;
+              setRoomCode(code);
+              void session.join({
+                apiUrl: config.apiUrl,
+                livekitUrl: config.livekitUrl,
+                code,
+                displayName,
+              });
+            }}
+          />
+        </>
+      )}
+
       {info && (
-        <dl className="mt-6 grid max-w-md grid-cols-[auto_1fr] gap-x-6 gap-y-2">
-          <dt className="text-slate-400">Version</dt>
+        <dl className="mt-12 grid max-w-md grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-sm">
+          <dt className="text-muted">Version</dt>
           <dd>{info.version}</dd>
-          <dt className="text-slate-400">Platform</dt>
+          <dt className="text-muted">Platform</dt>
           <dd>{info.platform}</dd>
-          <dt className="text-slate-400">Hidden from screen capture</dt>
+          <dt className="text-muted">Hidden from screen capture</dt>
           <dd>{info.contentProtection ? 'On' : 'Off'}</dd>
         </dl>
       )}

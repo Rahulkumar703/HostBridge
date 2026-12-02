@@ -1,9 +1,10 @@
 import { app, session } from 'electron';
+import type { RuntimeConfig } from './config';
 import { buildCsp } from './csp';
 import { getDevUrl, isAllowedPermission, isTrustedUrl } from './trust';
 
 /** Session-wide security: permissions, CSP header, navigation and new-window rules. */
-export function applySecurity(): void {
+export function applySecurity(config: RuntimeConfig): void {
   const devUrl = getDevUrl(app.isPackaged);
   const ses = session.defaultSession;
 
@@ -16,7 +17,7 @@ export function applySecurity(): void {
   );
 
   // CSP for the app's own pages (SEC-03).
-  const csp = buildCsp(!app.isPackaged);
+  const csp = buildCsp(!app.isPackaged, config.connectOrigins);
   ses.webRequest.onHeadersReceived((details, callback) => {
     if (isTrustedUrl(details.url, devUrl)) {
       callback({
