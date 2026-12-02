@@ -97,7 +97,7 @@ $env:HOSTBRIDGE_MEASURE = "1"; pnpm exec playwright test -c apps/desktop/playwri
 $env:HOSTBRIDGE_SCREENSHOTS = "1"; pnpm exec playwright test -c apps/desktop/playwright.call.config.ts screenshots   # for /ui-review
 ```
 
-Do not run the build or tests from a shell whose current folder is inside `apps/desktop/out`: Windows locks it and the build fails with `EPERM`. API and desktop addresses are build-time values (`MAIN_VITE_API_URL`, `MAIN_VITE_LIVEKIT_URL`); without them the app uses the local services only. The token route has **no rate limit yet**: never expose it to the internet before M2. To enforce that, the API refuses to start unless `HOSTBRIDGE_ALLOW_UNLIMITED_TOKENS=dev` is set; only the local dev entry sets it. In production `ALLOWED_ORIGINS` must be set explicitly.
+Do not run the build or tests from a shell whose current folder is inside `apps/desktop/out`: Windows locks it and the build fails with `EPERM`. API and desktop addresses are build-time values (`MAIN_VITE_API_URL`, `MAIN_VITE_LIVEKIT_URL`); without them the app uses the local services only. The API needs `DATABASE_URL` and `JWT_SECRET` (created by `pnpm setup:env`); register, login, room and token routes are rate limited in Postgres. Integration tests: `pnpm --filter @hostbridge/api test:int` (Docker Postgres and LiveKit running). In production `ALLOWED_ORIGINS` must be set explicitly.
 
 ## 7. Dependency audit
 

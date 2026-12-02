@@ -8,3 +8,6 @@ rtc:
   udp_port: 7882 # all media over one UDP port, so only one port needs publishing in Docker
   use_external_ip: false
   node_ip: 127.0.0.1 # the desktop app runs on this PC and connects through published ports
+webhook: # the real value is in docker-compose.yml (it needs the key name from .env)
+  urls:
+    - http://host.docker.internal:8787/webhooks/livekit

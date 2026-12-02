@@ -88,7 +88,7 @@ Endpoints: `POST /auth/register|login|refresh|logout`, `POST /rooms`, `POST /roo
 
 | ID | Requirement | Source | Type |
 |---|---|---|---|
-| NFR-01 | Resource budgets (all app processes, mid-range laptop): idle hidden window ≤ 200 MB and < 1% CPU; 1:1 audio ≤ 300 MB and < 5%; 1:1 video 720p ≤ 500 MB and < 15%; group of 8 with 1 screen share viewed ≤ 700 MB and < 25% | §5.1 | O |
+| NFR-01 | Resource budgets (all app processes, mid-range laptop): idle hidden window ≤ 200 MB and < 1% CPU; 1:1 audio ≤ 300 MB and < 5%; 1:1 video 720p ≤ 500 MB and < 15%; group of 8 with 1 screen share viewed ≤ 700 MB and < 25%. **Memory means private memory summed over all app processes (decision D-15).** | §5.1 | O |
 | NFR-02 | Network targets per direction: audio about 24-32 kbps and near zero in silence; camera simulcast up to 720p, about 1-1.5 Mbps at the top layer; screen share 5-15 fps, "detail" hint, up to about 1.5 Mbps; idle has only periodic API calls | §5.2 | O |
 | NFR-03 | Audio is never worse than video: under bad network, video degrades first (drop video, then lower resolution, before audio quality) | §4.1, §6 | O |
 | NFR-04 | Efficiency techniques: adaptive stream and dynacast on; simulcast for camera and screen; subscribe only to visible video; pause render and decode when the window is hidden while audio continues; hardware video acceleration on; one window only; lazy-load speech-to-text and browser; no polling loops; lean dependencies | §5.3 | O |

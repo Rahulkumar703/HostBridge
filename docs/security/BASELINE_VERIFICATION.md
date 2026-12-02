@@ -46,7 +46,7 @@ Independent static review of the M1 code (token API, call session, config and CS
 | # | Severity | Finding | Disposition |
 |---|---|---|---|
 | 1 | Medium | Size check relied on `Content-Length`; a chunked body would be buffered | **Fixed:** Hono `bodyLimit` counts real bytes; new test streams 4 KB in chunks without a length header and gets 413 |
-| 2 | Medium | Token route unlimited, no room size limit; the default export could be deployed as is | **Fixed (guard):** the API refuses to start unless `HOSTBRIDGE_ALLOW_UNLIMITED_TOKENS=dev` is set, which only the local dev entry sets; shown to refuse and to start. **Rate limit and room size limit remain M2 work and block any deployment** |
+| 2 | Medium | Token route unlimited, no room size limit; the default export could be deployed as is | **Fixed (guard):** the API refuses to start unless `HOSTBRIDGE_ALLOW_UNLIMITED_TOKENS=dev` is set, which only the local dev entry sets; shown to refuse and to start. **Update 2026-12-03 (M2a): the temporary guard is removed; rate limits (Postgres), room existence checks and the 8-person limit are built and tested** |
 | 3 | Low | Default allowed origins included the dev origin in production | **Fixed:** in production `ALLOWED_ORIGINS` is required and has no default; tested |
 | 4 | Low | Names allowed bidi overrides, zero-width and C1 characters; a guest could fake "(you)" | **Fixed:** names reject control and format characters (also blocks zero-width-joined emoji, accepted trade-off); "(you)" is a separate styled element; tested |
 | 5 | Low | The dev API loaded the Postgres password via `infrastructure/.env` | **Fixed:** the API reads only `apps/api/.env.local` (LiveKit key and secret); `pnpm setup:env` creates it without printing secrets |

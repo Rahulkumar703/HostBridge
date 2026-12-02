@@ -10,24 +10,34 @@ const envSchema = z.object({
     .string()
     .regex(/^wss?:\/\//, 'must start with ws:// or wss://')
     .default('ws://127.0.0.1:7880'),
+  DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, 'must be a postgres:// URL'),
+  // Signs the 15-minute access tokens (HS256). Must be long and random.
+  JWT_SECRET: z.string().min(32),
   // Origins of the desktop app that may call this API from a browser context (CORS).
   ALLOWED_ORIGINS: z.string().optional(),
   NODE_ENV: z.string().optional(),
-  // Token issuing has no rate limit and no room size limit yet (planned for M2). Until then
-  // the API refuses to start unless this is set, so it cannot be deployed by accident.
-  HOSTBRIDGE_ALLOW_UNLIMITED_TOKENS: z
-    .string({
-      error:
-        'Token rate limiting is not built yet. Set HOSTBRIDGE_ALLOW_UNLIMITED_TOKENS=dev, for local development only',
-    })
-    .refine((value) => value === 'dev', {
-      error: 'must be exactly "dev" (local development only)',
-    }),
+  // Open registration (decision D-17) is protected by limits instead of an invite code.
+  MAX_ACCOUNTS: z.coerce.number().int().min(1).default(100),
+  MAX_OPEN_ROOMS_PER_ACCOUNT: z.coerce.number().int().min(1).default(3),
+  MAX_ROOMS_PER_ACCOUNT_PER_DAY: z.coerce.number().int().min(1).default(20),
+  // Name of the header that carries the real client address behind a trusted proxy, for rate
+  // limiting. Leave empty unless a proxy that overwrites this header sits in front of the API.
+  TRUSTED_PROXY_HEADER: z.string().optional(),
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 });
 
 export interface AppConfig {
   livekit: { apiKey: string; apiSecret: string; url: string };
+  databaseUrl: string;
+  jwtSecret: string;
   allowedOrigins: string[];
+  limits: {
+    maxAccounts: number;
+    maxOpenRoomsPerAccount: number;
+    maxRoomsPerAccountPerDay: number;
+  };
+  trustedProxyHeader: string | null;
+  logLevel: 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace' | 'silent';
 }
 
 /** Thrown when the environment is wrong. The message names variables, never their values. */
@@ -47,20 +57,32 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       .join('; ');
     throw new ConfigError(`Invalid configuration (${problems})`);
   }
-  const { LIVEKIT_API_KEY, LIVEKIT_API_SECRET, LIVEKIT_URL, ALLOWED_ORIGINS, NODE_ENV } =
-    parsed.data;
+  const data = parsed.data;
 
   // The development origins are a default only outside production.
-  if (ALLOWED_ORIGINS === undefined && NODE_ENV === 'production') {
+  if (data.ALLOWED_ORIGINS === undefined && data.NODE_ENV === 'production') {
     throw new ConfigError('Invalid configuration (ALLOWED_ORIGINS: required in production)');
   }
-  const origins = ALLOWED_ORIGINS ?? DEV_ORIGINS;
+  const origins = data.ALLOWED_ORIGINS ?? DEV_ORIGINS;
 
   return {
-    livekit: { apiKey: LIVEKIT_API_KEY, apiSecret: LIVEKIT_API_SECRET, url: LIVEKIT_URL },
+    livekit: {
+      apiKey: data.LIVEKIT_API_KEY,
+      apiSecret: data.LIVEKIT_API_SECRET,
+      url: data.LIVEKIT_URL,
+    },
+    databaseUrl: data.DATABASE_URL,
+    jwtSecret: data.JWT_SECRET,
     allowedOrigins: origins
       .split(',')
       .map((origin) => origin.trim())
       .filter(Boolean),
+    limits: {
+      maxAccounts: data.MAX_ACCOUNTS,
+      maxOpenRoomsPerAccount: data.MAX_OPEN_ROOMS_PER_ACCOUNT,
+      maxRoomsPerAccountPerDay: data.MAX_ROOMS_PER_ACCOUNT_PER_DAY,
+    },
+    trustedProxyHeader: data.TRUSTED_PROXY_HEADER?.trim().toLowerCase() || null,
+    logLevel: data.LOG_LEVEL,
   };
 }

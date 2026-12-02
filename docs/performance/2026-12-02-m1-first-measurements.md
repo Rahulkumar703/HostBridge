@@ -22,6 +22,8 @@ Process split in the video call (working set): Browser 112 MB, GPU 154 MB, main-
 
 ## Against the budgets (`requirement.md` §5.1)
 
+**Update 2026-12-02: you decided the budgets mean private memory (D-15).** By that measure all three scenarios are within budget; the 1:1 audio call is close (292 of 300 MB). The table below shows both memory figures as measured; read the "Private memory" column as the verdict.
+
 | Budget | Limit | Private memory | Working-set memory | CPU | Verdict |
 |---|---|---|---|---|---|
 | Idle, window hidden | 200 MB, < 1% | not measured | not measured | not measured | **Open until M3** (visible idle: 130 MB private, 332 MB working set) |

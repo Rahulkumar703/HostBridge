@@ -37,18 +37,33 @@ if (existsSync(infraFile)) {
   console.log('infrastructure/.env created with generated values (not shown)');
 }
 
-if (existsSync(apiFile)) {
-  console.log('apps/api/.env.local exists: kept as it is');
-} else if (!infra.LIVEKIT_API_KEY || !infra.LIVEKIT_API_SECRET) {
-  console.error(
-    'infrastructure/.env has no LiveKit key and secret; cannot create apps/api/.env.local',
-  );
-  process.exitCode = 1;
+// apps/api/.env.local holds only what the API needs: the LiveKit key and secret, the database
+// address and a signing secret for access tokens. Existing values are kept; missing ones added.
+if (!infra.LIVEKIT_API_KEY || !infra.LIVEKIT_API_SECRET || !infra.POSTGRES_PASSWORD) {
+  console.error('infrastructure/.env is missing values; delete it and run this script again');
+  process.exit(1);
+}
+const api = existsSync(apiFile) ? readEnv(apiFile) : {};
+const wanted = {
+  LIVEKIT_API_KEY: () => infra.LIVEKIT_API_KEY,
+  LIVEKIT_API_SECRET: () => infra.LIVEKIT_API_SECRET,
+  DATABASE_URL: () =>
+    `postgres://hostbridge:${encodeURIComponent(infra.POSTGRES_PASSWORD)}@127.0.0.1:5432/hostbridge`,
+  JWT_SECRET: () => randomBytes(48).toString('base64url'),
+};
+const added = [];
+for (const [key, make] of Object.entries(wanted)) {
+  if (!api[key]) {
+    api[key] = make();
+    added.push(key);
+  }
+}
+if (added.length === 0) {
+  console.log('apps/api/.env.local is complete: kept as it is');
 } else {
-  writeFileSync(
-    apiFile,
-    `LIVEKIT_API_KEY=${infra.LIVEKIT_API_KEY}\nLIVEKIT_API_SECRET=${infra.LIVEKIT_API_SECRET}\n`,
-    { mode: 0o600 },
-  );
-  console.log('apps/api/.env.local created with the LiveKit key and secret only (not shown)');
+  const text = Object.entries(api)
+    .map(([key, value]) => `${key}=${value}`)
+    .join('\n');
+  writeFileSync(apiFile, text + '\n', { mode: 0o600 });
+  console.log(`apps/api/.env.local updated, added: ${added.join(', ')} (values not shown)`);
 }

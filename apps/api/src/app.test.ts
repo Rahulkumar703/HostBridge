@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { apiErrorSchema, healthResponseSchema } from '@hostbridge/shared';
 import { createApp } from './app';
-import { testConfig } from './test-support';
+import { testConfig, testDeps } from './test-support';
 
-const app = createApp(testConfig());
+const app = createApp(testConfig(), testDeps());
 
 describe('GET /health', () => {
   it('returns ok in the shared response shape', async () => {
@@ -21,7 +21,7 @@ describe('unknown routes and server errors', () => {
   });
 
   it('returns a generic 500 that does not echo error details', async () => {
-    const failing = createApp(testConfig());
+    const failing = createApp(testConfig(), testDeps());
     failing.get('/boom', () => {
       throw new Error('internal detail with a secret-looking value xyz123');
     });

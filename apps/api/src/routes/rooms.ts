@@ -1,0 +1,269 @@
+import { and, eq, isNull, sql } from 'drizzle-orm';
+import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
+import { AccessToken, TrackSource } from 'livekit-server-sdk';
+import {
+  createRoomResponseSchema,
+  participantsResponseSchema,
+  removeParticipantRequestSchema,
+  ROOM_MAX_PARTICIPANTS,
+  roomCodeSchema,
+  TOKEN_TTL_SECONDS,
+  tokenRequestSchema,
+  tokenResponseSchema,
+} from '@hostbridge/shared';
+import { audit } from '../audit';
+import { requireAuth, type AuthVariables } from '../auth/middleware';
+import { findUser } from '../auth/service';
+import { verifyAccessToken } from '../auth/tokens';
+import { clientAddress } from '../client-address';
+import type { AppConfig } from '../config';
+import type { Database } from '../db/client';
+import { roomParticipants, rooms } from '../db/schema';
+import type { LiveKitGateway } from '../livekit-gateway';
+import type { Logger } from '../logger';
+import { rateLimit, type RateRule } from '../rate-limit';
+import {
+  createRoom,
+  findRoomByCode,
+  isBlocked,
+  isOpen,
+  newGuestIdentity,
+  recordJoin,
+} from '../rooms';
+import { errorBody } from './errors';
+
+const MAX_BODY_BYTES = 1024;
+
+const CREATE_PER_ADDRESS: RateRule = { name: 'room-create-ip', limit: 30, windowSeconds: 3600 };
+const TOKEN_PER_ADDRESS: RateRule = { name: 'room-token-ip', limit: 60, windowSeconds: 600 };
+const OWNER_PER_ADDRESS: RateRule = { name: 'room-owner-ip', limit: 120, windowSeconds: 600 };
+
+export const ROOM_RATE_RULES = { CREATE_PER_ADDRESS, TOKEN_PER_ADDRESS, OWNER_PER_ADDRESS };
+
+const limitBody = bodyLimit({
+  maxSize: MAX_BODY_BYTES,
+  // Counts the bytes actually read, so a chunked request without a Content-Length header
+  // cannot make the server buffer a large body.
+  onError: (c) => c.json(errorBody('payload_too_large', 'Request too large.'), 413),
+});
+
+const notFound = () => errorBody('not_found', 'Room not available.');
+
+async function readJson(c: { req: { text: () => Promise<string> } }): Promise<unknown> {
+  try {
+    return JSON.parse(await c.req.text());
+  } catch {
+    return undefined;
+  }
+}
+
+/** Rooms: create, join (token), and the owner's controls. Authorization is checked here. */
+export function roomsRoute(
+  config: AppConfig,
+  db: Database,
+  logger: Logger,
+  livekit: LiveKitGateway,
+) {
+  const route = new Hono<{ Variables: AuthVariables }>();
+  const proxy = config.trustedProxyHeader;
+  const auth = requireAuth(config.jwtSecret);
+
+  route.post(
+    '/rooms',
+    rateLimit(db, proxy, { rule: CREATE_PER_ADDRESS, by: 'address' }),
+    auth,
+    async (c) => {
+      const userId = c.get('userId');
+      const result = await createRoom(db, userId, config.limits);
+      if (result.kind !== 'ok') {
+        return c.json(errorBody('forbidden', 'Room limit reached. End a room and try again.'), 403);
+      }
+      const { room } = result;
+      try {
+        await livekit.createRoom(room.code);
+      } catch (error) {
+        // Do not leave a room that the media server does not know about.
+        await db.update(rooms).set({ endedAt: new Date() }).where(eq(rooms.id, room.id));
+        throw error;
+      }
+      await audit(db, logger, {
+        event: 'room_create',
+        actorIdentity: `user:${userId}`,
+        roomId: room.id,
+        address: clientAddress(c, proxy),
+      });
+      c.header('Cache-Control', 'no-store');
+      return c.json(
+        createRoomResponseSchema.parse({
+          code: room.code,
+          expiresAt: room.expiresAt.toISOString(),
+        }),
+        201,
+      );
+    },
+  );
+
+  /**
+   * POST /rooms/:code/token: a LiveKit token for an open, non-full room. With a valid access
+   * token the person joins as their account (D-08: guests need no account and send a name).
+   * 15 minutes, room-scoped, microphone and camera only, no data publishing (SEC-09).
+   */
+  route.post(
+    '/rooms/:code/token',
+    limitBody,
+    rateLimit(db, proxy, { rule: TOKEN_PER_ADDRESS, by: 'address' }),
+    async (c) => {
+      const code = roomCodeSchema.safeParse(c.req.param('code'));
+      if (!code.success) return c.json(errorBody('invalid_request', 'Invalid request.'), 400);
+      const request = tokenRequestSchema.safeParse(await readJson(c));
+      if (!request.success) return c.json(errorBody('invalid_request', 'Invalid request.'), 400);
+
+      // Signed in? An Authorization header that does not verify is refused, not ignored.
+      let userId: string | null = null;
+      const header = c.req.header('authorization');
+      if (header !== undefined) {
+        const match = /^Bearer ([\w-]+\.[\w-]+\.[\w-]+)$/.exec(header);
+        userId = match?.[1] ? await verifyAccessToken(config.jwtSecret, match[1]) : null;
+        if (!userId) return c.json(errorBody('unauthorized', 'Sign in required.'), 401);
+      }
+      let displayName = request.data.displayName;
+      if (userId) {
+        const user = await findUser(db, userId);
+        if (!user) return c.json(errorBody('unauthorized', 'Sign in required.'), 401);
+        displayName = user.displayName;
+      }
+      const identity = userId ? `user:${userId}` : newGuestIdentity();
+
+      // Unknown, ended and expired rooms all look the same (no enumeration).
+      const room = await findRoomByCode(db, code.data);
+      if (!room || !isOpen(room)) return c.json(notFound(), 404);
+      if (await isBlocked(db, room.id, identity)) {
+        return c.json(errorBody('forbidden', 'You were removed from this room.'), 403);
+      }
+
+      // Re-creating the room is safe if it exists, and restores the participant limit if the
+      // media server closed an empty room in the meantime.
+      await livekit.createRoom(room.code);
+      const present = await livekit.listParticipants(room.code);
+      if (
+        present.length >= ROOM_MAX_PARTICIPANTS &&
+        !present.some((participant) => participant.identity === identity)
+      ) {
+        return c.json(errorBody('conflict', 'This room is full.'), 409);
+      }
+
+      await recordJoin(db, { roomId: room.id, userId, identity, displayName });
+      await audit(db, logger, {
+        event: 'room_join',
+        actorIdentity: identity,
+        roomId: room.id,
+        address: clientAddress(c, proxy),
+      });
+
+      const token = new AccessToken(config.livekit.apiKey, config.livekit.apiSecret, {
+        identity,
+        name: displayName,
+        ttl: TOKEN_TTL_SECONDS,
+      });
+      token.addGrant({
+        roomJoin: true,
+        room: room.code,
+        canSubscribe: true,
+        canPublish: true,
+        canPublishData: false,
+        canPublishSources: [TrackSource.MICROPHONE, TrackSource.CAMERA],
+      });
+      c.header('Cache-Control', 'no-store');
+      return c.json(
+        tokenResponseSchema.parse({ token: await token.toJwt(), url: config.livekit.url }),
+      );
+    },
+  );
+
+  /** The room, only if it is open and belongs to the signed-in account. Else a generic 404. */
+  async function ownedRoom(code: string, userId: string) {
+    const parsed = roomCodeSchema.safeParse(code);
+    if (!parsed.success) return null;
+    const room = await findRoomByCode(db, parsed.data);
+    if (!room || room.ownerId !== userId || !isOpen(room)) return null;
+    return room;
+  }
+
+  route.get(
+    '/rooms/:code/participants',
+    rateLimit(db, proxy, { rule: OWNER_PER_ADDRESS, by: 'address' }),
+    auth,
+    async (c) => {
+      const room = await ownedRoom(c.req.param('code'), c.get('userId'));
+      if (!room) return c.json(notFound(), 404);
+      const participants = await livekit.listParticipants(room.code);
+      c.header('Cache-Control', 'no-store');
+      return c.json(participantsResponseSchema.parse({ participants }));
+    },
+  );
+
+  route.post(
+    '/rooms/:code/remove',
+    limitBody,
+    rateLimit(db, proxy, { rule: OWNER_PER_ADDRESS, by: 'address' }),
+    auth,
+    async (c) => {
+      const userId = c.get('userId');
+      const room = await ownedRoom(c.req.param('code'), userId);
+      if (!room) return c.json(notFound(), 404);
+      const request = removeParticipantRequestSchema.safeParse(await readJson(c));
+      if (!request.success) return c.json(errorBody('invalid_request', 'Invalid request.'), 400);
+      const { identity } = request.data;
+      if (identity === `user:${userId}`) {
+        return c.json(errorBody('invalid_request', 'You cannot remove yourself.'), 400);
+      }
+
+      // Block first, then kick, so a quick re-join is already refused.
+      const now = new Date();
+      const marked = await db
+        .update(roomParticipants)
+        .set({ removedAt: now })
+        .where(and(eq(roomParticipants.roomId, room.id), eq(roomParticipants.identity, identity)))
+        .returning({ id: roomParticipants.id });
+      if (marked.length === 0) {
+        // Not a known participant of this room: nothing to block (no guessing of identities).
+        return c.json(notFound(), 404);
+      }
+      await livekit.removeParticipant(room.code, identity);
+      await audit(db, logger, {
+        event: 'participant_remove',
+        actorIdentity: `user:${userId}`,
+        roomId: room.id,
+        address: clientAddress(c, proxy),
+      });
+      return c.body(null, 204);
+    },
+  );
+
+  route.post(
+    '/rooms/:code/end',
+    rateLimit(db, proxy, { rule: OWNER_PER_ADDRESS, by: 'address' }),
+    auth,
+    async (c) => {
+      const userId = c.get('userId');
+      const room = await ownedRoom(c.req.param('code'), userId);
+      if (!room) return c.json(notFound(), 404);
+      // Mark ended first (no new tokens), then close the media room.
+      await db
+        .update(rooms)
+        .set({ endedAt: sql`now()` })
+        .where(and(eq(rooms.id, room.id), isNull(rooms.endedAt)));
+      await livekit.deleteRoom(room.code);
+      await audit(db, logger, {
+        event: 'room_end',
+        actorIdentity: `user:${userId}`,
+        roomId: room.id,
+        address: clientAddress(c, proxy),
+      });
+      return c.body(null, 204);
+    },
+  );
+
+  return route;
+}

@@ -7,17 +7,27 @@
     "dev": "tsx watch --env-file=.env.local src/dev.ts",
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run --exclude \"**/*.int.test.ts\"",
+    "test:int": "node --env-file=.env.local ../../node_modules/vitest/vitest.mjs run --config vitest.int.config.ts",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "node --env-file=.env.local ./node_modules/drizzle-kit/bin.cjs migrate"
   },
   "dependencies": {
     "@hostbridge/shared": "workspace:*",
+    "@node-rs/argon2": "2.2.2",
+    "drizzle-orm": "0.45.4",
     "hono": "4.13.20",
+    "jose": "6.2.18",
     "livekit-server-sdk": "2.20.1",
+    "pg": "8.23.1",
+    "pino": "10.4.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@hono/node-server": "2.1.11",
     "@types/node": "24.19.2",
+    "@types/pg": "8.23.1",
+    "drizzle-kit": "0.31.11",
     "tsx": "4.23.15"
   }
 }

@@ -4,7 +4,8 @@ import { ConfigError, loadConfig } from './config';
 const valid = {
   LIVEKIT_API_KEY: 'k',
   LIVEKIT_API_SECRET: 'a-secret-that-is-at-least-32-characters-long',
-  HOSTBRIDGE_ALLOW_UNLIMITED_TOKENS: 'dev',
+  DATABASE_URL: 'postgres://u:p@127.0.0.1:5432/db',
+  JWT_SECRET: 'a-jwt-secret-that-is-at-least-32-characters-long',
 };
 
 /** The valid environment without one variable. */
@@ -36,14 +37,25 @@ describe('loadConfig', () => {
     expect(() => loadConfig(withoutKey)).toThrow(/LIVEKIT_API_KEY/);
   });
 
-  it('refuses to start without the explicit "unlimited tokens" development flag', () => {
-    const withoutFlag = without('HOSTBRIDGE_ALLOW_UNLIMITED_TOKENS');
-    expect(() => loadConfig(withoutFlag)).toThrow(/HOSTBRIDGE_ALLOW_UNLIMITED_TOKENS/);
-    expect(() => loadConfig(withoutFlag)).toThrow(/rate limiting is not built yet/);
-    for (const wrong of ['', 'true', '1', 'yes', 'DEV', 'production']) {
-      expect(() => loadConfig({ ...valid, HOSTBRIDGE_ALLOW_UNLIMITED_TOKENS: wrong })).toThrow(
-        /HOSTBRIDGE_ALLOW_UNLIMITED_TOKENS/,
-      );
+  it('requires a database URL and a long signing secret', () => {
+    expect(() => loadConfig(without('DATABASE_URL'))).toThrow(/DATABASE_URL/);
+    expect(() => loadConfig({ ...valid, DATABASE_URL: 'mysql://x' })).toThrow(/DATABASE_URL/);
+    expect(() => loadConfig(without('JWT_SECRET'))).toThrow(/JWT_SECRET/);
+    expect(() => loadConfig({ ...valid, JWT_SECRET: 'too-short' })).toThrow(/JWT_SECRET/);
+  });
+
+  it('applies the safe limit defaults and never prints secret values in errors', () => {
+    const config = loadConfig(valid);
+    expect(config.limits).toEqual({
+      maxAccounts: 100,
+      maxOpenRoomsPerAccount: 3,
+      maxRoomsPerAccountPerDay: 20,
+    });
+    expect(config.trustedProxyHeader).toBeNull();
+    try {
+      loadConfig({ ...valid, JWT_SECRET: 'short-secret-value' });
+    } catch (error) {
+      expect(String(error)).not.toContain('short-secret-value');
     }
   });
 

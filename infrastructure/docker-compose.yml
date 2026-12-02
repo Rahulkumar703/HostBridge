@@ -25,15 +25,28 @@ services:
   livekit:
     image: livekit/livekit-server:v1.13.11
     restart: unless-stopped
-    command: ['--config', '/etc/livekit.yaml']
+    # The whole config is passed as text so the webhook can name the key from infrastructure/.env.
+    # Same content as livekit/livekit.dev.yaml (kept as the readable reference).
     environment:
+      LIVEKIT_CONFIG: |
+        port: 7880
+        log_level: info
+        rtc:
+          tcp_port: 7881
+          udp_port: 7882
+          use_external_ip: false
+          node_ip: 127.0.0.1
+        webhook:
+          api_key: ${LIVEKIT_API_KEY:?Set LIVEKIT_API_KEY in infrastructure/.env}
+          urls:
+            - http://host.docker.internal:8787/webhooks/livekit
       LIVEKIT_KEYS: '${LIVEKIT_API_KEY:?Set LIVEKIT_API_KEY in infrastructure/.env}: ${LIVEKIT_API_SECRET:?Set LIVEKIT_API_SECRET in infrastructure/.env}'
     ports:
       - '127.0.0.1:7880:7880' # signaling (WebSocket and HTTP)
       - '127.0.0.1:7881:7881' # media over TCP (fallback)
       - '127.0.0.1:7882:7882/udp' # media over UDP (single port)
-    volumes:
-      - ./livekit/livekit.dev.yaml:/etc/livekit.yaml:ro
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
 
 volumes:
   pgdata:

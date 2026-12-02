@@ -36,7 +36,16 @@ export type TokenResponse = z.infer<typeof tokenResponseSchema>;
 /** Every API error has this shape. Messages are generic on purpose (no enumeration, no echo). */
 export const apiErrorSchema = z.object({
   error: z.object({
-    code: z.enum(['invalid_request', 'payload_too_large', 'not_found', 'server_error']),
+    code: z.enum([
+      'invalid_request',
+      'payload_too_large',
+      'not_found',
+      'server_error',
+      'rate_limited',
+      'unauthorized',
+      'forbidden',
+      'conflict',
+    ]),
     message: z.string(),
   }),
 });
