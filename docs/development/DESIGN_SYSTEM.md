@@ -1,61 +1,55 @@
 # HostBridge design system
 
-_Written 2026-12-02. Direction from you (decision D-14): **minimal, rounded, black and white, CRED-like.** The look is a quiet dark app where white is the action color and shape (large rounded corners, pills) does the work that color usually does. Tokens live in `apps/desktop/src/renderer/src/index.css`; change a value there, never in a component._
+_Version 2, written 2026-12-03. Direction from you (decision D-18, replaces D-14): **Google Meet layout, CRED-style dark look with a gold accent.** Tokens and component classes live in `apps/desktop/src/renderer/src/index.css`; change a value there, never in a component._
 
 ## 1. Principles
 
-1. **Calm and sparse.** One main action per screen. Generous space. No decoration, no gradients, no shadows, no illustrations in v1.
-2. **Black and white only.** Near-black surfaces, white text and white primary buttons. Two exceptions, each always paired with text or a shape, never color alone: **red** for danger (Leave, errors) and **amber** for connection trouble.
-3. **Rounded everywhere.** Cards and video tiles use the large card radius, inputs a medium one, buttons and chips are full pills.
-4. **State is shown twice.** On/off and sending/not sending use both a shape change (filled pill or dot vs outline or ring) and words. This also serves the visibility requirement for mic, camera and share (FR-11).
-5. **The window is private by default.** Capture exclusion is on (D-04), so the design never relies on the window being visible to others.
-6. **Accessible first.** Contrast, keyboard, visible focus, reduced motion (section 5).
+1. **Quiet call screen.** Only what matters during a call stays on screen: video, a floating control bar, the room code (bottom right) and a couple of header icons. Everything else lives in **Settings**.
+2. **Controls come and go.** The control bar, room code and "Stop watching" text appear on mouse movement and fade after 3 seconds idle. A **lock** icon in the header stops them reappearing on hover. Keyboard focus always brings them back.
+3. **State is on the icon.** Mic, camera and share buttons show on/off by color (gold = on) and a slash (off); there are no separate status chips. Reconnecting is the only status text, shown only when something is wrong.
+4. **Video gets the space.** The call screen never scrolls. Video tiles fill the window; a pinned screen share fills the stage and people move to a collapsible sidebar; the full-window button makes one video fill the entire window.
+5. **Responsive down to 640 x 420.** No page scrollbars anywhere; at short heights (under 560 px) text is hidden and spacing tightens (`short:` variant).
+6. **Never color alone.** Red and amber always come with words.
+7. **Accessible.** Real buttons and labels, keyboard operable, visible focus (gold 2 px ring), `role="alert"` for errors, one `role="status"` per view, `aria-pressed` on toggles, dialogs and listboxes with proper roles.
 
 ## 2. Tokens
 
 | Token | Value | Use |
 |---|---|---|
-| `bg` | `#000000` | App background (also the Electron window background, so there is no flash) |
-| `surface` | `#0c0c0c` | Cards, tiles, pills |
-| `surface-2` | `#171717` | Hover on outlined buttons, avatar circle |
-| `line` | `#2a2a2a` | Borders (1 px) |
-| `fg` | `#ffffff` | Text, primary buttons, focus ring |
-| `muted` | `#a3a3a3` | Secondary text, labels, "off" state |
-| `danger` | `#ff453a` | Leave, error cards (border and tint) |
-| `warn` | `#ffb020` | Reconnecting chip |
-| `radius-card` | 1.75 rem | Cards, video tiles, error cards |
-| `radius-field` | 1 rem | Text fields |
-| Pill | fully round | Buttons, chips, captions |
-| Font | Segoe UI Variable Text, then system | No web fonts: the CSP allows none and none are needed |
+| `bg` | `#0b0b0d` | App background |
+| `surface` / `surface-2` | `#151518` / `#1d1d22` | Cards, raised controls |
+| `line` | `#2a2a31` | Borders |
+| `fg` | `#f5f1e8` | Text (warm white) |
+| `muted` | `#9a9aa5` | Secondary text, labels |
+| `accent` / `accent-deep` / `accent-ink` | `#e8c987` / `#c79a4a` / `#1a1307` | Primary action, "on" state, focus ring |
+| `danger`, `warn`, `ok` | `#ff5a52`, `#ffb020`, `#5fd39a` | Leave and errors, connection trouble, (ok unused so far) |
+| `shadow-raised`, `shadow-inset`, `shadow-glow` | see `index.css` | Raised cards, inset fields, gold glow |
+| `radius-card` / `radius-field` | 1.5 rem / 1 rem | Cards, fields (buttons and chips are fully round) |
+| Font | Segoe UI Variable Display, then system | No web fonts (the CSP allows none) |
 
-Contrast (white on black 21:1; `muted` on black about 8.7:1; black on white buttons 21:1) passes WCAG AA for all text sizes. Red and amber are used on dark surfaces with text, and re-checked if their values change.
+## 3. Component classes (`index.css`)
 
-## 3. Components (classes in `index.css`)
+`card` (raised surface), `field` (inset input), `label`, `eyebrow`, `btn` with `btn-primary` (gold) / `btn-secondary` (raised dark) / `btn-danger`, `ctl` (round icon control, `ctl-on` gold, `ctl-end` red), `pill`, `dot`. Custom variant `short:` for windows under 560 px high.
 
-| Class | Look | Use |
-|---|---|---|
-| `card` | 1 px line border, `surface`, big radius | Forms, tiles, panels |
-| `field` | Black field, line border, becomes white-bordered on focus | Text inputs |
-| `btn` + `btn-primary` | White pill, black text | The main action; an "on" toggle |
-| `btn` + `btn-secondary` | Outlined pill, white text | Secondary action; an "off" toggle |
-| `btn` + `btn-danger` | Red pill, black text | Leave, destructive actions |
-| `pill` | Small bordered chip | Room code, connection status, mic/camera state |
-| `dot` | 8 px circle | Filled (sending) or ring (off) next to a state word |
+React components worth knowing: `Dropdown` (the app's own listbox, used for every selection; never a native select), `SettingsDialog`, `SourcePicker`, `CallView`, `VideoTile` / `ShareTile`, `KeyMapping`, `MyRooms`, `useIdle` (idle hiding).
 
-Rules of thumb: buttons are never smaller than 40 px tall; at most one `btn-primary` per view area; a toggle shows its state in its label ("Turn camera off") and in `aria-pressed`.
+## 4. Screens
 
-## 4. Layout
+- **Join (signed out):** centered column: headline, guest name and room code, a secondary button "Sign in to create rooms".
+- **Sign in / sign up:** their own screen with a round **Back** button top left. Different cards: sign in is compact, sign up is wider with a short list of what an account gives you.
+- **Signed-in home:** gold **Create room** button and a room code field.
+- **Header:** logo left; right side shows (in a call) lock, participants (only while a share is pinned), then **one** Settings button: the avatar (first letter of your name) when signed in, otherwise a gear.
+- **Call:** video grid or pinned share + participants sidebar; floating control bar (mic, camera, share, leave); room code with copy icon bottom right ("Copied" popup); full-window button on every video; "X is sharing their screen / Watch" offer top left.
+- **Settings** (sidebar, becomes a tab row when narrow): Audio, Video, Profile (signed in), My rooms (signed in), Room controls (owner in their room), Key mapping, About.
 
-Single centered column, `max-w-3xl`, 24 px side padding. Join screen: wordmark, large title, one card. Call screen: room code and status chips on top, a two-column grid of video tiles (one column when narrow), centered controls, then the state chips. App information (version, platform, capture exclusion) sits at the bottom in small muted text.
+## 5. Rules for new UI
 
-## 5. Accessibility
+- Use the tokens and classes; a new need becomes a token or class in `index.css` first.
+- No inline `style` attributes, no external fonts or images (CSP). Icons are inline SVG in `components/Icons.tsx`.
+- No page scrollbars; use `[scrollbar-width:none]` on inner scroll areas only when content may exceed a short window.
+- A fixed-position element must not have `relative` in its classes (it silently wins and the element stays in the page flow). Do not put an animation on an ancestor of a `fixed` element.
+- After a UI change, look at it in the real app at the minimum size (640 x 420) and a normal size.
 
-- Keep every control reachable and operable by keyboard; the global focus ring is a 2 px white outline with 3 px offset and must not be removed.
-- Respect `prefers-reduced-motion`: transitions and animations are disabled by the base layer.
-- Errors use `role="alert"`, status uses `role="status"` (one per view), video tiles have `aria-label`, toggles use `aria-pressed`.
-- Never color alone: red and amber always come with words.
-- Text sizes: body 16 px or larger, small captions not below 14 px.
+## 6. Not decided or not built
 
-## 6. Not decided yet
-
-A custom title bar (the window uses the standard Windows frame today), a light theme (not planned), icons (none; words are clearer for now), app icon and logo, and the exact look of the hidden-window and settings screens (M3). These follow the same principles when they arrive.
+A custom title bar, a light theme (not planned), an app icon and installer logo, a hidden-window screen, an always-on-top setting (it is always on, D-19), real-device checks of every screen by you.

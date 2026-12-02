@@ -5,7 +5,7 @@ paths:
 
 # UI design rules
 
-Guide: `docs/development/DESIGN_SYSTEM.md` (decision D-16, replaces D-14: Google Meet layout, CRED-style dark look with a gold accent). Tokens and component classes are in `apps/desktop/src/renderer/src/index.css`.
+Guide: `docs/development/DESIGN_SYSTEM.md` (decision D-18, replaces D-14: Google Meet layout, CRED-style dark look with a gold accent). Tokens and component classes are in `apps/desktop/src/renderer/src/index.css`.
 
 - **Use the tokens and the component classes** (`card`, `field`, `btn btn-primary|secondary|danger`, `pill`, `dot`). Do not hard-code hex colors, slate/sky/gray palettes or one-off radii in components. A new need becomes a token or class in `index.css` first.
 - **Near-black surfaces, cream text, one gold `accent`.** Red (`danger`) and amber (`warn`) stay for trouble, always with words. Raised shadows and the gold gradient come from tokens/classes only (`shadow-raised`, `btn-primary`, `ctl`). Icons are inline SVG in `components/Icons.tsx`; no images.

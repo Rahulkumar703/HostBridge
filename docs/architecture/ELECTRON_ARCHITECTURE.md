@@ -48,6 +48,7 @@ Window settings (SEC-01, mandatory): `contextIsolation: true`, `nodeIntegration:
 3. Register shortcuts (section 4), the permission handlers (section 8) and IPC handlers.
 4. **Closing the window quits the app** (FR-09). Hiding is a separate action (the toggle key).
 5. No `Tray` object is ever created (D-06). The window has `skipTaskbar: true` (FR-07).
+6. **Implemented 2026-12-03:** the window is always on top (D-19), there is no menu bar (`Menu.setApplicationMenu(null)`), and a right-click Cut/Copy/Paste menu exists for text fields (`context-menu.ts`). Copying a room code goes through the validated `clipboard:copyText` channel (write only).
 
 ## 4. Window visibility and shortcuts (D-03)
 

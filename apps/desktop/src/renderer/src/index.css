@@ -1,7 +1,7 @@
 @import 'tailwindcss';
 
 /*
- * HostBridge design tokens (decision D-16, replaces D-14): Google Meet layout,
+ * HostBridge design tokens (decision D-18, replaces D-14): Google Meet layout,
  * CRED-style look: near-black, raised soft "neopop" surfaces, warm gold accent.
  * Guide: docs/development/DESIGN_SYSTEM.md. Change a value here, not in a component.
  */

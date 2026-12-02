@@ -1,6 +1,8 @@
 # Project status
 
-_Last updated: 2026-12-02_
+_Last updated: 2026-12-03_
+
+**Latest (2026-12-03):** M2b screen share built and committed (`c2db156` to `7a1bb3d`), new UI direction D-18, Settings with devices, My rooms and key mapping, remappable hide/show key. Full report of what is done and what remains: `docs/planning/PROGRESS_2026-12-03.md`. Next: M2 security reviews, share measurements, your manual checks, then M3.
 
 ## Done
 - `requirement.md` saved (original draft v0.1, untouched).
