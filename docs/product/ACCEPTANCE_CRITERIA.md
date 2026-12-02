@@ -10,6 +10,7 @@ _Written 2026-12-02. The eight v1 criteria come from `requirement.md` §13 (orig
 Two or more users on different networks can join a room and hold an audio and video call.
 - Checks: two users on different networks (for example Wi-Fi and mobile hotspot) join with a room code; both hear and see each other; leaving and rejoining works. [M, E]
 - Evidence: recorded manual matrix run; E2E log for the local two-client case.
+- **Status 2026-12-02: local part met.** Automated two-app E2E (real LiveKit, synthetic media) and a manual call between two windows with real camera and microphone on this PC (reported by you: all manual checks passed). **Not yet tested:** different networks (needs the internet test: VM, domain, TLS).
 
 ### AC-02: Simultaneous screen shares (FR-03)
 At least two users can share screens at the same time and viewers can pick which to watch.
@@ -25,6 +26,7 @@ With content protection on, the app window does not appear in another person's v
 Other apps can use the mic during a call.
 - Checks: during a call, a second app records from the same mic at the same time; both work. The app never requests exclusive mode. [M, I]
 - Evidence: manual test notes naming the other app; code review that no exclusive mode is requested.
+- **Status 2026-12-02: met on this PC** (manual check with Windows Voice Recorder during a call; reported by you: all passed). Tested with one other app and one microphone only.
 
 ### AC-05: Window behavior (FR-06, FR-07, FR-09, FR-10)
 Shortcuts move, resize, hide and show the window; the app is absent from the taskbar and tray; it opens from the Start Menu.
@@ -58,7 +60,7 @@ Proposed to make original requirements testable. They need your approval to beco
 | AC-14 | FR-14 sleep/resume | After Windows sleep and resume, the call rejoins or ends cleanly with a clear message. | M |
 | AC-15 | NFR-03 audio priority | Under a throttled network, audio stays intact while video quality drops first. | P, M |
 | AC-16 | FR-15 crash recovery | After a forced renderer or main-process crash the app returns to a usable state. | E, M |
-| AC-17 | Media cleanup | After leaving a call, no camera, mic or capture remains active (device LEDs off, no leftover tracks). | E, M |
+| AC-17 | Media cleanup | After leaving a call, no camera, mic or capture remains active (device LEDs off, no leftover tracks). **Met 2026-12-02 for camera and microphone** (automated check that no local track stays live, and your manual camera-light check); screen capture not built yet. | E, M |
 | AC-18 | SEC-04 permissions | A permission request for anything other than mic, camera or display capture is denied. | U, E |
 | AC-19 | FR-16 API failures | A failing API shows a clear error, retries with backoff, and stops retrying after a limit. | U, I |
 

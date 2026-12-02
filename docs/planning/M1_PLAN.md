@@ -7,7 +7,7 @@ _Written 2026-12-02. **Status: APPROVED by you on 2026-12-02 (including the Q-20
 | Checkpoint | State |
 |---|---|
 | A: API token accepted by real LiveKit | **Done**: 200 for a real token, 401 for a tampered one |
-| B: two-window call | **Done automatically** (two real app instances, fake media); **manual call with real camera and mic: yours to do** |
+| B: two-window call | **Done**: automatically (two real app instances, fake media) and manually with real camera and mic (you reported all checks passed on 2026-12-02) |
 | C: automated tests | **Done**: 168 unit tests; 6 skeleton E2E; 2 two-app call E2E |
 | D: measurements and review | Measurements **done** (`docs/performance/2026-12-02-m1-first-measurements.md`); security review of M1 **done, findings fixed** (`docs/security/BASELINE_VERIFICATION.md` section 6); 192 unit tests after the fixes |
 

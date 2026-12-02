@@ -31,6 +31,10 @@ _Written 2026-12-02. The automated tests use a synthetic camera and microphone. 
 | 10 | Stop the API (Ctrl+C in its terminal), then try Join in A | A clear message: could not reach the HostBridge service. No endless retrying | |
 | 11 | Design: does it look the way you wanted (black and white, rounded, minimal)? | Tell me what to change | |
 
+## Results
+
+**2026-12-02, reported by you: all checks passed** (checks 1 to 11, including the Voice Recorder check and the design check; you did not list individual notes, and did not say whether the optional unplug check 10b was skipped, so treat the unplug behavior as seen only with test fakes unless you tell me otherwise).
+
 ## Afterwards
 
 Close both apps, stop the API (Ctrl+C), then `pnpm services:stop`. Tell me the results (for example "all passed except 7: Voice Recorder stopped the call"). I will record them in `docs/product/ACCEPTANCE_CRITERIA.md` (AC-01 local part, AC-04, AC-17) and in the status file.
