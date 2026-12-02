@@ -4,6 +4,9 @@ import { z } from 'zod';
 export const IPC = {
   getAppInfo: 'app:getInfo',
   getConfig: 'app:getConfig',
+  saveRefreshToken: 'auth:saveRefreshToken',
+  loadRefreshToken: 'auth:loadRefreshToken',
+  clearRefreshToken: 'auth:clear',
 } as const;
 
 /** Anything with a `parse` method that throws on invalid input (a Zod schema fits). */
@@ -34,8 +37,20 @@ export const appConfigSchema = z.object({
 
 export type AppConfig = z.infer<typeof appConfigSchema>;
 
+/**
+ * The refresh token is kept encrypted by the main process (Windows DPAPI through Electron's
+ * safeStorage). The renderer never sees any key; it only hands over and asks for the token.
+ */
+export const refreshTokenPayloadSchema = z.string().min(20).max(200);
+/** True if the token was stored. False if encryption is not available on this PC. */
+export const saveRefreshTokenResultSchema = z.boolean();
+export const loadRefreshTokenResultSchema = z.string().min(20).max(200).nullable();
+
 /** The only object the preload script exposes to the renderer (`window.hostbridge`). */
 export interface HostBridgeApi {
   getAppInfo(): Promise<AppInfo>;
   getConfig(): Promise<AppConfig>;
+  saveRefreshToken(token: string): Promise<boolean>;
+  loadRefreshToken(): Promise<string | null>;
+  clearRefreshToken(): Promise<void>;
 }

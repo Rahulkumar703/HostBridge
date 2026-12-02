@@ -139,6 +139,39 @@ describe('CallSession.join', () => {
     expect(createRoom).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [401, 'signed_out'],
+    [403, 'removed'],
+    [404, 'token_rejected'],
+    [409, 'room_full'],
+    [429, 'rate_limited'],
+  ])('maps a %i answer to the %s message', async (status, kind) => {
+    const { session, fetchToken } = setup();
+    fetchToken.mockRejectedValueOnce(new TokenError('rejected', status));
+    await session.join(params);
+    expect(session.getState()).toMatchObject({ status: 'failed', error: { kind } });
+  });
+
+  it('passes the access token on when signed in', async () => {
+    const { session, fetchToken } = setup();
+    await session.join({ ...params, accessToken: 'access-jwt' });
+    expect(fetchToken).toHaveBeenCalledWith(expect.objectContaining({ accessToken: 'access-jwt' }));
+  });
+
+  it('tells a person who was removed, or whose room ended, why the call stopped', async () => {
+    for (const [event, kind] of [
+      ['removed', 'removed'],
+      ['ended', 'room_ended'],
+    ] as const) {
+      const { room, session } = setup();
+      await session.join(params);
+      room.emitStatus(event);
+      await flush();
+      expect(session.getState()).toMatchObject({ status: 'disconnected', error: { kind } });
+      expect(room.calls).toContain('disconnect');
+    }
+  });
+
   it('fails with token_unreachable on network trouble', async () => {
     const { session, fetchToken } = setup();
     fetchToken.mockRejectedValueOnce(new TokenError('unreachable'));

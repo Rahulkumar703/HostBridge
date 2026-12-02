@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { roomCodeSchema, type HostBridgeApi } from '@hostbridge/shared';
+import type { HostBridgeApi } from '@hostbridge/shared';
 import App from './App';
+import { ApiError } from './api/apiClient';
+import type { RoomsApi } from './api/roomsClient';
+import type { AuthSessionApi, AuthState } from './auth/authSession';
 import type { CallSessionApi } from './realtime/callSession';
 import type { AttachableTrack, CallState, ParticipantView } from './realtime/types';
 
@@ -36,6 +39,54 @@ class FakeSession implements CallSessionApi {
   }
 }
 
+const SIGNED_OUT: AuthState = { status: 'signedOut', user: null, busy: false, error: null };
+const SIGNED_IN: AuthState = {
+  status: 'signedIn',
+  user: { id: '11111111-1111-4111-8111-111111111111', email: 'o@example.com', displayName: 'Olly' },
+  busy: false,
+  error: null,
+};
+
+class FakeAuth implements AuthSessionApi {
+  state: AuthState = SIGNED_OUT;
+  private listeners = new Set<() => void>();
+  restore = vi.fn(async () => undefined);
+  login = vi.fn(async () => undefined);
+  register = vi.fn(async () => undefined);
+  logout = vi.fn(async () => undefined);
+  getAccessToken = vi.fn(async () => 'access-token');
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+  getState = () => this.state;
+  set(state: AuthState) {
+    act(() => {
+      this.state = state;
+      for (const listener of [...this.listeners]) listener();
+    });
+  }
+}
+
+const OTHER = { identity: 'guest:22222222-2222-4222-8222-222222222222', name: 'Gus' };
+
+function fakeRooms(): RoomsApi & { [K in keyof RoomsApi]: ReturnType<typeof vi.fn> } {
+  return {
+    createRoom: vi.fn(async () => ({ code: 'ABCDEFGHJK', expiresAt: '2030-01-01T00:00:00Z' })),
+    listParticipants: vi.fn(async () => [OTHER]),
+    removeParticipant: vi.fn(async () => undefined),
+    endRoom: vi.fn(async () => undefined),
+  };
+}
+
+let auth: FakeAuth;
+let rooms: ReturnType<typeof fakeRooms>;
+function renderApp() {
+  return render(<App session={session} auth={auth} rooms={rooms} />);
+}
+
 function setBridge(overrides: Partial<HostBridgeApi> = {}): void {
   const api: HostBridgeApi = {
     getAppInfo: async () => ({
@@ -45,6 +96,9 @@ function setBridge(overrides: Partial<HostBridgeApi> = {}): void {
       contentProtection: true,
     }),
     getConfig: async () => ({ apiUrl: 'http://127.0.0.1:8787', livekitUrl: 'ws://127.0.0.1:7880' }),
+    saveRefreshToken: async () => true,
+    loadRefreshToken: async () => null,
+    clearRefreshToken: async () => undefined,
     ...overrides,
   };
   Object.defineProperty(window, 'hostbridge', { value: api, configurable: true });
@@ -70,6 +124,8 @@ const joinButton = () => screen.getByRole('button', { name: /^Join/ }) as HTMLBu
 let session: FakeSession;
 beforeEach(() => {
   session = new FakeSession();
+  auth = new FakeAuth();
+  rooms = fakeRooms();
   setBridge();
 });
 afterEach(() => {
@@ -78,7 +134,7 @@ afterEach(() => {
 
 describe('App shell', () => {
   it('shows the name, app information and the capture exclusion state', async () => {
-    render(<App session={session} />);
+    renderApp();
     expect(screen.getByRole('heading', { name: 'HostBridge' })).toBeTruthy();
     expect(await screen.findByText('1.2.3')).toBeTruthy();
     expect(screen.getByText('win32')).toBeTruthy();
@@ -91,12 +147,12 @@ describe('App shell', () => {
         throw new Error('boom');
       },
     });
-    render(<App session={session} />);
+    renderApp();
     expect(await screen.findByRole('alert')).toBeTruthy();
   });
 
   it('leaves the call when the window is closed or reloaded', () => {
-    render(<App session={session} />);
+    renderApp();
     window.dispatchEvent(new Event('beforeunload'));
     expect(session.leave).toHaveBeenCalled();
   });
@@ -104,7 +160,7 @@ describe('App shell', () => {
 
 describe('join form', () => {
   it('keeps Join disabled until the name and a valid code are given', async () => {
-    render(<App session={session} />);
+    renderApp();
     await screen.findByText('1.2.3');
     expect(joinButton().disabled).toBe(true);
     fireEvent.change(nameInput(), { target: { value: 'Rahul' } });
@@ -116,20 +172,14 @@ describe('join form', () => {
   });
 
   it('explains a code that is not valid, after the field loses focus', () => {
-    render(<App session={session} />);
+    renderApp();
     fireEvent.change(codeInput(), { target: { value: '0123' } });
     fireEvent.blur(codeInput());
     expect(screen.getByText(/10 letters and numbers/)).toBeTruthy();
   });
 
-  it('creates a valid room code with New room', () => {
-    render(<App session={session} />);
-    fireEvent.click(screen.getByRole('button', { name: 'New room' }));
-    expect(roomCodeSchema.safeParse(codeInput().value).success).toBe(true);
-  });
-
   it('joins with the API address, a normalized code and a trimmed name', async () => {
-    render(<App session={session} />);
+    renderApp();
     await screen.findByText('1.2.3');
     fireEvent.change(nameInput(), { target: { value: '  Rahul  ' } });
     fireEvent.change(codeInput(), { target: { value: 'abcde fghjk' } });
@@ -149,7 +199,7 @@ describe('join form', () => {
         throw new Error('no config');
       },
     });
-    render(<App session={session} />);
+    renderApp();
     fireEvent.change(nameInput(), { target: { value: 'Rahul' } });
     fireEvent.change(codeInput(), { target: { value: 'ABCDEFGHJK' } });
     expect(await screen.findByRole('alert')).toBeTruthy();
@@ -157,14 +207,14 @@ describe('join form', () => {
   });
 
   it('shows Connecting and disables the button while joining', () => {
-    render(<App session={session} />);
+    renderApp();
     session.set({ status: 'connecting' });
     expect(screen.getByRole('status').textContent).toContain('Connecting');
     expect(joinButton().disabled).toBe(true);
   });
 
   it('shows a plain-language error and keeps the form after a failure', () => {
-    render(<App session={session} />);
+    renderApp();
     session.set({ status: 'failed', error: { kind: 'token_unreachable' } });
     expect(screen.getByRole('alert').textContent).toContain(
       'Could not reach the HostBridge service',
@@ -183,7 +233,7 @@ describe('call screen', () => {
   });
 
   it('shows everyone, what is being sent, and a way to stop each', () => {
-    render(<App session={session} />);
+    renderApp();
     session.set(inCall());
     expect(screen.getByLabelText('Video of Rahul (you)')).toBeTruthy();
     expect(screen.getByLabelText('Video of Sam')).toBeTruthy();
@@ -200,14 +250,14 @@ describe('call screen', () => {
   });
 
   it('shows the off state clearly', () => {
-    render(<App session={session} />);
+    renderApp();
     session.set(inCall({ micEnabled: false, cameraEnabled: false }));
     expect(screen.getByLabelText('What you are sharing').textContent).toContain('Microphone: off');
     expect(screen.getByRole('button', { name: 'Turn microphone on' })).toBeTruthy();
   });
 
   it('tells you when it is waiting for others, and when it is reconnecting', () => {
-    render(<App session={session} />);
+    renderApp();
     session.set(inCall({ participants: [person('Rahul', true)] }));
     expect(screen.getByText(/Waiting for others/)).toBeTruthy();
     session.set({ status: 'reconnecting' });
@@ -215,7 +265,7 @@ describe('call screen', () => {
   });
 
   it('explains a microphone taken by another app', () => {
-    render(<App session={session} />);
+    renderApp();
     session.set(inCall({ error: { kind: 'device_in_use', device: 'microphone' } }));
     const message = screen.getByRole('alert').textContent ?? '';
     expect(message).toContain('another app');
@@ -223,7 +273,7 @@ describe('call screen', () => {
   });
 
   it('explains a device that stopped working during the call', () => {
-    render(<App session={session} />);
+    renderApp();
     session.set(
       inCall({ micEnabled: false, error: { kind: 'device_lost', device: 'microphone' } }),
     );
@@ -233,7 +283,7 @@ describe('call screen', () => {
   });
 
   it('marks your own tile with a separate (you) element, so a name cannot fake it', () => {
-    render(<App session={session} />);
+    renderApp();
     session.set(inCall({ participants: [person('Rahul', true), person('Sam (you)')] }));
     const own = screen.getByLabelText('Video of Rahul (you)');
     expect(own.querySelector('figcaption span')?.textContent).toBe('(you)');
@@ -243,7 +293,7 @@ describe('call screen', () => {
   });
 
   it('shows the lost connection and returns to the join form', () => {
-    render(<App session={session} />);
+    renderApp();
     session.set({ status: 'disconnected', error: { kind: 'connection_lost' } });
     expect(screen.getByRole('alert').textContent).toContain('connection to the call was lost');
     expect(nameInput()).toBeTruthy();
@@ -252,7 +302,7 @@ describe('call screen', () => {
   it('attaches video and audio tracks to elements and detaches them when they go away', () => {
     const video: AttachableTrack = { attach: vi.fn(), detach: vi.fn() };
     const audio: AttachableTrack = { attach: vi.fn(), detach: vi.fn() };
-    render(<App session={session} />);
+    renderApp();
     session.set(
       inCall({
         participants: [
@@ -271,8 +321,179 @@ describe('call screen', () => {
 
   it('never plays your own audio back', () => {
     const own: AttachableTrack = { attach: vi.fn(), detach: vi.fn() };
-    render(<App session={session} />);
+    renderApp();
     session.set(inCall({ participants: [person('Rahul', true, { audioTrack: own })] }));
     expect(own.attach).not.toHaveBeenCalled();
+  });
+});
+
+describe('accounts', () => {
+  it('checks the saved sign-in at start and shows a waiting message until then', () => {
+    auth.state = { ...SIGNED_OUT, status: 'loading' };
+    renderApp();
+    expect(auth.restore).toHaveBeenCalled();
+    expect(screen.getByText('Checking your sign-in…')).toBeTruthy();
+  });
+
+  it('offers guest join and sign in together when signed out', () => {
+    renderApp();
+    expect(screen.getByText('Join as a guest')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Create room' })).toBeNull();
+  });
+
+  it('signs in with a trimmed, lower-case email', async () => {
+    renderApp();
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: ' Olly@Example.com ' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'whatever' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    await waitFor(() => expect(auth.login).toHaveBeenCalledWith('olly@example.com', 'whatever'));
+  });
+
+  it('registers only with a long enough password and a name', async () => {
+    renderApp();
+    fireEvent.click(screen.getByRole('button', { name: 'Create an account' }));
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'olly@example.com' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'short' } });
+    fireEvent.change(screen.getByLabelText('Your name', { selector: '#account-name' }), {
+      target: { value: 'Olly' },
+    });
+    const submit = screen.getByRole('button', { name: 'Create account' }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Password'), {
+      target: { value: 'a-long-enough-password' },
+    });
+    expect(submit.disabled).toBe(false);
+    fireEvent.click(submit);
+    await waitFor(() =>
+      expect(auth.register).toHaveBeenCalledWith(
+        'olly@example.com',
+        'a-long-enough-password',
+        'Olly',
+      ),
+    );
+  });
+
+  it('shows a plain-language sign-in error', () => {
+    auth.state = { ...SIGNED_OUT, error: 'wrong_credentials' };
+    renderApp();
+    expect(screen.getByRole('alert').textContent).toContain('email or password is not right');
+  });
+
+  it('shows who is signed in, Create room, and no name field when signed in', () => {
+    auth.state = SIGNED_IN;
+    renderApp();
+    expect(screen.getByText('Signed in as Olly')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Create room' })).toBeTruthy();
+    expect(screen.queryByLabelText('Your name')).toBeNull();
+  });
+
+  it('creates a room, joins it as the account, and shows the owner controls', async () => {
+    auth.state = SIGNED_IN;
+    renderApp();
+    await screen.findByText('1.2.3');
+    fireEvent.click(screen.getByRole('button', { name: 'Create room' }));
+    await waitFor(() => expect(session.join).toHaveBeenCalled());
+    expect(rooms.createRoom).toHaveBeenCalledWith('access-token');
+    expect(session.join).toHaveBeenCalledWith({
+      apiUrl: 'http://127.0.0.1:8787',
+      livekitUrl: 'ws://127.0.0.1:7880',
+      code: 'ABCDEFGHJK',
+      displayName: 'Olly',
+      accessToken: 'access-token',
+    });
+    session.set({
+      status: 'connected',
+      participants: [person('user:11111111-1111-4111-8111-111111111111', true), person('Gus')],
+    });
+    expect(await screen.findByLabelText('Room owner controls')).toBeTruthy();
+  });
+
+  it('shows a clear message when the room limit is reached', async () => {
+    auth.state = SIGNED_IN;
+    rooms.createRoom.mockRejectedValueOnce(new ApiError(403, 'forbidden'));
+    renderApp();
+    await screen.findByText('1.2.3');
+    fireEvent.click(screen.getByRole('button', { name: 'Create room' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('room limit');
+    expect(session.join).not.toHaveBeenCalled();
+  });
+
+  it('does not show owner controls to someone who only joined a room', async () => {
+    auth.state = SIGNED_IN;
+    renderApp();
+    await screen.findByText('1.2.3');
+    fireEvent.change(codeInput(), { target: { value: 'ABCDEFGHJK' } });
+    await waitFor(() => expect(joinButton().disabled).toBe(false));
+    fireEvent.click(joinButton());
+    await waitFor(() => expect(session.join).toHaveBeenCalled());
+    session.set({ status: 'connected', participants: [person('Olly', true), person('Gus')] });
+    expect(screen.queryByLabelText('Room owner controls')).toBeNull();
+  });
+
+  it('leaves the call and signs out', async () => {
+    auth.state = SIGNED_IN;
+    renderApp();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    await waitFor(() => expect(auth.logout).toHaveBeenCalled());
+    expect(session.leave).toHaveBeenCalled();
+  });
+
+  it('explains being removed or the room being ended', () => {
+    renderApp();
+    session.set({ status: 'disconnected', error: { kind: 'removed' } });
+    expect(screen.getByRole('alert').textContent).toContain('owner removed you');
+    session.set({ error: { kind: 'room_ended' } });
+    expect(screen.getByRole('alert').textContent).toContain('owner ended');
+  });
+});
+
+describe('owner controls', () => {
+  async function ownerInCall() {
+    auth.state = SIGNED_IN;
+    renderApp();
+    await screen.findByText('1.2.3');
+    fireEvent.click(screen.getByRole('button', { name: 'Create room' }));
+    await waitFor(() => expect(session.join).toHaveBeenCalled());
+    session.set({ status: 'connected', participants: [person('Olly', true)] });
+    await screen.findByLabelText('Room owner controls');
+  }
+
+  it('lists the others (not yourself) and removes one', async () => {
+    rooms.listParticipants.mockResolvedValue([
+      { identity: 'user:11111111-1111-4111-8111-111111111111', name: 'Olly' },
+      OTHER,
+    ]);
+    await ownerInCall();
+    expect(await screen.findByText('Gus')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Remove Olly' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Gus' }));
+    await waitFor(() =>
+      expect(rooms.removeParticipant).toHaveBeenCalledWith(
+        'ABCDEFGHJK',
+        OTHER.identity,
+        'access-token',
+      ),
+    );
+  });
+
+  it('asks for confirmation before ending the room, then leaves', async () => {
+    await ownerInCall();
+    fireEvent.click(screen.getByRole('button', { name: 'End room' }));
+    expect(rooms.endRoom).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep it open' }));
+    expect(rooms.endRoom).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'End room' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, end the room' }));
+    await waitFor(() => expect(rooms.endRoom).toHaveBeenCalledWith('ABCDEFGHJK', 'access-token'));
+    await waitFor(() => expect(session.leave).toHaveBeenCalled());
+  });
+
+  it('says so when an action fails', async () => {
+    rooms.endRoom.mockRejectedValueOnce(new ApiError(0, null));
+    await ownerInCall();
+    fireEvent.click(screen.getByRole('button', { name: 'End room' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, end the room' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Could not');
   });
 });

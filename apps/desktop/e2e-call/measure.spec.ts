@@ -1,6 +1,6 @@
 import { cpus, release, totalmem } from 'node:os';
 import { expect, test, type ElectronApplication } from '@playwright/test';
-import { joinCall, launchClient, type Client } from './helpers';
+import { joinCall, launchClient, ownerCreatesRoom, type Client } from './helpers';
 
 // Resource measurements for the budgets in requirement.md section 5. Opt-in: slow, and the
 // numbers only mean something when nothing else heavy is running.
@@ -91,7 +91,7 @@ test('first resource measurements: idle, 1:1 audio, 1:1 video', async () => {
     await measure(a.app, 'idle, join screen, window visible', 20);
 
     // 2. 1:1 call with both cameras off: audio only.
-    const code = await joinCall(a.page, 'Alice');
+    const code = await ownerCreatesRoom(a.page, 'Alice');
     await joinCall(b.page, 'Bob', code);
     await expect(a.page.getByLabel(/^Video of /)).toHaveCount(2);
     for (const client of [a, b]) {

@@ -1,4 +1,5 @@
 import {
+  DisconnectReason,
   MediaDeviceFailure,
   Room,
   RoomEvent,
@@ -30,11 +31,12 @@ const CHANGE_EVENTS = [
   RoomEvent.LocalTrackUnpublished,
 ] as const;
 
-const STATUS_EVENTS: Array<[RoomEvent, RoomStatusEvent]> = [
-  [RoomEvent.Reconnecting, 'reconnecting'],
-  [RoomEvent.Reconnected, 'reconnected'],
-  [RoomEvent.Disconnected, 'disconnected'],
-];
+/** Why the server disconnected us decides what the person is told. */
+export function disconnectEvent(reason: unknown): RoomStatusEvent {
+  if (reason === DisconnectReason.PARTICIPANT_REMOVED) return 'removed';
+  if (reason === DisconnectReason.ROOM_DELETED) return 'ended';
+  return 'disconnected';
+}
 
 // The SDK's emitter is typed per event; a loose view is enough for plain listeners.
 type AnyListener = (...args: never[]) => void;
@@ -125,11 +127,16 @@ export function createLiveKitRoom(): RoomLike {
     ],
     onChange: (listener) => listen(CHANGE_EVENTS, listener),
     onStatus: (listener) => {
-      const unsubscribers = STATUS_EVENTS.map(([event, status]) =>
-        listen([event], () => listener(status)),
-      );
+      const reconnecting = () => listener('reconnecting');
+      const reconnected = () => listener('reconnected');
+      const disconnected = (reason?: unknown) => listener(disconnectEvent(reason));
+      emitter.on(RoomEvent.Reconnecting, reconnecting);
+      emitter.on(RoomEvent.Reconnected, reconnected);
+      emitter.on(RoomEvent.Disconnected, disconnected);
       return () => {
-        for (const unsubscribe of unsubscribers) unsubscribe();
+        emitter.off(RoomEvent.Reconnecting, reconnecting);
+        emitter.off(RoomEvent.Reconnected, reconnected);
+        emitter.off(RoomEvent.Disconnected, disconnected);
       };
     },
     // A microphone or camera track that ends by itself (unplugged, or taken by another app).

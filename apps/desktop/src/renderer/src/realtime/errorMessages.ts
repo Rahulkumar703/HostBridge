@@ -15,7 +15,17 @@ export function describeError(error: CallError): string {
     case 'device_lost':
       return `Your ${device} stopped working. It may have been unplugged, or another app may have taken it. Check it, then turn the ${device} on again.`;
     case 'token_rejected':
-      return 'That room code or name was not accepted. Check them and try again.';
+      return 'That room is not available. Check the code, or ask the owner for a new one.';
+    case 'removed':
+      return 'The room owner removed you from this room.';
+    case 'room_full':
+      return 'This room is full. Ask the owner to make space, then try again.';
+    case 'rate_limited':
+      return 'Too many attempts. Wait a few minutes, then try again.';
+    case 'room_ended':
+      return 'The room owner ended this room.';
+    case 'signed_out':
+      return 'Your sign-in has ended. Sign in again to continue.';
     case 'token_unreachable':
       return 'Could not reach the HostBridge service. Check that it is running, then try again.';
     case 'connect_failed':

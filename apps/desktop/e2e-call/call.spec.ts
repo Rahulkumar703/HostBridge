@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { launchClient, joinCall, mediaStats, type Client } from './helpers';
+import { launchClient, joinCall, mediaStats, ownerCreatesRoom, type Client } from './helpers';
 
 test.describe('two app instances in one call', () => {
   let a: Client;
@@ -15,7 +15,7 @@ test.describe('two app instances in one call', () => {
   });
 
   test('both join, see and hear each other, over UDP, and leaving stops every track', async () => {
-    const code = await joinCall(a.page, 'Alice');
+    const code = await ownerCreatesRoom(a.page, 'Alice');
     expect(code).toMatch(/^[2-9A-HJKMNP-Z]{10}$/);
     await expect(a.page.getByText('Waiting for others')).toBeVisible();
 
@@ -86,7 +86,7 @@ test.describe('two app instances in one call', () => {
   });
 
   test('turning the camera off and on is visible and stops the track', async () => {
-    const code = await joinCall(a.page, 'Alice');
+    const code = await ownerCreatesRoom(a.page, 'Alice');
     await joinCall(b.page, 'Bob', code);
     await expect(a.page.getByLabel(/^Video of /)).toHaveCount(2);
 

@@ -18,6 +18,29 @@ describe('fetchToken', () => {
     expect(JSON.parse(init.body as string)).toEqual({ displayName: 'Rahul' });
   });
 
+  it('sends the access token in the Authorization header only when signed in', async () => {
+    const fetchFn = vi.fn(async () => json(OK));
+    await fetchToken({ ...base, fetchFn });
+    await fetchToken({ ...base, accessToken: 'access-jwt', fetchFn });
+    const headers = (index: number) =>
+      (fetchFn.mock.calls[index] as unknown as [string, RequestInit])[1].headers as Record<
+        string,
+        string
+      >;
+    expect(headers(0)['authorization']).toBeUndefined();
+    expect(headers(1)['authorization']).toBe('Bearer access-jwt');
+    const url = (fetchFn.mock.calls[1] as unknown as [string])[0];
+    expect(url).not.toContain('access-jwt');
+  });
+
+  it('reports the status of a rejection', async () => {
+    const fetchFn = vi.fn(async () => json({ error: { code: 'forbidden' } }, 403));
+    await expect(fetchToken({ ...base, fetchFn })).rejects.toMatchObject({
+      kind: 'rejected',
+      status: 403,
+    });
+  });
+
   it('does not retry when the server rejects the request (4xx)', async () => {
     const fetchFn = vi.fn(async () => json({ error: { code: 'invalid_request' } }, 400));
     const sleep = vi.fn(async () => undefined);

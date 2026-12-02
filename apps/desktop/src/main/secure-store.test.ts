@@ -1,0 +1,58 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createSecureStore, type SafeStorageLike } from './secure-store';
+
+/** A fake "encryption" that is easy to recognise: reversed bytes. Not real protection. */
+const fakeSafe = (available = true): SafeStorageLike => ({
+  isEncryptionAvailable: () => available,
+  encryptString: (plain) => Buffer.from([...Buffer.from(plain)].reverse()),
+  decryptString: (encrypted) => Buffer.from([...encrypted].reverse()).toString('utf8'),
+});
+
+let dir: string;
+let file: string;
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'hb-store-'));
+  file = join(dir, 'nested', 'token.bin');
+});
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+describe('secure store', () => {
+  it('saves, loads and clears the token', async () => {
+    const store = createSecureStore(file, fakeSafe());
+    expect(await store.load()).toBeNull();
+    expect(await store.save('a-refresh-token-value-123456')).toBe(true);
+    expect(await store.load()).toBe('a-refresh-token-value-123456');
+    await store.clear();
+    expect(await store.load()).toBeNull();
+    await expect(store.clear()).resolves.toBeUndefined();
+  });
+
+  it('never writes the token as plain text', async () => {
+    const store = createSecureStore(file, fakeSafe());
+    await store.save('a-refresh-token-value-123456');
+    expect((await readFile(file)).toString('utf8')).not.toContain('a-refresh-token-value-123456');
+  });
+
+  it('writes nothing when encryption is not available', async () => {
+    const store = createSecureStore(file, fakeSafe(false));
+    expect(await store.save('a-refresh-token-value-123456')).toBe(false);
+    await expect(readFile(file)).rejects.toThrow();
+    expect(await store.load()).toBeNull();
+  });
+
+  it('treats a damaged file as no token', async () => {
+    const throwing: SafeStorageLike = {
+      ...fakeSafe(),
+      decryptString: () => {
+        throw new Error('bad data');
+      },
+    };
+    await createSecureStore(file, fakeSafe()).save('a-refresh-token-value-123456');
+    expect(await createSecureStore(file, throwing).load()).toBeNull();
+  });
+});

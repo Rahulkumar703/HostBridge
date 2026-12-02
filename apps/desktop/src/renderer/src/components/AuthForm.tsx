@@ -1,0 +1,110 @@
+import { useState, type FormEvent } from 'react';
+import {
+  displayNameSchema,
+  emailSchema,
+  PASSWORD_MIN_LENGTH,
+  passwordSchema,
+} from '@hostbridge/shared';
+import { describeAuthError } from '../auth/authMessages';
+import type { AuthErrorKind } from '../auth/authSession';
+
+interface AuthFormProps {
+  busy: boolean;
+  error: AuthErrorKind | null;
+  onLogin(email: string, password: string): void;
+  onRegister(email: string, password: string, displayName: string): void;
+}
+
+/** Sign in or create an account. Only an account can create rooms. */
+export function AuthForm({ busy, error, onLogin, onRegister }: AuthFormProps) {
+  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [name, setName] = useState('');
+
+  const emailResult = emailSchema.safeParse(email);
+  const nameResult = displayNameSchema.safeParse(name);
+  const register = mode === 'register';
+  const passwordOk = register ? passwordSchema.safeParse(password).success : password.length > 0;
+  const canSubmit = emailResult.success && passwordOk && (!register || nameResult.success) && !busy;
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!canSubmit || !emailResult.success) return;
+    if (register && nameResult.success) onRegister(emailResult.data, password, nameResult.data);
+    else onLogin(emailResult.data, password);
+  }
+
+  return (
+    <form onSubmit={submit} className="card grid gap-5 p-6" noValidate>
+      <h3 className="text-xl font-semibold tracking-tight">
+        {register ? 'Create an account' : 'Sign in'}
+      </h3>
+      {register && (
+        <div className="grid gap-2">
+          <label htmlFor="account-name" className="text-sm text-muted">
+            Your name
+          </label>
+          <input
+            id="account-name"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            maxLength={40}
+            autoComplete="name"
+            className="field"
+          />
+        </div>
+      )}
+      <div className="grid gap-2">
+        <label htmlFor="account-email" className="text-sm text-muted">
+          Email
+        </label>
+        <input
+          id="account-email"
+          type="email"
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+          autoComplete="email"
+          spellCheck={false}
+          className="field"
+        />
+      </div>
+      <div className="grid gap-2">
+        <label htmlFor="account-password" className="text-sm text-muted">
+          Password
+        </label>
+        <input
+          id="account-password"
+          type="password"
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+          autoComplete={register ? 'new-password' : 'current-password'}
+          aria-describedby={register ? 'password-hint' : undefined}
+          className="field"
+        />
+        {register && (
+          <p id="password-hint" className="text-sm text-muted">
+            At least {PASSWORD_MIN_LENGTH} characters. A few random words work well.
+          </p>
+        )}
+      </div>
+
+      {error && (
+        <p role="alert" className="rounded-card border border-danger/50 bg-danger/10 p-3 text-sm">
+          {describeAuthError(error)}
+        </p>
+      )}
+
+      <button type="submit" disabled={!canSubmit} className="btn btn-primary w-full">
+        {busy ? 'Please wait…' : register ? 'Create account' : 'Sign in'}
+      </button>
+      <button
+        type="button"
+        onClick={() => setMode(register ? 'login' : 'register')}
+        className="btn btn-secondary w-full"
+      >
+        {register ? 'I already have an account' : 'Create an account'}
+      </button>
+    </form>
+  );
+}

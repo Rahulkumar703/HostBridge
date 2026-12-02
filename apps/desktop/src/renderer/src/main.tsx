@@ -1,6 +1,8 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
+import { createRoomsApi } from './api/roomsClient';
+import { AuthSession } from './auth/authSession';
 import { CallSession } from './realtime/callSession';
 import { createLiveKitRoom } from './realtime/livekitRoom';
 import { fetchToken } from './realtime/tokenClient';
@@ -9,11 +11,25 @@ import './index.css';
 const container = document.getElementById('root');
 if (!container) throw new Error('Missing #root element');
 
-// The real wiring: LiveKit for media, the HostBridge API for tokens.
+// The API address comes from the main process once and is reused.
+let apiUrl: Promise<string> | null = null;
+const getApiUrl = () => (apiUrl ??= window.hostbridge.getConfig().then((config) => config.apiUrl));
+
+// The real wiring: LiveKit for media, the HostBridge API for tokens, accounts and rooms. The
+// refresh token is kept encrypted by the main process; the access token only in memory.
 const session = new CallSession({ createRoom: createLiveKitRoom, fetchToken });
+const auth = new AuthSession({
+  getApiUrl,
+  store: {
+    save: (token) => window.hostbridge.saveRefreshToken(token),
+    load: () => window.hostbridge.loadRefreshToken(),
+    clear: () => window.hostbridge.clearRefreshToken(),
+  },
+});
+const rooms = createRoomsApi(getApiUrl);
 
 createRoot(container).render(
   <StrictMode>
-    <App session={session} />
+    <App session={session} auth={auth} rooms={rooms} />
   </StrictMode>,
 );

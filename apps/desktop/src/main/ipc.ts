@@ -1,6 +1,13 @@
 import { app, ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
-import { APP_NAME, IPC, noPayloadSchema, type Schema } from '@hostbridge/shared';
+import {
+  APP_NAME,
+  IPC,
+  noPayloadSchema,
+  refreshTokenPayloadSchema,
+  type Schema,
+} from '@hostbridge/shared';
 import type { RuntimeConfig } from './config';
+import type { SecureStore } from './secure-store';
 import { getDevUrl, isTrustedSender } from './trust';
 
 /**
@@ -28,7 +35,11 @@ function handle<I, O>(
   });
 }
 
-export function registerIpcHandlers(win: BrowserWindow, config: RuntimeConfig): void {
+export function registerIpcHandlers(
+  win: BrowserWindow,
+  config: RuntimeConfig,
+  store: SecureStore,
+): void {
   handle(win, IPC.getAppInfo, noPayloadSchema, () => ({
     name: APP_NAME,
     version: app.getVersion(),
@@ -40,4 +51,8 @@ export function registerIpcHandlers(win: BrowserWindow, config: RuntimeConfig): 
     apiUrl: config.apiUrl,
     livekitUrl: config.livekitUrl,
   }));
+
+  handle(win, IPC.saveRefreshToken, refreshTokenPayloadSchema, (token) => store.save(token));
+  handle(win, IPC.loadRefreshToken, noPayloadSchema, () => store.load());
+  handle(win, IPC.clearRefreshToken, noPayloadSchema, () => store.clear());
 }

@@ -66,15 +66,33 @@ export async function launchClient(): Promise<Client> {
   return { app, page, consoleErrors };
 }
 
-/** Fills the join form and joins. Without a code, creates a new room. Returns the code used. */
-export async function joinCall(page: Page, name: string, code?: string): Promise<string> {
+/** Joins an existing room as a guest: name and code. Returns the code. */
+export async function joinCall(page: Page, name: string, code: string): Promise<string> {
   await page.getByLabel('Your name').fill(name);
-  if (code) await page.getByLabel('Room code').fill(code);
-  else await page.getByRole('button', { name: 'New room' }).click();
-  const used = await page.getByLabel('Room code').inputValue();
-  await page.getByRole('button', { name: 'Join' }).click();
+  await page.getByLabel('Room code').fill(code);
+  await page.getByRole('button', { name: 'Join', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Call' })).toBeVisible({ timeout: 20_000 });
-  return used;
+  return code;
+}
+
+/** Creates an account through the screens (test accounts use e2e- emails, see global-setup). */
+export async function registerAccount(page: Page, name: string): Promise<void> {
+  const email = `e2e-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
+  await page.getByRole('button', { name: 'Create an account' }).click();
+  await page.getByLabel('Your name', { exact: true }).last().fill(name);
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password').fill('an-e2e-test-password');
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await expect(page.getByText(`Signed in as ${name}`)).toBeVisible({ timeout: 20_000 });
+}
+
+/** Signs in as a new account, creates a room and joins it. Returns the room code. */
+export async function ownerCreatesRoom(page: Page, name: string): Promise<string> {
+  await registerAccount(page, name);
+  await page.getByRole('button', { name: 'Create room' }).click();
+  const call = page.getByRole('region', { name: 'Call' });
+  await expect(call).toBeVisible({ timeout: 20_000 });
+  return (await call.locator('.select-all').innerText()).trim();
 }
 
 type Stat = Record<string, unknown>;

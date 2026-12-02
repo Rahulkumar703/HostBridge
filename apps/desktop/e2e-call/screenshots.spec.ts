@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { joinCall, launchClient } from './helpers';
+import { joinCall, launchClient, ownerCreatesRoom } from './helpers';
 
 // Takes screenshots of the real screens for design review (`/ui-review`). Opt-in.
 // Run: HOSTBRIDGE_SCREENSHOTS=1 pnpm exec playwright test -c apps/desktop/playwright.call.config.ts screenshots
@@ -37,7 +37,7 @@ test('screenshots of the join screen and the call screen', async () => {
 
     // Call screen with two people.
     await a.page.getByLabel('Room code').fill('');
-    const code = await joinCall(a.page, 'Alice');
+    const code = await ownerCreatesRoom(a.page, 'Alice');
     await joinCall(b.page, 'Bob', code);
     await expect(a.page.getByLabel(/^Video of /)).toHaveCount(2);
     const video = a.page.getByLabel('Video of Bob').locator('video');

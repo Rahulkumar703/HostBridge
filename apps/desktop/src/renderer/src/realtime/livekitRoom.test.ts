@@ -51,6 +51,7 @@ vi.mock('livekit-client', () => {
     },
     Track: { Source: { Camera: 'camera', Microphone: 'microphone' } },
     TrackEvent: { Ended: 'ended' },
+    DisconnectReason: { PARTICIPANT_REMOVED: 'REMOVED', ROOM_DELETED: 'DELETED' },
     VideoPresets: { h720: { resolution: { width: 1280, height: 720, frameRate: 30 } } },
     MediaDeviceFailure: {
       PermissionDenied: 'PermissionDenied',
@@ -168,6 +169,16 @@ describe('createLiveKitRoom', () => {
     unsubscribe();
     mockRoom().emit('reconnecting');
     expect(seen).toHaveLength(3);
+  });
+
+  it('tells apart being removed by the owner and the room being ended', () => {
+    const room = createLiveKitRoom();
+    const seen: string[] = [];
+    room.onStatus((event) => seen.push(event));
+    mockRoom().emit('disconnected', 'REMOVED');
+    mockRoom().emit('disconnected', 'DELETED');
+    mockRoom().emit('disconnected', 'SOMETHING_ELSE');
+    expect(seen).toEqual(['removed', 'ended', 'disconnected']);
   });
 
   it('reports a microphone or camera track that ends by itself, and stops listening on unsubscribe', () => {

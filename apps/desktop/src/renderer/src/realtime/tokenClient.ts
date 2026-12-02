@@ -4,10 +4,13 @@ export type TokenErrorKind = 'rejected' | 'unreachable';
 
 export class TokenError extends Error {
   readonly kind: TokenErrorKind;
-  constructor(kind: TokenErrorKind) {
+  /** The HTTP status of a rejection (400, 401, 403, 404, 409, 429...), else 0. */
+  readonly status: number;
+  constructor(kind: TokenErrorKind, status = 0) {
     super(`Token request failed: ${kind}`);
     this.name = 'TokenError';
     this.kind = kind;
+    this.status = status;
   }
 }
 
@@ -15,6 +18,8 @@ export interface FetchTokenArgs {
   apiUrl: string;
   code: string;
   displayName: string;
+  /** Set when signed in: the person joins as their account, not as a guest. */
+  accessToken?: string;
   signal?: AbortSignal;
   /** Test hooks. */
   fetchFn?: typeof fetch;
@@ -35,6 +40,7 @@ export async function fetchToken(args: FetchTokenArgs): Promise<TokenResponse> {
     apiUrl,
     code,
     displayName,
+    accessToken,
     signal,
     fetchFn = fetch,
     sleep = realSleep,
@@ -53,7 +59,10 @@ export async function fetchToken(args: FetchTokenArgs): Promise<TokenResponse> {
     try {
       const response = await fetchFn(`${apiUrl}/rooms/${encodeURIComponent(code)}/token`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: {
+          'content-type': 'application/json',
+          ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}),
+        },
         body: JSON.stringify({ displayName }),
         signal: timeout.signal,
       });
@@ -62,7 +71,7 @@ export async function fetchToken(args: FetchTokenArgs): Promise<TokenResponse> {
         if (parsed.success) return parsed.data;
         // A malformed answer from the server: retry like a server error.
       } else if (response.status >= 400 && response.status < 500) {
-        throw new TokenError('rejected');
+        throw new TokenError('rejected', response.status);
       }
     } catch (error) {
       if (error instanceof TokenError) throw error;

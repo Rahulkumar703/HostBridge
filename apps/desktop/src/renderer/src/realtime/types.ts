@@ -11,6 +11,14 @@ export type CallErrorKind =
   /** A device that was working stopped (unplugged, or another app took it). */
   | 'device_lost'
   | 'token_rejected'
+  /** The room owner removed this person. */
+  | 'removed'
+  | 'room_full'
+  | 'rate_limited'
+  /** The owner ended the room while this person was in it. */
+  | 'room_ended'
+  /** The sign-in ended; the person must sign in again to continue. */
+  | 'signed_out'
   | 'token_unreachable'
   | 'connect_failed'
   | 'connection_lost';
@@ -53,7 +61,14 @@ export interface CallState {
   error: CallError | null;
 }
 
-export type RoomStatusEvent = 'reconnecting' | 'reconnected' | 'disconnected';
+export type RoomStatusEvent =
+  | 'reconnecting'
+  | 'reconnected'
+  | 'disconnected'
+  /** The owner removed this person (LiveKit participant_removed). */
+  | 'removed'
+  /** The room was closed (owner ended it). */
+  | 'ended';
 
 /**
  * The small part of a LiveKit room that the call session needs. A thin adapter implements it

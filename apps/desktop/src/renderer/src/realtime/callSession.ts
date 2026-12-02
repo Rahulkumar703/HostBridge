@@ -15,6 +15,7 @@ export interface CallSessionDeps {
     apiUrl: string;
     code: string;
     displayName: string;
+    accessToken?: string;
     signal: AbortSignal;
   }): Promise<TokenResponse>;
 }
@@ -25,6 +26,8 @@ export interface JoinParams {
   livekitUrl: string;
   code: string;
   displayName: string;
+  /** Set when signed in: the person joins as their account. */
+  accessToken?: string;
 }
 
 /** What the screens use. The real implementation is CallSession; tests use fakes. */
@@ -44,6 +47,23 @@ const INITIAL: CallState = {
   participants: [],
   error: null,
 };
+
+/** Maps a failed token request to what the person should be told. */
+function tokenFailure(error: unknown): CallErrorKind {
+  if (!(error instanceof TokenError) || error.kind !== 'rejected') return 'token_unreachable';
+  switch (error.status) {
+    case 401:
+      return 'signed_out';
+    case 403:
+      return 'removed';
+    case 409:
+      return 'room_full';
+    case 429:
+      return 'rate_limited';
+    default:
+      return 'token_rejected';
+  }
+}
 
 function sameOrigin(a: string, b: string): boolean {
   try {
@@ -95,15 +115,12 @@ export class CallSession implements CallSessionApi {
         apiUrl: params.apiUrl,
         code: params.code,
         displayName: params.displayName,
+        ...(params.accessToken ? { accessToken: params.accessToken } : {}),
         signal: abort.signal,
       });
     } catch (error) {
       if (generation !== this.generation) return;
-      this.fail(
-        error instanceof TokenError && error.kind === 'rejected'
-          ? 'token_rejected'
-          : 'token_unreachable',
-      );
+      this.fail(tokenFailure(error));
       return;
     }
     if (generation !== this.generation) return;
@@ -124,7 +141,9 @@ export class CallSession implements CallSessionApi {
         if (this.room !== room) return;
         if (event === 'reconnecting') this.set({ status: 'reconnecting' });
         else if (event === 'reconnected') this.set({ status: 'connected', error: null });
-        else void this.connectionLost(room);
+        else if (event === 'removed') void this.connectionLost(room, 'removed');
+        else if (event === 'ended') void this.connectionLost(room, 'room_ended');
+        else void this.connectionLost(room, 'connection_lost');
       }),
       room.onDeviceEnded((device) => this.deviceEnded(room, device)),
     );
@@ -209,10 +228,10 @@ export class CallSession implements CallSessionApi {
     });
   }
 
-  private async connectionLost(room: RoomLike): Promise<void> {
+  private async connectionLost(room: RoomLike, kind: CallErrorKind): Promise<void> {
     if (this.room !== room) return;
     await this.teardown();
-    this.set({ ...INITIAL, status: 'disconnected', error: { kind: 'connection_lost' } });
+    this.set({ ...INITIAL, status: 'disconnected', error: { kind } });
   }
 
   private fail(kind: CallErrorKind): void {

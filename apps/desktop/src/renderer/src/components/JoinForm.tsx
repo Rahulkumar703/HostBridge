@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { displayNameSchema, generateRoomCode, roomCodeSchema } from '@hostbridge/shared';
+import { displayNameSchema, roomCodeSchema } from '@hostbridge/shared';
 
 /** Turns what a person types or pastes into the canonical code: upper case, no spaces or dashes. */
 export function normalizeCode(input: string): string {
@@ -9,10 +9,12 @@ export function normalizeCode(input: string): string {
 interface JoinFormProps {
   busy: boolean;
   disabled?: boolean;
+  /** Guests give a name; signed-in people join as their account and are not asked. */
+  askName?: boolean;
   onJoin(code: string, displayName: string): void;
 }
 
-export function JoinForm({ busy, disabled = false, onJoin }: JoinFormProps) {
+export function JoinForm({ busy, disabled = false, askName = true, onJoin }: JoinFormProps) {
   const [name, setName] = useState('');
   const [rawCode, setRawCode] = useState('');
   const [touched, setTouched] = useState(false);
@@ -20,28 +22,31 @@ export function JoinForm({ busy, disabled = false, onJoin }: JoinFormProps) {
   const code = normalizeCode(rawCode);
   const codeValid = roomCodeSchema.safeParse(code).success;
   const nameResult = displayNameSchema.safeParse(name);
-  const canSubmit = codeValid && nameResult.success && !busy && !disabled;
+  const canSubmit = codeValid && (!askName || nameResult.success) && !busy && !disabled;
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (canSubmit && nameResult.success) onJoin(code, nameResult.data);
+    if (!canSubmit) return;
+    onJoin(code, nameResult.success ? nameResult.data : '');
   }
 
   return (
     <form onSubmit={submit} className="card mt-6 grid max-w-md gap-5 p-6" noValidate>
-      <div className="grid gap-2">
-        <label htmlFor="display-name" className="text-sm text-muted">
-          Your name
-        </label>
-        <input
-          id="display-name"
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          maxLength={40}
-          autoComplete="off"
-          className="field"
-        />
-      </div>
+      {askName && (
+        <div className="grid gap-2">
+          <label htmlFor="display-name" className="text-sm text-muted">
+            Your name
+          </label>
+          <input
+            id="display-name"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            maxLength={40}
+            autoComplete="off"
+            className="field"
+          />
+        </div>
+      )}
 
       <div className="grid gap-2">
         <label htmlFor="room-code" className="text-sm text-muted">
@@ -59,21 +64,11 @@ export function JoinForm({ busy, disabled = false, onJoin }: JoinFormProps) {
             aria-invalid={touched && rawCode !== '' && !codeValid}
             className="field min-w-0 flex-1 font-mono tracking-widest"
           />
-          <button
-            type="button"
-            onClick={() => {
-              setRawCode(generateRoomCode());
-              setTouched(true);
-            }}
-            className="btn btn-secondary shrink-0"
-          >
-            New room
-          </button>
         </div>
         <p id="room-code-hint" className="text-sm text-muted">
           {touched && rawCode !== '' && !codeValid
             ? 'A room code has 10 letters and numbers (no 0, 1, I, L or O).'
-            : 'Enter the code you were given, or press New room and share the code.'}
+            : 'Enter the code the room owner gave you.'}
         </p>
       </div>
 

@@ -47,7 +47,13 @@ test('starts with secure defaults and shows app info', async () => {
   expect(exposure.require).toBe('undefined');
   expect(exposure.process).toBe('undefined');
   expect(exposure.ipcRenderer).toBe('undefined');
-  expect(exposure.bridgeKeys).toEqual(['getAppInfo', 'getConfig']);
+  expect(exposure.bridgeKeys).toEqual([
+    'getAppInfo',
+    'getConfig',
+    'saveRefreshToken',
+    'loadRefreshToken',
+    'clearRefreshToken',
+  ]);
 });
 
 test('main process state: one window, secure web preferences, capture exclusion on', async () => {

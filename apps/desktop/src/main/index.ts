@@ -1,7 +1,9 @@
-import { app, type BrowserWindow } from 'electron';
+import { join } from 'node:path';
+import { app, safeStorage, type BrowserWindow } from 'electron';
 import { registerAppProtocol, registerAppScheme } from './app-protocol';
 import { loadRuntimeConfig } from './config';
 import { registerIpcHandlers } from './ipc';
+import { createSecureStore } from './secure-store';
 import { applySecurity } from './security';
 import { createMainWindow, loadMainWindow } from './window';
 
@@ -31,7 +33,11 @@ if (!app.requestSingleInstanceLock()) {
     registerAppProtocol();
     applySecurity(config);
     mainWindow = createMainWindow();
-    registerIpcHandlers(mainWindow, config); // before the UI loads, so its first call has a handler
+    registerIpcHandlers(
+      mainWindow,
+      config,
+      createSecureStore(join(app.getPath('userData'), 'session.bin'), safeStorage),
+    ); // before the UI loads, so its first call has a handler
     loadMainWindow(mainWindow);
   });
 
