@@ -73,11 +73,37 @@ pnpm exec playwright test -c apps/desktop/playwright.config.ts
 
 Never ship the `release-test` build. To check the hardening of the real build, read its fuses back (the tool comes with electron-builder): `node node_modules/.pnpm/@electron+fuses@*/node_modules/@electron/fuses/dist/bin.js read --app apps/desktop/release/win-unpacked/HostBridge.exe`.
 
-## 6. Dependency audit
+## 6. Calls, the API and the two-app test
+
+```powershell
+pnpm setup:env            # once: creates infrastructure/.env and apps/api/.env.local (secrets are never shown)
+pnpm services:up          # local Postgres and LiveKit (Docker Desktop must be running)
+pnpm dev:api              # API on http://127.0.0.1:8787; reads only apps/api/.env.local
+pnpm dev:desktop          # the app; on the join screen press "New room", or enter a code
+pnpm test:e2e:call        # two real app instances call each other (starts the API if needed)
+```
+
+Open a second copy of the app with its own user-data folder (the app allows only one instance per folder). After `pnpm build`, start each copy in its own terminal:
+
+```powershell
+pnpm --filter @hostbridge/desktop exec electron . --user-data-dir="$env:TEMP\hostbridge-a"
+pnpm --filter @hostbridge/desktop exec electron . --user-data-dir="$env:TEMP\hostbridge-b"
+```
+
+Press "New room" in one, then enter that code in the other. Use headphones for a real call on one PC (echo). Opt-in extras, run from the repository root:
+
+```powershell
+$env:HOSTBRIDGE_MEASURE = "1"; pnpm exec playwright test -c apps/desktop/playwright.call.config.ts measure      # resource numbers
+$env:HOSTBRIDGE_SCREENSHOTS = "1"; pnpm exec playwright test -c apps/desktop/playwright.call.config.ts screenshots   # for /ui-review
+```
+
+Do not run the build or tests from a shell whose current folder is inside `apps/desktop/out`: Windows locks it and the build fails with `EPERM`. API and desktop addresses are build-time values (`MAIN_VITE_API_URL`, `MAIN_VITE_LIVEKIT_URL`); without them the app uses the local services only. The token route has **no rate limit yet**: never expose it to the internet before M2. To enforce that, the API refuses to start unless `HOSTBRIDGE_ALLOW_UNLIMITED_TOKENS=dev` is set; only the local dev entry sets it. In production `ALLOWED_ORIGINS` must be set explicitly.
+
+## 7. Dependency audit
 
 `pnpm audit:deps` checks the whole dependency tree (not only direct packages). On 2026-12-02 it found 19 advisories inside electron-builder's build tooling (`tar` and `minimatch`). The `overrides` in `pnpm-workspace.yaml` raise `tar` and one `minimatch` to patched versions and packaging was re-tested with them (`pack:win` and the smoke test on the packaged app). **Two moderate `minimatch` advisories remain** (denial of service in build tooling only, not shipped in the app). Remove the overrides once electron-builder ships fixes.
 
-## 7. Troubleshooting
+## 8. Troubleshooting
 
 | Problem | Likely cause and fix |
 |---|---|

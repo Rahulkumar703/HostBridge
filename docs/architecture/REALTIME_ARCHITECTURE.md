@@ -118,10 +118,22 @@ Realtime tests use a local LiveKit server in CI where possible; real network con
 | Shared window disappears | Track ends; UI updates |
 | Capture permission denied | Message; nothing is captured |
 
-## 12. To verify in the M1/M2 prototypes
+## 12. Verification status after M1 (2026-12-02)
 
-- Opus in-band FEC and RED visible in `webrtc-internals`.
+Verified by the automated two-app test (`apps/desktop/e2e-call`, real API and real LiveKit v1.13.11 in Docker, synthetic camera and microphone, `livekit-client` 2.25.0):
+
+- Audio and video flow both ways: remote video has real dimensions, audio bytes and decoded video frames keep increasing.
+- **Media runs over UDP** through Docker Desktop on Windows (selected candidate pair is UDP).
+- **Opus with in-band FEC (`useinbandfec=1`) and RED are negotiated** (seen in the SDP of the peer connections).
+- `livekit-client` 2.25.0 works with server v1.13.11.
+- `getUserMedia`, WebSocket and HTTP to the local server work from the `app://hostbridge` origin under the CSP (no CSP violations logged).
+- Leaving a call leaves no live local track; turning the camera off stops its track.
+- LiveKit's config has a `room:` section with `auto_create`, `empty_timeout`, `departure_timeout` and `max_participants` (read from its sample config); **whether `auto_create: false` blocks re-creation by an old token is still to be tested in M2.**
+
+Not yet verified: a real camera and microphone on this PC (manual), three or more participants, screen share, behavior across networks, TURN. First resource numbers: `docs/performance/2026-12-02-m1-first-measurements.md`.
+
+## 13. To verify in the M2 prototypes
+
 - Exact screen-share publish options (fps, content hint, bitrate, simulcast layers) in `livekit-client` 2.25.0.
 - `autoSubscribe: false` with manual subscription for shares, including late joiners.
-- LiveKit server option to disable automatic room creation (`auto_create`) so a deleted room cannot be recreated by a leftover token: **not verified**; see ADR-0009.
-- `livekit-client` 2.25.0 with LiveKit server v1.13.11.
+- LiveKit server option to disable automatic room creation (`auto_create`) so a deleted room cannot be recreated by a leftover token: the key exists (M1); the behavior is **not verified**; see ADR-0009.

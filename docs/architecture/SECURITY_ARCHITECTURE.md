@@ -130,13 +130,13 @@ Status 2026-12-02 (Phase H). `[x]` = evidenced by a test or scan that was run; `
 
 **API**
 - [ ] Argon2 hashing, refresh rotation with reuse detection
-- [ ] Zod validation on every route; generic auth errors
+- [x] Zod validation on every route; generic errors (one route exists today; M1 review 2026-12-02)
 - [ ] Rate limits on login, register, join, token
 - [ ] Owner-only checks on remove and end, enforced server-side
 - [ ] Audit events written; no call content or secrets in logs
 
 **Realtime**
-- [ ] Tokens room-scoped, 15 min, minimal grants, `canPublishData` off
+- [x] Tokens room-scoped, 15 min, minimal grants, `canPublishData` off (API tests; real LiveKit accepted a real token and rejected a tampered one)
 - [ ] Room size limit enforced before issuing a token
 - [ ] Webhook enforcement for blocked identities and ended rooms
 - [ ] Self-hosted server: TLS valid, only needed ports open, keys not exposed

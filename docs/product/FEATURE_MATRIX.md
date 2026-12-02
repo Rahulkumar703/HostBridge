@@ -8,8 +8,8 @@ Columns **Architecture**, **Tasks** and **Tests** are filled in as later phases 
 
 | ID | Feature | Original ID | Version | Milestone (§11) | Depends on | Architecture / ADR | Tasks | Tests | Status |
 |---|---|---|---|---|---|---|---|---|---|
-| FR-01 | Voice calls | F1 | v1 | M1 | FR-08 (token) | TBD (Phase D) | TBD | TBD | Not started |
-| FR-02 | Video calls | F2 | v1 | M1 | FR-01 | TBD | TBD | TBD | Not started |
+| FR-01 | Voice calls | F1 | v1 | M1 | FR-08 (token) | `REALTIME_ARCHITECTURE.md` §3, ADR-0003 | `docs/planning/M1_PLAN.md` | `e2e-call/call.spec.ts`, `callSession.test.ts` | **M1 done locally** (two apps, fake media); real devices and cross-network pending |
+| FR-02 | Video calls | F2 | v1 | M1 | FR-01 | `REALTIME_ARCHITECTURE.md` §4 | `docs/planning/M1_PLAN.md` | `e2e-call/call.spec.ts` | **M1 done locally** (same) |
 | FR-03 | Multi-person screen share | F3 | v1 | M2 | FR-01, FR-02, FR-08 | TBD | TBD | TBD | Not started |
 | FR-04 | Hide app window from capture | F4 | v1 | M3 | FR-07 | TBD | TBD | TBD | Not started |
 | FR-05 | Mic shared with other apps | F5 | v1 | M1 (design), M4 (verify) | FR-01 | TBD | TBD | TBD | Not started |

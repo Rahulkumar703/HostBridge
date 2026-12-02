@@ -4,9 +4,13 @@ _Written 2026-12-02, end of the setup phases (A to I). This is the one document 
 
 ## 1. Where the project stands
 
-The **foundation is built and verified**; the **product is not**. You have a secure Electron app skeleton, a health-only API, a shared package, local Postgres and LiveKit in Docker, tests, tooling, and an AI engineering team configured in `.claude/`. Calls, rooms, accounts, screen sharing, shortcuts and app links are **not built yet**.
+**Update 2026-12-02 (end of Milestone M1 work): the first real call works locally.** Two copies of the app join a room through the local LiveKit server, with a token API, a join screen and a call screen in the new black-and-white design. This is proven by automated tests with synthetic camera and microphone (video frames, audio, UDP, Opus FEC/RED, cleanup on leave); **a manual call with your real camera and microphone, and anything across networks, is still to do.** Still not built: accounts, rooms with owners, screen sharing, shortcuts, hide/show, app links. Details: [`planning/M1_PLAN.md`](planning/M1_PLAN.md) (section 0 has progress), [`performance/2026-12-02-m1-first-measurements.md`](performance/2026-12-02-m1-first-measurements.md).
 
-Git: 4 local commits on `main` (nothing pushed; there is no remote yet).
+Before M1 the project was foundation only: a secure Electron app skeleton, a health-only API, a shared package, local Postgres and LiveKit in Docker, tests, tooling, and the AI engineering team in `.claude/`.
+
+Git: local commits on `main` (nothing pushed; there is no remote yet). M1 work is uncommitted until you say so.
+
+**Design (D-14):** minimal, rounded, black and white, CRED-like. Guide: [`development/DESIGN_SYSTEM.md`](development/DESIGN_SYSTEM.md); use `/ui-review` after UI changes.
 
 ## 2. Repository structure
 
@@ -25,7 +29,7 @@ HostBridge/
 │  ├─ development/  SETUP, MODEL_POLICY, DOCUMENTATION_RESEARCH
 │  ├─ security/     BASELINE_VERIFICATION
 │  └─ HANDOVER.md, PROJECT_STATUS.md
-├─ .claude/         agents (6), rules (10), skills (9), hooks (4), settings.json
+├─ .claude/         agents (6), rules (11), skills (10), hooks (4), settings.json
 ├─ .github/workflows/ci.yml   (written, never run: no GitHub remote yet)
 └─ requirement.md (original, never edited), CLAUDE.md, README.md, package.json, pnpm-workspace.yaml, pnpm-lock.yaml
 ```
@@ -105,6 +109,7 @@ Models above were reported by the agents themselves when called on 2026-12-02. "
 | `/dependency-audit` | Vulnerabilities and updates, no installs |
 | `/release-check` | Full pre-release verification, GO or NO-GO |
 | `/documentation-research` | Verify versions and APIs in official docs |
+| `/ui-review` | Review screens against the design system, from real screenshots |
 
 **Rules** load only when matching files are touched (Electron security, TypeScript, React, backend, realtime, testing, performance; documentation and Git always). **Hooks** run by themselves: dangerous commands are blocked; edited files are formatted; a type check runs at the end of a turn only if TypeScript changed; compaction is told what to keep. **Permissions:** `pnpm` check/build scripts and read-only Docker are allowed; installs, `docker pull/down/run/exec`, `git push`, migrations and deploys ask first; `.env` and secrets are denied.
 
@@ -129,8 +134,9 @@ Skeleton baseline (details and evidence: [`security/BASELINE_VERIFICATION.md`](s
 | `pnpm install --frozen-lockfile` | OK; also OK in a clean copy of the repo |
 | `pnpm typecheck` | 3 packages, 0 errors |
 | `pnpm lint`, `pnpm format:check` | clean |
-| `pnpm test` | 50 passed (shared 11, API 2, desktop 37) |
-| `pnpm test:e2e` | 6 passed against the dev build; the same 6 passed against a packaged test build |
+| `pnpm test` | 192 passed (shared 39, API 37, desktop 116), after M1 and its review fixes |
+| `pnpm test:e2e` | 6 passed against the dev build; the same 6 passed against a packaged test build (before M1) |
+| `pnpm test:e2e:call` | 2 passed: two real app instances in a call on real LiveKit (synthetic media) |
 | `pnpm build`, `pack:win` | OK; fuses read back from the built exe; the hardened exe launches |
 | `pnpm audit` | 0 critical, 0 high; 2 moderate (`minimatch`, build tooling) |
 | Hook and config script | 48 checks passed |
@@ -201,6 +207,7 @@ pnpm dev:api            # run the API on http://127.0.0.1:8787
 pnpm services:up        # start local Postgres and LiveKit (Docker Desktop must run)
 pnpm services:stop      # stop them (data is kept)
 pnpm typecheck; pnpm lint; pnpm format:check; pnpm test; pnpm test:e2e; pnpm build
+pnpm test:e2e:call      # two-app call test (needs pnpm services:up; starts the API itself)
 pnpm audit:deps         # fails on high/critical
 ```
 
