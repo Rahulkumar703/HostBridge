@@ -1,6 +1,6 @@
 import type { AppDeps } from './app';
 import type { AppConfig } from './config';
-import type { LiveKitGateway, LiveParticipant } from './livekit-gateway';
+import type { LiveKitGateway, LiveParticipant, ShareState } from './livekit-gateway';
 import { createLogger } from './logger';
 
 /** Configuration for tests only. Secrets are throwaway values, never real ones. */
@@ -55,6 +55,45 @@ export class FakeLiveKit implements LiveKitGateway {
   listParticipants(code: string): Promise<LiveParticipant[]> {
     const room = this.rooms.get(code);
     return Promise.resolve(room ? [...room].map(([identity, name]) => ({ identity, name })) : []);
+  }
+
+  /** People forbidden to share, and people sharing, per room (what the real server keeps). */
+  readonly noShare = new Set<string>();
+  readonly sharing = new Set<string>();
+  readonly permissionChanges: Array<{ code: string; identity: string; allowed: boolean }> = [];
+
+  /** Test helper: someone starts a share (refused if their permission was revoked). */
+  startShare(code: string, identity: string): boolean {
+    if (this.noShare.has(`${code}/${identity}`)) return false;
+    this.sharing.add(`${code}/${identity}`);
+    return true;
+  }
+
+  stopShare(code: string, identity: string): void {
+    this.sharing.delete(`${code}/${identity}`);
+  }
+
+  listShareStates(code: string): Promise<ShareState[]> {
+    const room = this.rooms.get(code);
+    return Promise.resolve(
+      room
+        ? [...room.keys()].map((identity) => ({
+            identity,
+            sharing: this.sharing.has(`${code}/${identity}`),
+            canShare: !this.noShare.has(`${code}/${identity}`),
+          }))
+        : [],
+    );
+  }
+
+  setScreenSharePermission(code: string, identity: string, allowed: boolean): Promise<void> {
+    this.permissionChanges.push({ code, identity, allowed });
+    if (allowed) this.noShare.delete(`${code}/${identity}`);
+    else {
+      this.noShare.add(`${code}/${identity}`);
+      this.sharing.delete(`${code}/${identity}`);
+    }
+    return Promise.resolve();
   }
 
   removeParticipant(code: string, identity: string): Promise<void> {

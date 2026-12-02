@@ -62,6 +62,18 @@ LiveKit documents adaptive behavior for video; **it does not state that audio is
 - **Cleanup:** unsubscribing detaches and stops rendering; the sender's dynacast stops unwatched layers. When a share ends, its UI tile and decoder are released.
 - **Source lifetime:** when the shared window closes or the user stops, the track ends; the app removes the share from the room list.
 
+### Server-side limit of 3 sharers (verified 2026-12-03)
+
+**Verified** against the local LiveKit server (v1.13.11, `livekit-server-sdk` 2.20.1, `livekit-client` 2.25.0) with four real clients publishing a screen-share track, in a throwaway test run in an Electron window (not kept in the repo):
+
+- `updateParticipant` with `canPublishSources` lacking `SCREEN_SHARE`: the server **unpublished the running share at once** (the sharer's client got `localTrackUnpublished` and a permissions-changed event), the other three shares were untouched, and a new publish attempt failed with "insufficient permissions".
+- Giving the permission back with `updateParticipant` let the same person publish again.
+- `mutePublishedTrack` only mutes (the track stays published and the client may unmute), so it is **not** used.
+
+**Implemented (decision):** the signed webhook handler (`apps/api/src/routes/webhook.ts`, `screen-share-limit.ts`) reacts to `track_published` and `track_unpublished` with source screen share, and to `participant_left`. It reads the real state with `listParticipants` (no counter), then: revokes the newest sharer if there are more than 3; while 3 shares run, also revokes the permission of everyone else (closes the race of two people starting together); when a slot is free, gives the permission back to everyone who lacks it. Each blocked share writes an audit event `screen_share_blocked`. Because the permission is part of the live participant state, it resets when someone reconnects with a fresh token (new session); the next webhook corrects it.
+
+Not verified: behavior under many simultaneous publishes (the fake-server tests cover the logic, not timing), and the delay between the publish and the webhook (a fourth share is visible for a moment before it is removed).
+
 ## 7. Network interruption and recovery (FR-12, FR-14)
 
 | Situation | Behavior |

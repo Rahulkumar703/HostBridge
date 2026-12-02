@@ -33,4 +33,15 @@ describe('LiveKit gateway (real server)', () => {
     ).resolves.toBeUndefined();
     await expect(gateway.deleteRoom(code)).resolves.toBeUndefined();
   });
+
+  it('reads share state and changes permissions without failing on missing rooms or people', async () => {
+    const code = generateRoomCode();
+    expect(await gateway.listShareStates(code)).toEqual([]);
+    await expect(
+      gateway.setScreenSharePermission(code, 'guest:nobody', false),
+    ).resolves.toBeUndefined();
+    await gateway.createRoom(code);
+    expect(await gateway.listShareStates(code)).toEqual([]);
+    await gateway.deleteRoom(code);
+  });
 });

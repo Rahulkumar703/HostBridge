@@ -424,6 +424,84 @@ describe('POST /webhooks/livekit', () => {
     expect(livekit.removed.map((entry) => entry.identity)).toEqual(['guest:late']);
   });
 
+  describe('screen share limit', () => {
+    const who = (n: number) => `guest:${n}`;
+    async function roomWithPeople(count: number) {
+      const code = await newRoom(await signUp('o@example.com'));
+      for (let i = 0; i < count; i++) livekit.join(code, who(i));
+      return code;
+    }
+    const published = (code: string, n: number) => {
+      livekit.startShare(code, who(n));
+      return signed({
+        event: 'track_published',
+        room: { name: code },
+        participant: { identity: who(n) },
+        track: { source: 'SCREEN_SHARE' },
+      });
+    };
+
+    it('lets three people share and revokes the fourth, and everyone else is locked out', async () => {
+      const code = await roomWithPeople(5);
+      for (let i = 0; i < 3; i++) await published(code, i);
+      // The room is full of shares: the two who are not sharing lose the permission.
+      expect(livekit.noShare.has(`${code}/${who(3)}`)).toBe(true);
+      expect(livekit.noShare.has(`${code}/${who(4)}`)).toBe(true);
+      expect(livekit.sharing.size).toBe(3);
+      expect(livekit.startShare(code, who(3))).toBe(false);
+    });
+
+    it('revokes the newcomer when a fourth share slips through, and records it', async () => {
+      const code = await roomWithPeople(4);
+      for (let i = 0; i < 3; i++) await published(code, i);
+      // A race: the fourth started before the revocation reached them.
+      livekit.noShare.clear();
+      await published(code, 3);
+      expect(livekit.sharing.has(`${code}/${who(3)}`)).toBe(false);
+      expect([...livekit.sharing].sort()).toEqual([0, 1, 2].map((i) => `${code}/${who(i)}`));
+      const rows = await db.select().from(auditEvents);
+      expect(rows.filter((r) => r.event === 'screen_share_blocked')).toHaveLength(1);
+      expect(rows.find((r) => r.event === 'screen_share_blocked')?.actorIdentity).toBe(who(3));
+    });
+
+    it('gives the permission back when a share ends or the sharer leaves', async () => {
+      const code = await roomWithPeople(4);
+      for (let i = 0; i < 3; i++) await published(code, i);
+      expect(livekit.noShare.has(`${code}/${who(3)}`)).toBe(true);
+      livekit.stopShare(code, who(0));
+      await signed({
+        event: 'track_unpublished',
+        room: { name: code },
+        participant: { identity: who(0) },
+        track: { source: 'SCREEN_SHARE' },
+      });
+      expect(livekit.noShare.size).toBe(0);
+      expect(livekit.startShare(code, who(3))).toBe(true);
+      await published(code, 3);
+      expect(livekit.noShare.has(`${code}/${who(0)}`)).toBe(true);
+
+      livekit.rooms.get(code)?.delete(who(1));
+      livekit.stopShare(code, who(1));
+      await signed({
+        event: 'participant_left',
+        room: { name: code, numParticipants: 3 },
+        participant: { identity: who(1) },
+      });
+      expect(livekit.noShare.size).toBe(0);
+    });
+
+    it('ignores camera tracks', async () => {
+      const code = await roomWithPeople(2);
+      await signed({
+        event: 'track_published',
+        room: { name: code },
+        participant: { identity: who(0) },
+        track: { source: 'CAMERA' },
+      });
+      expect(livekit.permissionChanges).toEqual([]);
+    });
+  });
+
   it('records when someone leaves and shortens the life of an empty room', async () => {
     const owner = await signUp('o@example.com');
     const code = await newRoom(owner);

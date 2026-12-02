@@ -1,7 +1,7 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
-import { WebhookReceiver } from 'livekit-server-sdk';
+import { TrackSource, WebhookReceiver } from 'livekit-server-sdk';
 import { ROOM_EMPTY_GRACE_SECONDS, roomCodeSchema } from '@hostbridge/shared';
 import { audit } from '../audit';
 import type { AppConfig } from '../config';
@@ -10,6 +10,7 @@ import { roomParticipants, rooms } from '../db/schema';
 import type { LiveKitGateway } from '../livekit-gateway';
 import type { Logger } from '../logger';
 import { findRoomByCode, isBlocked, isOpen } from '../rooms';
+import { enforceShareLimit } from '../screen-share-limit';
 import { errorBody } from './errors';
 
 const MAX_BODY_BYTES = 64 * 1024;
@@ -20,7 +21,8 @@ const MAX_BODY_BYTES = 64 * 1024;
  * raw body before anything is read from it.
  *
  * It enforces what tokens alone cannot: LiveKit cannot revoke a token, so someone removed by
- * the owner, or joining an ended room, is removed again as soon as they connect (D-09).
+ * the owner, or joining an ended room, is removed again as soon as they connect (D-09). It also
+ * keeps screen shares at 3 per room (`enforceShareLimit`).
  */
 export function webhookRoute(
   config: AppConfig,
@@ -84,6 +86,13 @@ export function webhookRoute(
             })
             .where(eq(rooms.id, room.id));
         }
+        if (isOpen(room)) await enforceShareLimit({ db, logger, livekit }, room, identity);
+      } else if (
+        (event.event === 'track_published' || event.event === 'track_unpublished') &&
+        event.track?.source === TrackSource.SCREEN_SHARE &&
+        isOpen(room)
+      ) {
+        await enforceShareLimit({ db, logger, livekit }, room, identity);
       }
       return c.body(null, 204);
     },

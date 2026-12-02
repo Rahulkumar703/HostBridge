@@ -1,10 +1,17 @@
-import { RoomServiceClient } from 'livekit-server-sdk';
+import { RoomServiceClient, TrackSource } from 'livekit-server-sdk';
 import { ROOM_MAX_PARTICIPANTS } from '@hostbridge/shared';
 import type { AppConfig } from './config';
 
 export interface LiveParticipant {
   identity: string;
   name: string;
+}
+
+/** Who is sharing a screen right now and who may still start one. */
+export interface ShareState {
+  identity: string;
+  sharing: boolean;
+  canShare: boolean;
 }
 
 /**
@@ -14,6 +21,13 @@ export interface LiveParticipant {
 export interface LiveKitGateway {
   createRoom(code: string): Promise<void>;
   listParticipants(code: string): Promise<LiveParticipant[]>;
+  /** Live state of every participant, read from the server (never a counter). */
+  listShareStates(code: string): Promise<ShareState[]>;
+  /**
+   * Allow or forbid screen-share publishing for one person. Forbidding also unpublishes a share
+   * they are running (verified against LiveKit, REALTIME_ARCHITECTURE.md section 6).
+   */
+  setScreenSharePermission(code: string, identity: string, allowed: boolean): Promise<void>;
   removeParticipant(code: string, identity: string): Promise<void>;
   deleteRoom(code: string): Promise<void>;
 }
@@ -60,6 +74,34 @@ export function createLiveKitGateway(config: AppConfig): LiveKitGateway {
         throw error;
       }
     },
+    async listShareStates(code) {
+      try {
+        const list = await client.listParticipants(code);
+        return list.map((p) => {
+          const sources = p.permission?.canPublishSources ?? [];
+          return {
+            identity: p.identity,
+            sharing: p.tracks.some((t) => t.source === TrackSource.SCREEN_SHARE),
+            // An empty list means every source is allowed.
+            canShare: sources.length === 0 || sources.includes(TrackSource.SCREEN_SHARE),
+          };
+        });
+      } catch (error) {
+        if ((error as { status?: number }).status === 404) return [];
+        throw error;
+      }
+    },
+    setScreenSharePermission: (code, identity, allowed) =>
+      ignoreNotFound(() =>
+        client.updateParticipant(code, identity, undefined, {
+          canSubscribe: true,
+          canPublish: true,
+          canPublishData: false,
+          canPublishSources: allowed
+            ? [TrackSource.MICROPHONE, TrackSource.CAMERA, TrackSource.SCREEN_SHARE]
+            : [TrackSource.MICROPHONE, TrackSource.CAMERA],
+        }),
+      ),
     removeParticipant: (code, identity) =>
       ignoreNotFound(() => client.removeParticipant(code, identity)),
     deleteRoom: (code) => ignoreNotFound(() => client.deleteRoom(code)),
