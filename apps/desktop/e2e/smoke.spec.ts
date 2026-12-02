@@ -50,14 +50,31 @@ test('starts with secure defaults and shows app info', async () => {
   expect(exposure.bridgeKeys).toEqual(['getAppInfo']);
 });
 
-test('main process state: one window, capture exclusion on by default', async () => {
+test('main process state: one window, secure web preferences, capture exclusion on', async () => {
   await app.firstWindow();
   const state = await app.evaluate(({ BrowserWindow }) => {
     const windows = BrowserWindow.getAllWindows();
-    return { count: windows.length, protected: windows[0]?.isContentProtected() };
+    // getLastWebPreferences exists at runtime but is missing from Electron's public typings.
+    // Used only in this test; if a future Electron removes it, replace with a renderer-side check.
+    const contents = windows[0]?.webContents as unknown as
+      { getLastWebPreferences?: () => Record<string, unknown> } | undefined;
+    const prefs = contents?.getLastWebPreferences?.();
+    return {
+      count: windows.length,
+      protected: windows[0]?.isContentProtected(),
+      contextIsolation: prefs?.contextIsolation,
+      nodeIntegration: prefs?.nodeIntegration,
+      sandbox: prefs?.sandbox,
+      webSecurity: prefs?.webSecurity,
+    };
   });
   expect(state.count).toBe(1);
   expect(state.protected).toBe(true);
+  // The effective settings, not just what the source says (SEC-01).
+  expect(state.contextIsolation).toBe(true);
+  expect(state.nodeIntegration).toBe(false);
+  expect(state.sandbox).toBe(true);
+  expect(state.webSecurity).toBe(true);
 });
 
 test('sends a Content-Security-Policy and blocks navigation away from the app', async () => {
@@ -76,6 +93,43 @@ test('sends a Content-Security-Policy and blocks navigation away from the app', 
   });
   await page.waitForTimeout(500);
   expect(page.url()).toMatch(/^app:\/\/hostbridge\//);
+});
+
+test('never opens new windows, even when page script asks for one', async () => {
+  const page = await app.firstWindow();
+  await expect(page.getByRole('heading', { name: 'HostBridge' })).toBeVisible();
+
+  await page.evaluate(() => {
+    window.open('https://example.com/', '_blank');
+  });
+  await page.waitForTimeout(500);
+  const count = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
+  expect(count).toBe(1);
+});
+
+test('screen capture is not granted without the (not yet built) source picker', async () => {
+  const page = await app.firstWindow();
+  await expect(page.getByRole('heading', { name: 'HostBridge' })).toBeVisible();
+
+  // Chromium needs a user gesture for getDisplayMedia; simulate a click so the failure we see
+  // is the missing source handler, not the gesture check.
+  const outcome = await page.evaluate(async () => {
+    const button = document.createElement('button');
+    document.body.appendChild(button);
+    return new Promise<string>((resolve) => {
+      button.addEventListener('click', () => {
+        navigator.mediaDevices
+          .getDisplayMedia({ video: true })
+          .then((stream) => {
+            stream.getTracks().forEach((track) => track.stop());
+            resolve('granted');
+          })
+          .catch((error: unknown) => resolve(error instanceof Error ? error.name : 'error'));
+      });
+      button.click();
+    });
+  });
+  expect(outcome).not.toBe('granted');
 });
 
 test('denies permissions other than camera, microphone and screen capture', async () => {

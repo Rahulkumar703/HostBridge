@@ -8,7 +8,7 @@ Requirements / decisions: FR-08, FR-07, D-10
 "Join by code or link" (F8). You chose links that open the desktop app directly.
 
 ## Decision
-- Custom link scheme (working name `hostbridge://join/<code>`), registered per user by the installer; the packaged app also calls `setAsDefaultProtocolClient`.
+- Custom link scheme (working name `hostbridge://join/<code>`), registered per user **at runtime** by the packaged app with `setAsDefaultProtocolClient` (electron-builder's `protocols` option is macOS only; corrected in Phase H). The registry entry must also be cleaned up on uninstall.
 - Cold start: read the link from `process.argv`. Running app: read it from the `second-instance` command line (Electron's documented Windows pattern).
 - **A link only opens the join screen with the code filled in.** It never joins, shares, or changes settings. The user presses Join.
 - Strict parsing: one allowed action (`join`), code format validated, everything else ignored.
@@ -23,4 +23,4 @@ Requirements / decisions: FR-08, FR-07, D-10
 - Not decided: how someone without the app gets it (outside v1 unless you say so).
 
 ## Verify later
-electron-builder `protocols` behavior with the NSIS installer; behavior when the app is hidden (the link restores the window and shows the join screen).
+Runtime registration and uninstall cleanup with a real NSIS install; behavior when the app is hidden (the link restores the window and shows the join screen).

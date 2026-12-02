@@ -63,13 +63,15 @@ Run them before every commit. `pnpm format` fixes formatting.
 
 `pnpm --filter @hostbridge/desktop pack:win` builds an unpacked Windows app with electron-builder. It downloads installer tooling on first run. An installer build, signing and updates are later work (see `docs/product/OPEN_QUESTIONS.md`, Q-10 and Q-11).
 
-To run the end-to-end smoke test against the packaged app instead of the dev build:
+`pack:win` builds the real, hardened app: Electron fuses are set (no run-as-node, no Node env or inspect switches, asar integrity and only-load-from-asar on). Because Playwright attaches through the inspector, which that hardening blocks, the end-to-end test runs against a separate test build with only inspect enabled:
 
 ```powershell
-pnpm --filter @hostbridge/desktop pack:win
-$env:HOSTBRIDGE_EXE = "$PWD\apps\desktop\release\win-unpacked\HostBridge.exe"
+pnpm --filter @hostbridge/desktop pack:win:test
+$env:HOSTBRIDGE_EXE = "$PWD\apps\desktop\release-test\win-unpacked\HostBridge.exe"
 pnpm exec playwright test -c apps/desktop/playwright.config.ts
 ```
+
+Never ship the `release-test` build. To check the hardening of the real build, read its fuses back (the tool comes with electron-builder): `node node_modules/.pnpm/@electron+fuses@*/node_modules/@electron/fuses/dist/bin.js read --app apps/desktop/release/win-unpacked/HostBridge.exe`.
 
 ## 6. Dependency audit
 

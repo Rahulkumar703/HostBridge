@@ -10,7 +10,8 @@
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.e2e.json",
     "test": "vitest run",
-    "pack:win": "electron-vite build && electron-builder --win --dir"
+    "pack:win": "electron-vite build && electron-builder --win --dir",
+    "pack:win:test": "electron-vite build && electron-builder --win --dir -c.directories.output=release-test -c.electronFuses.enableNodeCliInspectArguments=true"
   },
   "devDependencies": {
     "@hostbridge/shared": "workspace:*",

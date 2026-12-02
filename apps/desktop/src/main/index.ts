@@ -2,7 +2,7 @@ import { app, type BrowserWindow } from 'electron';
 import { registerAppProtocol, registerAppScheme } from './app-protocol';
 import { registerIpcHandlers } from './ipc';
 import { applySecurity } from './security';
-import { createMainWindow } from './window';
+import { createMainWindow, loadMainWindow } from './window';
 
 // Must happen before the app is ready.
 registerAppScheme();
@@ -24,7 +24,8 @@ if (!app.requestSingleInstanceLock()) {
     registerAppProtocol();
     applySecurity();
     mainWindow = createMainWindow();
-    registerIpcHandlers(mainWindow);
+    registerIpcHandlers(mainWindow); // before the UI loads, so its first call has a handler
+    loadMainWindow(mainWindow);
   });
 
   // Closing the window ends the app (FR-09). There is no tray icon (D-06).

@@ -1,4 +1,4 @@
-import { app, session, shell } from 'electron';
+import { app, session } from 'electron';
 import { buildCsp } from './csp';
 import { getDevUrl, isAllowedPermission, isTrustedUrl } from './trust';
 
@@ -28,22 +28,16 @@ export function applySecurity(): void {
   });
 
   app.on('web-contents-created', (_event, contents) => {
-    // The window may only ever show the app itself.
-    contents.on('will-navigate', (event, url) => {
-      if (!isTrustedUrl(url, devUrl)) event.preventDefault();
-    });
-    // No new windows. https links open in the user's default browser.
-    contents.setWindowOpenHandler(({ url }) => {
-      openExternalSafely(url);
-      return { action: 'deny' };
-    });
-  });
-}
+    // Any frame may only ever navigate to the app itself, including after redirects.
+    const blockUntrusted = (event: { url: string; preventDefault(): void }): void => {
+      if (!isTrustedUrl(event.url, devUrl)) event.preventDefault();
+    };
+    contents.on('will-navigate', blockUntrusted);
+    contents.on('will-frame-navigate', blockUntrusted);
+    contents.on('will-redirect', blockUntrusted);
 
-function openExternalSafely(url: string): void {
-  try {
-    if (new URL(url).protocol === 'https:') void shell.openExternal(url);
-  } catch {
-    // Invalid URL: ignore.
-  }
+    // No new windows, ever. The UI has no external links yet; when it does, they go through a
+    // dedicated IPC method called from a click handler, not through window.open.
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  });
 }

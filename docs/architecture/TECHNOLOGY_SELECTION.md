@@ -36,7 +36,7 @@ Docs links are the vendor's main documentation sites.
 | pnpm | **12.23.0** | 2026-11-22 | [pnpm.io](https://pnpm.io/) | Your decision D-05; strict dependency layout, good workspaces. | npm (not chosen by you). | Requires Node >= 18. **Install method on Windows with Node 24 is not yet verified** (Phase E). |
 | Electron | **45.5.0** (Chromium 156.0.8078.109, Node 24.22.3) | 2026-11-24 | [electronjs.org/docs](https://www.electronjs.org/docs/latest/) | Required by the product. 45 is the newest stable major; support policy covers the latest three majors (45, 44, 43), each only on its newest minor. | Tauri / native shells: rejected by `requirement.md` §12 unless budgets fail. | `setContentProtection` uses `WDA_EXCLUDEFROMCAPTURE` on Windows 10 2004+ (matches NFR-10). 45.6.0 was released today; bump after the 7-day rule. |
 | electron-vite | **6.0.0** | 2026-10-14 | [electron-vite.org](https://electron-vite.org/) | Maintained build setup for main, preload and renderer with one config. Convention matches `requirement.md` (`src/main`, `src/preload`, `src/renderer`). | Electron Forge Vite template: ties build to Forge. `vite-plugin-electron`: more manual. | Node `^20.19 \|\| >=22.12`; Vite `^6 \|\| ^7 \|\| ^8`. Its guide text says "Vite 5+", but the published peer range is newer; the peer range is what I trusted. |
-| electron-builder | **26.18.1** | 2026-10-26 | [electron.build](https://www.electron.build/) | NSIS installer, Start Menu shortcut, GitHub Releases publishing, works with `electron-updater` (all in `requirement.md` §8, F11). | Electron Forge 8.0.1: also maintained, but no built-in NSIS and `electron-updater` is not its path. | 27.0.0 is only alpha; stay on 26. Registering a custom link type (D-10) uses its `protocols` option: **not yet verified**, check in Phase F. |
+| electron-builder | **26.18.1** | 2026-10-26 | [electron.build](https://www.electron.build/) | NSIS installer, Start Menu shortcut, GitHub Releases publishing, works with `electron-updater` (all in `requirement.md` §8, F11). | Electron Forge 8.0.1: also maintained, but no built-in NSIS and `electron-updater` is not its path. | 27.0.0 is only alpha; stay on 26. Its `protocols` option is **macOS only** (Phase H), so the Windows link scheme (D-10) is registered at runtime by the app instead. Fuses are configured through its `electronFuses` option (Phase H). |
 | electron-updater | **6.8.12** | 2026-10-26 | [electron.build/auto-update](https://www.electron.build/auto-update) | Needed for F11 / FR-22 (timing open, Q-10). Not installed until that decision. | Manual updates. | Same release train as electron-builder. Unsigned updates are a risk (Q-11). |
 
 ### 3.2 Renderer, language and styling
@@ -153,7 +153,7 @@ What the official LiveKit docs require (read on 2026-12-02):
 
 - Vercel's supported Node versions; where the API ends up running.
 - Install method and version behavior of pnpm 12 on Windows with Node 24.
-- electron-builder `protocols` for `hostbridge://` (D-10), and NSIS Start Menu behavior.
+- `hostbridge://` (D-10) runtime registration with a real installed build, and its cleanup on uninstall; NSIS Start Menu behavior.
 - `@node-rs/argon2` inside a Vercel function.
 - A real LiveKit connection with the pinned client and server versions.
 - jsdom or happy-dom and `@testing-library/dom` versions.

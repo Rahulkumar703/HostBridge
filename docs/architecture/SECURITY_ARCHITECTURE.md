@@ -113,17 +113,20 @@ What the design does about it:
 
 The desktop app contains only public values (API URL, LiveKit URL). Claude Code is configured to deny reading `.env*` and `secrets/`.
 
-## 9. Security checklist (to be checked off with evidence; none done yet)
+## 9. Security checklist (checked off only with evidence; see `docs/security/BASELINE_VERIFICATION.md`)
+
+Status 2026-12-02 (Phase H). `[x]` = evidenced by a test or scan that was run; `[ ]` = open.
 
 **Electron**
-- [ ] `contextIsolation`, `sandbox`, no `nodeIntegration` asserted in a test
-- [ ] No raw `ipcRenderer` exposed; one preload method per channel
-- [ ] Every IPC handler validates sender origin and Zod input
-- [ ] CSP set and tested; navigation and new windows blocked
-- [ ] Permission handlers deny all but `media` and `display-capture` for the app origin
-- [ ] Screen capture granted only from a fresh one-time selection
-- [ ] Refresh token stored with async `safeStorage`
-- [ ] App link parser tested with hostile inputs; never auto-acts
+- [x] `contextIsolation`, `sandbox`, no `nodeIntegration` asserted in a test (E2E reads the effective web preferences)
+- [x] No raw `ipcRenderer` exposed; one preload method per channel (E2E checks bridge keys; scan)
+- [x] Every IPC handler validates sender origin and Zod input (one channel exists today; unit tests for the sender rules)
+- [x] CSP set and tested; navigation and new windows blocked (E2E: header, `location` change, `window.open`)
+- [x] Permission handlers deny all but `media` and `display-capture` for the app origin (unit tests, E2E geolocation denied)
+- [ ] Screen capture granted only from a fresh one-time selection (not built; E2E confirms capture is **not** granted without it)
+- [ ] Refresh token stored with async `safeStorage` (not built)
+- [ ] App link parser tested with hostile inputs; never auto-acts (not built)
+- [x] Electron fuses set and read back from the built exe; hardened exe launches; packaged smoke test passes
 
 **API**
 - [ ] Argon2 hashing, refresh rotation with reuse detection
@@ -139,9 +142,9 @@ The desktop app contains only public values (API URL, LiveKit URL). Claude Code 
 - [ ] Self-hosted server: TLS valid, only needed ports open, keys not exposed
 
 **Supply chain and process**
-- [ ] Exact pins and lockfile committed; `pnpm audit` in CI clean
-- [ ] Install scripts restricted (verify pnpm 12 setting)
-- [ ] No secrets in the repository (scan before first push)
+- [x] Exact pins and lockfile committed; `pnpm audit` at CI level (high) clean (2 moderate build-tooling findings remain, recorded)
+- [x] Install scripts restricted (`allowBuilds` in `pnpm-workspace.yaml`; an unlisted script stopped the install, `ERR_PNPM_IGNORED_BUILDS`)
+- [x] No secrets in the repository (static scan of tracked and unignored files; `.env` ignored; not a substitute for a scan tool on a full history)
 - [ ] Installer and update signing decision made (Q-11)
 
 ## 10. Residual risks and open items

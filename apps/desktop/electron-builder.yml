@@ -7,10 +7,17 @@ files:
   - package.json
 asar: true
 publish: null
-protocols:
-  - name: HostBridge room link
-    schemes:
-      - hostbridge
+# Electron fuses (hardening flipped in the packaged exe). Found missing by the security review.
+# runAsNode off also removes process.fork in main; use utility processes instead.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false
+# Note: electron-builder's `protocols` option is documented as macOS only, so it is not used.
+# The hostbridge:// link is registered at runtime with app.setAsDefaultProtocolClient (ADR-0007).
 win:
   target:
     - target: nsis

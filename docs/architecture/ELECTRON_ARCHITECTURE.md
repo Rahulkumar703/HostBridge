@@ -81,7 +81,7 @@ Rules that keep the window recoverable (FR-10, non-negotiable 8):
 
 ## 6. App links (D-10, ADR-0007)
 
-- Registration: the NSIS installer registers the link scheme for the current user (electron-builder `protocols`, **verify in Phase F**); the packaged app also calls `app.setAsDefaultProtocolClient()` as a fallback.
+- Registration: **at runtime**, the packaged app calls `app.setAsDefaultProtocolClient('hostbridge')`, which writes the current user's Windows registry entries (Electron docs). electron-builder's `protocols` option is documented as **macOS only** (checked in Phase H), so the NSIS installer does not do this. Open points, to test with a real install: a first launch is needed before links work; the uninstaller may leave the registry entry behind, which needs an NSIS uninstall macro (`customUnInstall`) or an explicit `app.removeAsDefaultProtocolClient` step; the dev build must not register the scheme.
 - Cold start: the link arrives in `process.argv`. Running app: it arrives in the `second-instance` command line (the Electron-documented Windows pattern).
 - **Handling rule:** parse with a strict URL parser and a schema (`join` action only, code format check). The result only **opens the join screen with the code filled in**. It never joins, shares, or changes settings by itself.
 

@@ -27,8 +27,11 @@ export function createMainWindow(): BrowserWindow {
   // Capture exclusion is on by default (D-04). Applied before the window is first shown.
   win.setContentProtection(DEFAULT_SETTINGS.contentProtection);
   win.once('ready-to-show', () => win.show());
+  return win;
+}
 
+/** Loads the UI. Call after the IPC handlers are registered, so the first request has a handler. */
+export function loadMainWindow(win: BrowserWindow): void {
   const devUrl = getDevUrl(app.isPackaged);
   void win.loadURL(devUrl ?? `${APP_SCHEME}://${APP_HOST}/`);
-  return win;
 }
