@@ -10,6 +10,7 @@ _Written 2026-12-02. Applies once dependencies are approved and installed (Phase
 4. **Never use `@latest` blindly.** Read the release notes and the package's published `engines` and peer ranges first; confirm against official docs (Context7 first).
 5. **No deprecated packages, no experimental APIs** unless an ADR justifies it (example: Playwright's Electron support, accepted with a manual fallback).
 6. **Humans approve every install, update and removal** (permission rules already ask).
+7. **Audit the whole tree, not only direct packages** (`pnpm audit`). An `overrides` entry to patch a transitive package is allowed only with a comment saying why and when to remove it, and the affected feature must be re-tested.
 
 ## 2. Cadence
 
@@ -41,6 +42,7 @@ _Written 2026-12-02. Applies once dependencies are approved and installed (Phase
 | Playwright Electron API | Leaves experimental | Expand E2E coverage |
 | Free-tier plans (Neon, Vercel, any VM) | Before launch and every 6 months | Re-check limits and terms |
 | `@node-rs/argon2` | Any Vercel runtime change | Re-test hashing in a function |
+| `overrides` in `pnpm-workspace.yaml` (`tar`, `app-builder-lib>minimatch`) | Each electron-builder release | Remove an override once the dependency fixes it; re-test `pack:win` and the packaged-app smoke test after any change |
 
 ## 5. Roles
 

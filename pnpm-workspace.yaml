@@ -1,0 +1,17 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Security fixes for transitive packages inside electron-builder (build tooling only; found by
+# `pnpm audit` on 2026-12-02). electron-builder 26.18.1 is the newest 26.x and still pulls the
+# vulnerable versions, so they are forced up. Remove these when electron-builder fixes them.
+overrides:
+  tar: '>=8.0.2'
+  'app-builder-lib>minimatch': '>=11.0.8'
+
+# Supply-chain safety (see docs/architecture/DEPENDENCY_UPGRADE_POLICY.md):
+# only these dependencies may run install scripts.
+allowBuilds:
+  electron-winstaller: false # Squirrel installer tooling; we use NSIS (electron-builder)
+  esbuild: false # not needed; Vite 8 does not use its install script
+# Note: Electron 45 has no install script; it downloads its binary the first time it is needed.

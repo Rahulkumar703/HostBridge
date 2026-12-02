@@ -1,0 +1,10 @@
+# LiveKit server for LOCAL development only. API keys come from the LIVEKIT_KEYS
+# environment variable (set in docker-compose.yml from infrastructure/.env).
+# Production config (TLS, domain, TURN) is added later for the self-hosted VM (D-07).
+port: 7880
+log_level: info
+rtc:
+  tcp_port: 7881
+  udp_port: 7882 # all media over one UDP port, so only one port needs publishing in Docker
+  use_external_ip: false
+  node_ip: 127.0.0.1 # the desktop app runs on this PC and connects through published ports

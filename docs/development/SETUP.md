@@ -1,0 +1,87 @@
+# Development setup (Windows)
+
+_Written 2026-12-02. Commands below were run on Windows 11 with the versions listed._
+
+## 1. Prerequisites
+
+| Tool | Version | Check |
+|---|---|---|
+| Node.js | 24.23.0 or newer 24.x (the repo requires `>=24.23.0 <25`) | `node --version` |
+| pnpm | 12.23.0 | `pnpm --version` |
+| Git | any recent | `git --version` |
+| Docker Desktop | for local Postgres and LiveKit only | `docker info` must show a server version |
+
+Install pnpm (npm 12 blocks install scripts by default, and pnpm needs its own):
+
+```powershell
+npm install -g --allow-scripts=pnpm pnpm@12.23.0
+```
+
+## 2. Install and run
+
+```powershell
+pnpm install
+pnpm dev:desktop
+```
+
+`pnpm install` only runs dependency install scripts allowed in [`pnpm-workspace.yaml`](../../pnpm-workspace.yaml) (`allowBuilds`); anything unlisted stops the install until you decide. Electron 45 has no install script: it downloads its binary (about 360 MB unpacked, then cached) the first time it is needed, for example on the first `pnpm dev:desktop` or `pnpm test:e2e`. That first run needs internet access and takes longer.
+
+## 3. Local services (Docker)
+
+1. Start Docker Desktop and wait until it is running.
+2. Create `infrastructure/.env` from `infrastructure/env.example` and replace every value with your own random secrets. The file is git-ignored; never commit it.
+3. Start and check:
+
+```powershell
+pnpm services:up
+pnpm services:status
+```
+
+| Service | Address | Note |
+|---|---|---|
+| Postgres 18 | `127.0.0.1:5432`, database and user `hostbridge` | Password from `.env`; data in the Docker volume `hostbridge_pgdata` |
+| LiveKit server | `http://127.0.0.1:7880` (signaling), `7881/tcp`, `7882/udp` (media) | Keys from `.env`; TURN off locally |
+
+Stop with `pnpm services:stop` (data is kept). Deleting the data volume (`docker compose ... down -v`) wipes the database; do it only on purpose.
+
+Docker uses memory. Stop the services when measuring the app's own CPU and memory (resource budgets).
+
+## 4. Everyday checks
+
+```powershell
+pnpm typecheck
+pnpm lint
+pnpm format:check
+pnpm test
+pnpm test:e2e
+pnpm build
+```
+
+Run them before every commit. `pnpm format` fixes formatting.
+
+## 5. Packaging
+
+`pnpm --filter @hostbridge/desktop pack:win` builds an unpacked Windows app with electron-builder. It downloads installer tooling on first run. An installer build, signing and updates are later work (see `docs/product/OPEN_QUESTIONS.md`, Q-10 and Q-11).
+
+To run the end-to-end smoke test against the packaged app instead of the dev build:
+
+```powershell
+pnpm --filter @hostbridge/desktop pack:win
+$env:HOSTBRIDGE_EXE = "$PWD\apps\desktop\release\win-unpacked\HostBridge.exe"
+pnpm exec playwright test -c apps/desktop/playwright.config.ts
+```
+
+## 6. Dependency audit
+
+`pnpm audit:deps` checks the whole dependency tree (not only direct packages). On 2026-12-02 it found 19 advisories inside electron-builder's build tooling (`tar` and `minimatch`). The `overrides` in `pnpm-workspace.yaml` raise `tar` and one `minimatch` to patched versions and packaging was re-tested with them (`pack:win` and the smoke test on the packaged app). **Two moderate `minimatch` advisories remain** (denial of service in build tooling only, not shipped in the app). Remove the overrides once electron-builder ships fixes.
+
+## 7. Troubleshooting
+
+| Problem | Likely cause and fix |
+|---|---|
+| `pnpm` scripts fail with "not recognized" paths | pnpm was installed without its install script. Re-run the pnpm install command above |
+| `pnpm audit:deps` reports moderate findings | Known and recorded in section 6; CI fails only on high or critical |
+| `ERR_PNPM_IGNORED_BUILDS` | A dependency wants an install script not listed in `allowBuilds`. Review it, then set it to `true` or `false` in `pnpm-workspace.yaml` |
+| `docker compose` cannot connect | Docker Desktop is not running |
+| Port 5432, 7880, 7881 or 7882 already in use | Another program uses it; stop that program or change the port in `docker-compose.yml` |
+| The app window is not in the taskbar | By design (`skipTaskbar`). Use Alt+Tab. The hide/restore key comes in a later milestone |

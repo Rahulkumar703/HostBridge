@@ -5,7 +5,7 @@ _Researched and written 2026-12-02 (Phase C). **Status: PROPOSED. Nothing is ins
 ## 1. How this was researched
 
 - **Versions and release dates:** read from the npm registry on 2026-12-02. Node.js dates from nodejs.org and the Node release schedule; Electron from the npm registry and its release notes; LiveKit server from its GitHub releases.
-- **Vulnerabilities:** every pinned version was queried in the OSV database. **Result: no known advisories for any of the exact versions below.** This only covers advisories OSV knows about today; it is not a guarantee. `pnpm audit` in CI repeats the check (PRIV-04).
+- **Vulnerabilities:** every pinned version was queried in the OSV database. **Result: no known advisories for any of the exact versions below.** This only covers advisories OSV knows about today; it is not a guarantee. `pnpm audit` in CI repeats the check (PRIV-04). **Correction from Phase F (2026-12-02):** this OSV check covered only the direct packages. `pnpm audit` on the whole tree found 19 advisories (16 high) in two transitive packages of electron-builder (`tar`, `minimatch`). The high ones are fixed with `overrides` in `pnpm-workspace.yaml` (packaging re-tested); 2 moderate `minimatch` findings remain in build tooling. Also: Electron 45 has no install script (it downloads its binary on first use).
 - **Deprecation:** npm's "deprecated" flag is not set on any pinned version.
 - **Compatibility:** peer-dependency and Node-engine ranges were read from each package's published metadata (not from memory).
 - **Documentation:** official docs via Context7 for LiveKit, Electron, electron-builder, electron-vite, Hono and Playwright; web search for Electron's support policy and for Neon, Vercel and Oracle free-tier limits.

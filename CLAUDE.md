@@ -6,7 +6,7 @@ Windows-first desktop app for voice calls, video calls and multi-person screen s
 
 ## Status
 
-Greenfield, Phases A-B of setup. The stack in `requirement.md` (Electron, React, TypeScript, LiveKit, Hono, Postgres) is the **starting proposal, not yet validated**. Final choices and exact versions will live in `docs/architecture/TECHNOLOGY_SELECTION.md`. No application code exists yet. Package manager: pnpm (decision D-05; not installed yet). Local services (Postgres, LiveKit) run in Docker Compose (decision D-12, `infrastructure/`); the app and API run on the host.
+Foundation built (setup Phase F). Stack and exact versions: `docs/architecture/TECHNOLOGY_SELECTION.md`; design: `docs/architecture/`; decisions: ADRs. Code so far is only the secure Electron skeleton, a health-only API and the shared package; calls, rooms, accounts and screen share are **not built**. Commands: `pnpm typecheck | lint | format:check | test | test:e2e | build`, local services `pnpm services:up|stop|status`. Setup: `docs/development/SETUP.md`. Package manager: pnpm (decision D-05; not installed yet). Local services (Postgres, LiveKit) run in Docker Compose (decision D-12, `infrastructure/`); the app and API run on the host.
 
 ## Architecture boundaries
 

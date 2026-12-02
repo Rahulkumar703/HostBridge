@@ -1,0 +1,14 @@
+node_modules
+out
+dist
+build
+release
+coverage
+playwright-report
+test-results
+pnpm-lock.yaml
+# Documentation and Claude Code files are written by hand; not auto-formatted
+docs
+.claude
+CLAUDE.md
+requirement.md
