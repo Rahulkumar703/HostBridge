@@ -5,6 +5,7 @@ export default defineConfig(
   {
     ignores: [
       '**/node_modules/**',
+      '.claude/**', // Claude Code hook scripts: plain Node tooling, tested by script
       '**/out/**',
       '**/dist/**',
       '**/build/**',

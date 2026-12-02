@@ -3,10 +3,33 @@
     "allow": [
       "Bash(pnpm run *)",
       "Bash(npm run *)",
+      "Bash(pnpm typecheck*)",
+      "Bash(pnpm lint*)",
+      "Bash(pnpm format*)",
+      "Bash(pnpm test*)",
+      "Bash(pnpm build*)",
+      "Bash(pnpm audit*)",
+      "Bash(pnpm outdated*)",
+      "Bash(pnpm why*)",
+      "Bash(pnpm list*)",
+      "Bash(pnpm --filter * typecheck*)",
+      "Bash(pnpm --filter * test*)",
+      "Bash(pnpm --filter * build*)",
+      "Bash(pnpm services:status*)",
+      "Bash(pnpm services:logs*)",
+      "Bash(pnpm services:up*)",
+      "Bash(pnpm services:stop*)",
+      "Bash(docker --version*)",
+      "Bash(docker info*)",
+      "Bash(docker ps*)",
+      "Bash(docker image ls*)",
+      "Bash(docker compose * ps*)",
+      "Bash(docker compose * logs*)",
       "Bash(git status*)",
       "Bash(git diff*)",
       "Bash(git log*)",
       "Bash(git branch*)",
+      "Bash(git show*)",
       "mcp__context7__resolve-library-id",
       "mcp__context7__query-docs"
     ],
@@ -19,12 +42,24 @@
       "Bash(pnpm up *)",
       "Bash(pnpm publish*)",
       "Bash(pnpm dlx*)",
+      "Bash(pnpm approve-builds*)",
       "Bash(npm install*)",
       "Bash(npm i *)",
       "Bash(npm uninstall*)",
       "Bash(npm update*)",
       "Bash(npm publish*)",
       "Bash(npx *)",
+      "Bash(docker compose * pull*)",
+      "Bash(docker compose * down*)",
+      "Bash(docker compose * rm*)",
+      "Bash(docker run*)",
+      "Bash(docker exec*)",
+      "Bash(docker rm*)",
+      "Bash(docker rmi*)",
+      "Bash(docker image rm*)",
+      "Bash(docker volume*)",
+      "Bash(docker system*)",
+      "Bash(docker network*)",
       "Bash(git push*)",
       "Bash(git commit --amend*)",
       "Bash(git rebase*)",
@@ -36,7 +71,10 @@
     "deny": [
       "Read(./.env)",
       "Read(./.env.*)",
+      "Read(**/.env)",
+      "Read(**/.env.*)",
       "Read(./secrets/**)",
+      "Read(**/secrets/**)",
       "Bash(rm -rf*)",
       "Bash(git push --force*)",
       "Bash(git push -f*)",
@@ -52,6 +90,40 @@
           {
             "type": "command",
             "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/hooks/block-dangerous.js\""
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/hooks/format-edited.js\"",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/hooks/stop-typecheck.js\"",
+            "timeout": 260
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/hooks/precompact.js\"",
+            "timeout": 15
           }
         ]
       }

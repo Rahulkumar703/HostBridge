@@ -6,6 +6,7 @@ dist/
 out/
 build/
 release/
+release-test/
 *.tsbuildinfo
 
 # Secrets and local environment
@@ -35,4 +36,5 @@ Thumbs.db
 
 # Claude Code personal files
 .claude/settings.local.json
+.claude/.cache/
 CLAUDE.local.md

@@ -25,7 +25,15 @@ Understand -> Research -> Plan -> Approve -> Implement -> Verify -> Review -> Do
 
 ## Models
 
-Opus: architecture and critical security review. Sonnet: orchestration and normal implementation. Haiku: simple exploration and routine docs. Models are set in each agent file's `model:` line. Routing is chosen by the main session or user, not automatic.
+Opus: architecture and critical security review. Sonnet: orchestration and normal implementation. Haiku: simple exploration and routine docs. Models are aliases set in each agent file's `model:` line. Routing is chosen by the main session or user, not automatic. Details, agent matrix and token practices: `docs/development/MODEL_POLICY.md`.
+
+## Skills (you invoke them with `/name`)
+
+`plan-feature`, `implement-feature`, `architecture-review`, `security-audit`, `test-feature`, `performance-audit`, `documentation-research`, `release-check`, `dependency-audit`. Research rules: `docs/development/DOCUMENTATION_RESEARCH.md`.
+
+## Hooks (automatic, in `.claude/settings.json`)
+
+Dangerous Bash commands are blocked; edited files are formatted with Prettier; at the end of a turn a type check runs only if TypeScript changed; compaction is told what to keep. Heavier checks (unit, E2E, audit) are run on purpose, not by hooks.
 
 ## Security (always)
 
