@@ -1,10 +1,11 @@
 import { join } from 'node:path';
-import { app, safeStorage, type BrowserWindow } from 'electron';
+import { app, globalShortcut, safeStorage, type BrowserWindow } from 'electron';
 import { registerAppProtocol, registerAppScheme } from './app-protocol';
 import { loadRuntimeConfig } from './config';
 import { registerIpcHandlers } from './ipc';
 import { createSecureStore } from './secure-store';
 import { applySecurity } from './security';
+import { registerToggleShortcut } from './shortcuts';
 import { createMainWindow, loadMainWindow } from './window';
 
 // Must happen before the app is ready.
@@ -39,6 +40,9 @@ if (!app.requestSingleInstanceLock()) {
       createSecureStore(join(app.getPath('userData'), 'session.bin'), safeStorage),
     ); // before the UI loads, so its first call has a handler
     loadMainWindow(mainWindow);
+    // Hide/show key (D-03). Start Menu launch also brings the window back (single instance).
+    const toggle = registerToggleShortcut(mainWindow, globalShortcut);
+    app.on('will-quit', toggle.unregister);
   });
 
   // Closing the window ends the app (FR-09). There is no tray icon (D-06).
