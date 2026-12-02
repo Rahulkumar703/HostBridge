@@ -36,6 +36,10 @@ export function CallView({
   const remote = state.participants.filter((participant) => !participant.isLocal);
   const [picking, setPicking] = useState(false);
   const sharers = remote.filter((participant) => participant.shareAvailable);
+  const watched = sharers.filter((participant) => participant.shareTrack);
+  const offers = sharers.filter((participant) => !participant.shareTrack);
+  const staged = state.sharing || watched.length > 0;
+  const [stripOpen, setStripOpen] = useState(true);
 
   const count = state.participants.length;
   const cols =
@@ -66,43 +70,79 @@ export function CallView({
         </p>
       )}
 
-      {sharers.length > 0 && (
+      {offers.length > 0 && (
         <div
           aria-label="Screen shares"
-          className="mx-auto grid w-full max-w-5xl gap-4 sm:grid-cols-2"
+          className="mx-auto grid w-full max-w-5xl gap-3 sm:grid-cols-2"
         >
-          {sharers.map((participant) =>
-            participant.shareTrack ? (
+          {offers.map((participant) => (
+            <div key={participant.id} className="card flex items-center justify-between gap-4 p-4">
+              <span className="truncate">{participant.name} is sharing their screen</span>
+              <button
+                type="button"
+                onClick={() => onWatch(participant.id)}
+                aria-label={`Watch ${participant.name}'s screen`}
+                className="btn btn-secondary"
+              >
+                Watch
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {staged ? (
+        <>
+          {/* Pinned stage: shares fill the view; people move to a small strip below. */}
+          <div
+            aria-label="Pinned screen"
+            className={`mx-auto grid w-full gap-4 ${watched.length > 1 ? 'max-w-6xl lg:grid-cols-2' : 'max-w-5xl'}`}
+          >
+            {watched.map((participant) => (
               <ShareTile
                 key={participant.id}
                 participant={participant}
                 onUnwatch={() => onUnwatch(participant.id)}
               />
-            ) : (
-              <div
-                key={participant.id}
-                className="card flex items-center justify-between gap-4 p-5"
-              >
-                <span className="truncate">{participant.name} is sharing their screen</span>
-                <button
-                  type="button"
-                  onClick={() => onWatch(participant.id)}
-                  aria-label={`Watch ${participant.name}'s screen`}
-                  className="btn btn-secondary"
-                >
-                  Watch
-                </button>
+            ))}
+            {state.sharing && watched.length === 0 && (
+              <div className="card grid aspect-video place-items-center p-8 text-center">
+                <div className="grid justify-items-center gap-3">
+                  <span className="grid h-16 w-16 place-items-center rounded-full bg-accent text-accent-ink shadow-glow">
+                    <ScreenIcon />
+                  </span>
+                  <p className="text-xl font-semibold">Everyone can see your screen now</p>
+                  <p className="text-sm text-muted">Use Stop sharing in the bar below when done.</p>
+                </div>
               </div>
-            ),
-          )}
+            )}
+          </div>
+
+          <div className="mx-auto grid w-full max-w-5xl gap-3">
+            <button
+              type="button"
+              onClick={() => setStripOpen(!stripOpen)}
+              aria-expanded={stripOpen}
+              className="pill mx-auto text-muted hover:text-fg"
+            >
+              {stripOpen ? 'Hide participants' : `Show participants (${count})`}
+            </button>
+            {stripOpen && (
+              <div className="flex justify-center gap-3 overflow-x-auto pb-1">
+                {state.participants.map((participant) => (
+                  <VideoTile key={participant.id} participant={participant} compact />
+                ))}
+              </div>
+            )}
+          </div>
+        </>
+      ) : (
+        <div className={`mx-auto grid w-full max-w-5xl grid-cols-1 gap-4 ${cols}`}>
+          {state.participants.map((participant) => (
+            <VideoTile key={participant.id} participant={participant} />
+          ))}
         </div>
       )}
-
-      <div className={`mx-auto grid w-full max-w-5xl grid-cols-1 gap-4 ${cols}`}>
-        {state.participants.map((participant) => (
-          <VideoTile key={participant.id} participant={participant} />
-        ))}
-      </div>
       {remote.map((participant) => (
         <RemoteAudio key={participant.id} participant={participant} />
       ))}

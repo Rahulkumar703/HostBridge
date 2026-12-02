@@ -6,8 +6,8 @@ import type { AuthSessionApi } from './auth/authSession';
 import { AuthForm } from './components/AuthForm';
 import { CallView } from './components/CallView';
 import { JoinForm } from './components/JoinForm';
-import { LogoMark, VideoPlusIcon } from './components/Icons';
-import { OwnerPanel } from './components/OwnerPanel';
+import { GearIcon, LogoMark, VideoPlusIcon } from './components/Icons';
+import { SettingsDialog } from './components/SettingsDialog';
 import { describeError } from './realtime/errorMessages';
 import type { CallSessionApi } from './realtime/callSession';
 
@@ -41,6 +41,7 @@ export default function App({ session, auth, rooms }: AppProps) {
   const [creating, setCreating] = useState(false);
   /** Sign in and sign up live on their own screen, opened from the join screen. */
   const [showAuth, setShowAuth] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -128,18 +129,20 @@ export default function App({ session, auth, rooms }: AppProps) {
           <LogoMark />
           <h1 className="text-lg font-semibold tracking-tight">HostBridge</h1>
         </div>
-        {account.status === 'signedIn' && account.user && (
-          <div className="flex items-center gap-3 text-sm">
+        <div className="flex items-center gap-3 text-sm">
+          {account.status === 'signedIn' && account.user && (
             <span className="pill text-muted">Signed in as {account.user.displayName}</span>
-            <button
-              type="button"
-              onClick={() => void leaveAndSignOut()}
-              className="btn btn-secondary"
-            >
-              Sign out
-            </button>
-          </div>
-        )}
+          )}
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            aria-label="Settings"
+            title="Settings"
+            className="ctl h-11 w-11"
+          >
+            <GearIcon />
+          </button>
+        </div>
       </header>
 
       {failed && (
@@ -177,15 +180,6 @@ export default function App({ session, auth, rooms }: AppProps) {
             onUnwatch={(id) => session.unwatchShare(id)}
             onLeave={() => void session.leave()}
           />
-          {ownedCode !== null && ownedCode === roomCode && account.user && (
-            <OwnerPanel
-              code={ownedCode}
-              selfIdentity={`user:${account.user.id}`}
-              rooms={rooms}
-              getAccessToken={auth.getAccessToken}
-              onEnded={() => void session.leave()}
-            />
-          )}
         </div>
       ) : (
         <div className="flex min-h-[70vh] items-center justify-center">
@@ -261,15 +255,31 @@ export default function App({ session, auth, rooms }: AppProps) {
         </div>
       )}
 
-      {info && (
-        <dl className="mt-16 grid max-w-md grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-sm">
-          <dt className="text-muted">Version</dt>
-          <dd>{info.version}</dd>
-          <dt className="text-muted">Platform</dt>
-          <dd>{info.platform}</dd>
-          <dt className="text-muted">Hidden from screen capture</dt>
-          <dd>{info.contentProtection ? 'On' : 'Off'}</dd>
-        </dl>
+      {settingsOpen && (
+        <SettingsDialog
+          state={state}
+          inCall={inCall}
+          user={account.user}
+          info={info}
+          owner={
+            inCall && ownedCode !== null && ownedCode === roomCode && account.user
+              ? {
+                  code: ownedCode,
+                  selfIdentity: `user:${account.user.id}`,
+                  rooms,
+                  getAccessToken: auth.getAccessToken,
+                  onEnded: () => void session.leave(),
+                }
+              : null
+          }
+          onToggleMicrophone={() => void session.toggleMicrophone()}
+          onToggleCamera={() => void session.toggleCamera()}
+          onSignOut={() => {
+            setSettingsOpen(false);
+            void leaveAndSignOut();
+          }}
+          onClose={() => setSettingsOpen(false)}
+        />
       )}
     </main>
   );

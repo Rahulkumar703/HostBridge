@@ -142,11 +142,25 @@ afterEach(() => {
   cleanup();
 });
 
+/** Lets the fake bridge's promises (config, app info) resolve. */
+async function settle() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+function openSettings(tab?: string) {
+  fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+  if (tab) fireEvent.click(screen.getByRole('tab', { name: tab }));
+}
+
 describe('App shell', () => {
   it('shows the name, app information and the capture exclusion state', async () => {
     renderApp();
     expect(screen.getByRole('heading', { name: 'HostBridge' })).toBeTruthy();
-    expect(await screen.findByText('1.2.3')).toBeTruthy();
+    await settle();
+    openSettings('About');
+    expect(screen.getByText('1.2.3')).toBeTruthy();
     expect(screen.getByText('win32')).toBeTruthy();
     expect(screen.getByText('On')).toBeTruthy();
   });
@@ -171,7 +185,7 @@ describe('App shell', () => {
 describe('join form', () => {
   it('keeps Join disabled until the name and a valid code are given', async () => {
     renderApp();
-    await screen.findByText('1.2.3');
+    await settle();
     expect(joinButton().disabled).toBe(true);
     fireEvent.change(nameInput(), { target: { value: 'Rahul' } });
     expect(joinButton().disabled).toBe(true);
@@ -190,7 +204,7 @@ describe('join form', () => {
 
   it('joins with the API address, a normalized code and a trimmed name', async () => {
     renderApp();
-    await screen.findByText('1.2.3');
+    await settle();
     fireEvent.change(nameInput(), { target: { value: '  Rahul  ' } });
     fireEvent.change(codeInput(), { target: { value: 'abcde fghjk' } });
     await waitFor(() => expect(joinButton().disabled).toBe(false));
@@ -285,6 +299,36 @@ describe('call screen', () => {
     expect(screen.getByText('You are sharing your screen')).toBeTruthy();
     fireEvent.click(screen.getAllByRole('button', { name: 'Stop sharing' })[0]!);
     expect(session.stopShare).toHaveBeenCalledTimes(1);
+  });
+
+  it('pins a watched share, keeps people in a strip, and lets the strip collapse', () => {
+    renderApp();
+    const track = { attach: () => undefined, detach: () => undefined } as AttachableTrack;
+    session.set(
+      inCall({
+        participants: [
+          person('Rahul', true),
+          { ...person('Sam'), shareAvailable: true, shareTrack: track },
+        ],
+      }),
+    );
+    expect(screen.getByLabelText('Pinned screen')).toBeTruthy();
+    expect(screen.getByLabelText('Screen share of Sam')).toBeTruthy();
+    expect(screen.getByLabelText('Video of Sam')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hide participants' }));
+    expect(screen.queryByLabelText('Video of Sam')).toBeNull();
+    expect(screen.getByLabelText('Screen share of Sam')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Show participants/ }));
+    expect(screen.getByLabelText('Video of Sam')).toBeTruthy();
+  });
+
+  it('pins a stage while you share your own screen', () => {
+    renderApp();
+    session.set(inCall({ sharing: true }));
+    expect(screen.getByText('Everyone can see your screen now')).toBeTruthy();
+    expect(screen.getByLabelText('Video of Sam')).toBeTruthy();
   });
 
   it('shows the off state clearly', () => {
@@ -433,7 +477,7 @@ describe('accounts', () => {
   it('creates a room, joins it as the account, and shows the owner controls', async () => {
     auth.state = SIGNED_IN;
     renderApp();
-    await screen.findByText('1.2.3');
+    await settle();
     fireEvent.click(screen.getByRole('button', { name: 'Create room' }));
     await waitFor(() => expect(session.join).toHaveBeenCalled());
     expect(rooms.createRoom).toHaveBeenCalledWith('access-token');
@@ -448,6 +492,7 @@ describe('accounts', () => {
       status: 'connected',
       participants: [person('user:11111111-1111-4111-8111-111111111111', true), person('Gus')],
     });
+    openSettings('Room controls');
     expect(await screen.findByLabelText('Room owner controls')).toBeTruthy();
   });
 
@@ -455,7 +500,7 @@ describe('accounts', () => {
     auth.state = SIGNED_IN;
     rooms.createRoom.mockRejectedValueOnce(new ApiError(403, 'forbidden'));
     renderApp();
-    await screen.findByText('1.2.3');
+    await settle();
     fireEvent.click(screen.getByRole('button', { name: 'Create room' }));
     expect((await screen.findByRole('alert')).textContent).toContain('room limit');
     expect(session.join).not.toHaveBeenCalled();
@@ -464,18 +509,20 @@ describe('accounts', () => {
   it('does not show owner controls to someone who only joined a room', async () => {
     auth.state = SIGNED_IN;
     renderApp();
-    await screen.findByText('1.2.3');
+    await settle();
     fireEvent.change(codeInput(), { target: { value: 'ABCDEFGHJK' } });
     await waitFor(() => expect(joinButton().disabled).toBe(false));
     fireEvent.click(joinButton());
     await waitFor(() => expect(session.join).toHaveBeenCalled());
     session.set({ status: 'connected', participants: [person('Olly', true), person('Gus')] });
-    expect(screen.queryByLabelText('Room owner controls')).toBeNull();
+    openSettings();
+    expect(screen.queryByRole('tab', { name: 'Room controls' })).toBeNull();
   });
 
   it('leaves the call and signs out', async () => {
     auth.state = SIGNED_IN;
     renderApp();
+    openSettings('Profile');
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     await waitFor(() => expect(auth.logout).toHaveBeenCalled());
     expect(session.leave).toHaveBeenCalled();
@@ -494,10 +541,11 @@ describe('owner controls', () => {
   async function ownerInCall() {
     auth.state = SIGNED_IN;
     renderApp();
-    await screen.findByText('1.2.3');
+    await settle();
     fireEvent.click(screen.getByRole('button', { name: 'Create room' }));
     await waitFor(() => expect(session.join).toHaveBeenCalled());
     session.set({ status: 'connected', participants: [person('Olly', true)] });
+    openSettings('Room controls');
     await screen.findByLabelText('Room owner controls');
   }
 
