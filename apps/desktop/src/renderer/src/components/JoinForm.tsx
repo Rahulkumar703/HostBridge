@@ -31,10 +31,10 @@ export function JoinForm({ busy, disabled = false, askName = true, onJoin }: Joi
   }
 
   return (
-    <form onSubmit={submit} className="card mt-6 grid max-w-md gap-5 p-6" noValidate>
+    <form onSubmit={submit} className="card grid w-full max-w-md gap-5 p-6" noValidate>
       {askName && (
         <div className="grid gap-2">
-          <label htmlFor="display-name" className="text-sm text-muted">
+          <label htmlFor="display-name" className="label">
             Your name
           </label>
           <input
@@ -49,7 +49,7 @@ export function JoinForm({ busy, disabled = false, askName = true, onJoin }: Joi
       )}
 
       <div className="grid gap-2">
-        <label htmlFor="room-code" className="text-sm text-muted">
+        <label htmlFor="room-code" className="label">
           Room code
         </label>
         <div className="flex gap-2">

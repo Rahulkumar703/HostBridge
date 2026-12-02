@@ -1,5 +1,6 @@
 import type { CallState } from '../realtime/types';
 import { describeStatus } from '../realtime/errorMessages';
+import { CameraIcon, MicIcon, PhoneDownIcon } from './Icons';
 import { RemoteAudio, VideoTile } from './VideoTile';
 
 interface CallViewProps {
@@ -12,7 +13,7 @@ interface CallViewProps {
 
 /** A small filled dot when something is being sent, an empty ring when it is off. */
 function Dot({ on }: { on: boolean }) {
-  return <span aria-hidden className={`dot ${on ? 'bg-fg' : 'border border-muted'}`} />;
+  return <span aria-hidden className={`dot ${on ? 'bg-accent' : 'border border-muted'}`} />;
 }
 
 export function CallView({
@@ -24,12 +25,16 @@ export function CallView({
 }: CallViewProps) {
   const remote = state.participants.filter((participant) => !participant.isLocal);
 
+  const count = state.participants.length;
+  const cols =
+    count <= 1 ? 'grid-cols-1' : count <= 4 ? 'sm:grid-cols-2' : 'sm:grid-cols-2 lg:grid-cols-3';
+
   return (
-    <section aria-label="Call" className="mt-8 grid gap-6">
-      <div className="flex flex-wrap items-center gap-3">
+    <section aria-label="Call" className="grid animate-rise gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="pill">
-          <span className="text-muted">Room code</span>
-          <span className="font-mono tracking-widest select-all">{roomCode}</span>
+          <span className="label">Room code</span>
+          <span className="font-mono tracking-widest text-accent select-all">{roomCode}</span>
         </p>
         <p
           role="status"
@@ -39,7 +44,7 @@ export function CallView({
         </p>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div className={`mx-auto grid w-full max-w-5xl grid-cols-1 gap-4 ${cols}`}>
         {state.participants.map((participant) => (
           <VideoTile key={participant.id} participant={participant} />
         ))}
@@ -49,25 +54,36 @@ export function CallView({
       ))}
       {remote.length === 0 && <p className="text-center text-muted">Waiting for others to join…</p>}
 
-      <div className="flex flex-wrap items-center justify-center gap-3">
+      {/* Meet-style control bar: round icon buttons, filled gold = sending, raised dark = off. */}
+      <div className="card mx-auto flex items-center justify-center gap-4 rounded-full px-6 py-3">
         <button
           type="button"
           onClick={onToggleMicrophone}
           aria-pressed={state.micEnabled}
-          className={`btn ${state.micEnabled ? 'btn-primary' : 'btn-secondary'}`}
+          aria-label={state.micEnabled ? 'Turn microphone off' : 'Turn microphone on'}
+          title={state.micEnabled ? 'Turn microphone off' : 'Turn microphone on'}
+          className={`ctl ${state.micEnabled ? 'ctl-on' : ''}`}
         >
-          {state.micEnabled ? 'Turn microphone off' : 'Turn microphone on'}
+          <MicIcon off={!state.micEnabled} />
         </button>
         <button
           type="button"
           onClick={onToggleCamera}
           aria-pressed={state.cameraEnabled}
-          className={`btn ${state.cameraEnabled ? 'btn-primary' : 'btn-secondary'}`}
+          aria-label={state.cameraEnabled ? 'Turn camera off' : 'Turn camera on'}
+          title={state.cameraEnabled ? 'Turn camera off' : 'Turn camera on'}
+          className={`ctl ${state.cameraEnabled ? 'ctl-on' : ''}`}
         >
-          {state.cameraEnabled ? 'Turn camera off' : 'Turn camera on'}
+          <CameraIcon off={!state.cameraEnabled} />
         </button>
-        <button type="button" onClick={onLeave} className="btn btn-danger">
-          Leave
+        <button
+          type="button"
+          onClick={onLeave}
+          aria-label="Leave"
+          title="Leave"
+          className="ctl ctl-end"
+        >
+          <PhoneDownIcon />
         </button>
       </div>
 

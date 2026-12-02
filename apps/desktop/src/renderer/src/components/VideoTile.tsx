@@ -17,7 +17,10 @@ export function VideoTile({ participant }: { participant: ParticipantView }) {
   const label = participant.isLocal ? `${participant.name} (you)` : participant.name;
 
   return (
-    <figure aria-label={`Video of ${label}`} className="card relative aspect-video overflow-hidden">
+    <figure
+      aria-label={`Video of ${label}`}
+      className="card relative aspect-video overflow-hidden rounded-[1.25rem]"
+    >
       {track ? (
         <video
           ref={videoRef}
@@ -28,12 +31,12 @@ export function VideoTile({ participant }: { participant: ParticipantView }) {
         />
       ) : (
         <div className="flex h-full items-center justify-center" aria-hidden>
-          <span className="grid h-20 w-20 place-items-center rounded-full bg-surface-2 text-3xl text-muted">
+          <span className="grid h-24 w-24 place-items-center rounded-full bg-accent text-4xl font-semibold text-accent-ink shadow-glow">
             {participant.name.slice(0, 1).toUpperCase()}
           </span>
         </div>
       )}
-      <figcaption className="absolute bottom-3 left-3 rounded-full bg-black/60 px-3 py-1 text-sm backdrop-blur">
+      <figcaption className="absolute bottom-3 left-3 rounded-full bg-black/60 px-3 py-1 text-sm font-medium backdrop-blur">
         {participant.name}
         {/* "(you)" is its own styled element, so another person cannot fake it with their name. */}
         {participant.isLocal && <span className="ml-1 text-muted">(you)</span>}

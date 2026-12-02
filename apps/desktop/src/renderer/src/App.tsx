@@ -6,11 +6,12 @@ import type { AuthSessionApi } from './auth/authSession';
 import { AuthForm } from './components/AuthForm';
 import { CallView } from './components/CallView';
 import { JoinForm } from './components/JoinForm';
+import { LogoMark, VideoPlusIcon } from './components/Icons';
 import { OwnerPanel } from './components/OwnerPanel';
 import { describeError } from './realtime/errorMessages';
 import type { CallSessionApi } from './realtime/callSession';
 
-const alertClass = 'mt-6 max-w-xl rounded-card border border-danger/50 bg-danger/10 p-4 text-sm';
+const alertClass = 'mt-6 max-w-xl rounded-field border border-danger/50 bg-danger/10 p-4 text-sm';
 
 interface AppProps {
   session: CallSessionApi;
@@ -38,6 +39,8 @@ export default function App({ session, auth, rooms }: AppProps) {
   const [ownedCode, setOwnedCode] = useState<string | null>(null);
   const [homeError, setHomeError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  /** Sign in and sign up live on their own screen, opened from the join screen. */
+  const [showAuth, setShowAuth] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -119,12 +122,15 @@ export default function App({ session, auth, rooms }: AppProps) {
   }
 
   return (
-    <main className="mx-auto min-h-screen max-w-3xl px-6 py-8">
+    <main className="mx-auto min-h-screen max-w-6xl px-8 py-6">
       <header className="flex items-center justify-between gap-4">
-        <h1 className="text-lg font-semibold tracking-tight">HostBridge</h1>
+        <div className="flex items-center gap-3">
+          <LogoMark />
+          <h1 className="text-lg font-semibold tracking-tight">HostBridge</h1>
+        </div>
         {account.status === 'signedIn' && account.user && (
           <div className="flex items-center gap-3 text-sm">
-            <span className="text-muted">Signed in as {account.user.displayName}</span>
+            <span className="pill text-muted">Signed in as {account.user.displayName}</span>
             <button
               type="button"
               onClick={() => void leaveAndSignOut()}
@@ -178,63 +184,81 @@ export default function App({ session, auth, rooms }: AppProps) {
           )}
         </div>
       ) : (
-        <>
-          <h2 className="mt-8 text-3xl font-semibold tracking-tight">
-            {account.status === 'signedIn' ? 'Start or join a call' : 'Join a call'}
-          </h2>
-          <p className="mt-2 text-muted">
-            {account.status === 'signedIn'
-              ? 'Create a room and share its code, or enter a code you were given.'
-              : 'Enter a room code as a guest, or sign in to create rooms.'}
-          </p>
-          {connecting && (
-            <p role="status" className="pill mt-4 text-muted">
-              Connecting…
-            </p>
-          )}
-
-          {account.status === 'signedIn' ? (
-            <>
-              <div className="mt-6">
-                <button
-                  type="button"
-                  onClick={() => void createRoom()}
-                  disabled={!config || creating || connecting}
-                  className="btn btn-primary"
-                >
-                  {creating ? 'Creating…' : 'Create room'}
-                </button>
-              </div>
-              <JoinForm
-                busy={connecting}
-                disabled={!config}
-                askName={false}
-                onJoin={(code, name) => void joinRoom(code, name)}
-              />
-            </>
-          ) : (
-            <div className="mt-6 grid items-start gap-8 sm:grid-cols-2">
-              <div>
-                <h3 className="text-xl font-semibold tracking-tight">Join as a guest</h3>
-                <JoinForm
-                  busy={connecting}
-                  disabled={!config}
-                  onJoin={(code, name) => void joinRoom(code, name)}
-                />
-              </div>
+        <div className="flex min-h-[70vh] items-center justify-center">
+          {account.status !== 'signedIn' && showAuth ? (
+            <div className="grid w-full justify-items-center gap-5">
               <AuthForm
                 busy={account.busy}
                 error={account.error}
                 onLogin={(email, password) => void auth.login(email, password)}
                 onRegister={(email, password, name) => void auth.register(email, password, name)}
               />
+              <button
+                type="button"
+                onClick={() => setShowAuth(false)}
+                className="text-sm text-muted hover:text-fg"
+              >
+                ← Back to join a call
+              </button>
+            </div>
+          ) : (
+            <div className="grid w-full max-w-md animate-rise justify-items-center gap-6 text-center">
+              <p className="eyebrow">Calls, quietly</p>
+              <h2 className="text-5xl leading-[1.05] font-semibold tracking-tight">
+                {account.status === 'signedIn' ? 'Start or join a call' : 'Join a call'}
+              </h2>
+              <p className="text-lg text-muted">
+                {account.status === 'signedIn'
+                  ? 'Create a room and share its code, or enter a code you were given.'
+                  : 'Enter a room code as a guest, or sign in to create rooms.'}
+              </p>
+              {connecting && (
+                <p role="status" className="pill text-muted">
+                  Connecting…
+                </p>
+              )}
+              {account.status === 'signedIn' ? (
+                <div className="grid w-full gap-4">
+                  <button
+                    type="button"
+                    onClick={() => void createRoom()}
+                    disabled={!config || creating || connecting}
+                    className="btn btn-primary w-full py-4 text-lg"
+                  >
+                    <VideoPlusIcon />
+                    {creating ? 'Creating…' : 'Create room'}
+                  </button>
+                  <JoinForm
+                    busy={connecting}
+                    disabled={!config}
+                    askName={false}
+                    onJoin={(code, name) => void joinRoom(code, name)}
+                  />
+                </div>
+              ) : (
+                <div className="grid w-full justify-items-center gap-4 text-left">
+                  <h3 className="text-xl font-semibold tracking-tight">Join as a guest</h3>
+                  <JoinForm
+                    busy={connecting}
+                    disabled={!config}
+                    onJoin={(code, name) => void joinRoom(code, name)}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowAuth(true)}
+                    className="btn btn-secondary w-full"
+                  >
+                    Sign in to create rooms
+                  </button>
+                </div>
+              )}
             </div>
           )}
-        </>
+        </div>
       )}
 
       {info && (
-        <dl className="mt-12 grid max-w-md grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-sm">
+        <dl className="mt-16 grid max-w-md grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-sm">
           <dt className="text-muted">Version</dt>
           <dd>{info.version}</dd>
           <dt className="text-muted">Platform</dt>

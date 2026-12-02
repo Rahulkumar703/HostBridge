@@ -1,25 +1,62 @@
 @import 'tailwindcss';
 
 /*
- * HostBridge design tokens (decision D-14): minimal, rounded, black and white.
+ * HostBridge design tokens (decision D-16, replaces D-14): Google Meet layout,
+ * CRED-style look: near-black, raised soft "neopop" surfaces, warm gold accent.
  * Guide: docs/development/DESIGN_SYSTEM.md. Change a value here, not in a component.
  */
 @theme {
-  --font-sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --font-sans:
+    'Segoe UI Variable Display', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
   --font-mono: 'Cascadia Mono', Consolas, ui-monospace, monospace;
 
-  --color-bg: #000000;
-  --color-surface: #0c0c0c;
-  --color-surface-2: #171717;
-  --color-line: #2a2a2a;
-  --color-fg: #ffffff;
-  --color-muted: #a3a3a3;
-  /* The only two colors: danger (leave, errors) and warn (connection trouble). Always with text. */
-  --color-danger: #ff453a;
+  --color-bg: #0b0b0d;
+  --color-surface: #151518;
+  --color-surface-2: #1d1d22;
+  --color-line: #2a2a31;
+  --color-fg: #f5f1e8;
+  --color-muted: #9a9aa5;
+  /* Accent: warm gold. Used for the one main action and "on" states, always with words. */
+  --color-accent: #e8c987;
+  --color-accent-deep: #c79a4a;
+  --color-accent-ink: #1a1307;
+  --color-danger: #ff5a52;
   --color-warn: #ffb020;
+  --color-ok: #5fd39a;
 
-  --radius-card: 1.75rem;
+  --radius-card: 1.5rem;
   --radius-field: 1rem;
+
+  /* Raised (neopop) surface: light edge top-left, deep shadow bottom-right. */
+  --shadow-raised:
+    -1px -1px 0 rgb(255 255 255 / 0.05), 0 18px 40px -12px rgb(0 0 0 / 0.8),
+    0 2px 6px rgb(0 0 0 / 0.5);
+  --shadow-inset: inset 0 2px 6px rgb(0 0 0 / 0.65), inset 0 -1px 0 rgb(255 255 255 / 0.04);
+  --shadow-glow: 0 8px 24px -6px rgb(232 201 135 / 0.45), inset 0 1px 0 rgb(255 255 255 / 0.5);
+
+  --animate-rise: rise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-pulse-ring: pulse-ring 1.8s ease-out infinite;
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(14px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes pulse-ring {
+    from {
+      opacity: 0.7;
+      transform: scale(1);
+    }
+    to {
+      opacity: 0;
+      transform: scale(2.2);
+    }
+  }
 }
 
 @layer base {
@@ -29,11 +66,18 @@
     color: var(--color-fg);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
-    color-scheme: dark; /* dark scrollbars and form controls */
+    color-scheme: dark;
+  }
+
+  body {
+    background-image:
+      radial-gradient(60rem 40rem at 85% -10%, rgb(232 201 135 / 0.07), transparent 60%),
+      radial-gradient(50rem 30rem at -10% 110%, rgb(255 255 255 / 0.04), transparent 60%);
+    background-attachment: fixed;
   }
 
   :focus-visible {
-    outline: 2px solid var(--color-fg);
+    outline: 2px solid var(--color-accent);
     outline-offset: 3px;
   }
 
@@ -49,33 +93,55 @@
 
 @layer components {
   .card {
-    @apply rounded-card border border-line bg-surface;
+    @apply rounded-card border border-line bg-surface shadow-raised;
+    background-image: linear-gradient(160deg, rgb(255 255 255 / 0.035), transparent 45%);
   }
 
   .field {
-    @apply w-full rounded-field border border-line bg-bg px-4 py-3 text-fg transition-colors placeholder:text-muted focus:border-fg;
+    @apply w-full rounded-field border border-line bg-bg px-4 py-3.5 text-fg shadow-inset transition-colors placeholder:text-muted/70 focus:border-accent;
+  }
+
+  .label {
+    @apply text-xs font-medium tracking-[0.14em] text-muted uppercase;
+  }
+
+  .eyebrow {
+    @apply text-xs font-semibold tracking-[0.22em] text-accent uppercase;
   }
 
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-full px-6 py-3 font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40;
+    @apply inline-flex items-center justify-center gap-2 rounded-full px-6 py-3 font-semibold transition duration-150 select-none active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40;
   }
 
-  /* Main action and "on" state: white pill. */
+  /* The one main action and "on" state: gold. */
   .btn-primary {
-    @apply bg-fg text-bg hover:bg-white/85;
+    @apply bg-accent text-accent-ink shadow-glow hover:brightness-110;
+    background-image: linear-gradient(180deg, var(--color-accent), var(--color-accent-deep));
   }
 
-  /* Quiet action and "off" state: outline. */
+  /* Quiet action and "off" state: raised dark. */
   .btn-secondary {
-    @apply border border-line text-fg hover:bg-surface-2;
+    @apply border border-line bg-surface-2 text-fg shadow-raised hover:bg-line;
   }
 
   .btn-danger {
-    @apply bg-danger text-bg hover:bg-danger/85;
+    @apply bg-danger text-bg hover:brightness-110;
+  }
+
+  /* Round icon control for the call bar. */
+  .ctl {
+    @apply grid h-14 w-14 place-items-center rounded-full border border-line bg-surface-2 text-fg shadow-raised transition duration-150 hover:bg-line active:translate-y-px;
+  }
+  .ctl-on {
+    @apply border-transparent bg-accent text-accent-ink shadow-glow hover:bg-accent hover:brightness-110;
+    background-image: linear-gradient(180deg, var(--color-accent), var(--color-accent-deep));
+  }
+  .ctl-end {
+    @apply w-20 border-transparent bg-danger text-bg hover:bg-danger hover:brightness-110;
   }
 
   .pill {
-    @apply inline-flex items-center gap-2 rounded-full border border-line bg-surface px-3 py-1.5 text-sm;
+    @apply inline-flex items-center gap-2 rounded-full border border-line bg-surface px-3.5 py-1.5 text-sm;
   }
 
   .dot {

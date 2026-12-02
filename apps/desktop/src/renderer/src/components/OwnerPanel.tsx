@@ -63,7 +63,8 @@ export function OwnerPanel({
 
   return (
     <section aria-label="Room owner controls" className="card grid gap-4 p-6">
-      <h3 className="text-lg font-semibold tracking-tight">Room controls</h3>
+      <p className="eyebrow">Owner</p>
+      <h3 className="-mt-2 text-lg font-semibold tracking-tight">Room controls</h3>
       {failed && (
         <p role="alert" className="text-sm text-warn">
           Could not update the list or complete that action. Try again.
@@ -96,7 +97,7 @@ export function OwnerPanel({
       )}
 
       {confirmingEnd ? (
-        <div className="grid gap-3 rounded-card border border-danger/50 p-4">
+        <div className="grid gap-3 rounded-field border border-danger/50 bg-danger/10 p-4">
           <p className="text-sm">End the room for everyone? Nobody can join it again.</p>
           <div className="flex gap-3">
             <button

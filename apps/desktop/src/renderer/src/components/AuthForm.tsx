@@ -21,6 +21,7 @@ export function AuthForm({ busy, error, onLogin, onRegister }: AuthFormProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
+  const [reveal, setReveal] = useState(false);
 
   const emailResult = emailSchema.safeParse(email);
   const nameResult = displayNameSchema.safeParse(name);
@@ -35,14 +36,44 @@ export function AuthForm({ busy, error, onLogin, onRegister }: AuthFormProps) {
     else onLogin(emailResult.data, password);
   }
 
+  const perks = [
+    'Create rooms and share one code',
+    'Remove people or end a room',
+    'Join as yourself, not a guest',
+  ];
+
   return (
-    <form onSubmit={submit} className="card grid gap-5 p-6" noValidate>
-      <h3 className="text-xl font-semibold tracking-tight">
-        {register ? 'Create an account' : 'Sign in'}
-      </h3>
+    <form
+      onSubmit={submit}
+      className={`card grid animate-rise gap-5 p-8 ${register ? 'max-w-xl' : 'max-w-md'} w-full`}
+      noValidate
+    >
+      <div className="grid gap-2">
+        <p className="eyebrow">{register ? 'New here' : 'Welcome back'}</p>
+        <h3 className="text-3xl font-semibold tracking-tight">
+          {register ? 'Create an account' : 'Sign in'}
+        </h3>
+        <p className="text-sm text-muted">
+          {register
+            ? 'One minute. Then your rooms are yours to start.'
+            : 'Pick up where you left off.'}
+        </p>
+      </div>
+
+      {register && (
+        <ul className="grid gap-2 text-sm text-muted">
+          {perks.map((perk) => (
+            <li key={perk} className="flex items-center gap-2">
+              <span aria-hidden className="dot bg-accent" />
+              {perk}
+            </li>
+          ))}
+        </ul>
+      )}
+
       {register && (
         <div className="grid gap-2">
-          <label htmlFor="account-name" className="text-sm text-muted">
+          <label htmlFor="account-name" className="label">
             Your name
           </label>
           <input
@@ -56,7 +87,7 @@ export function AuthForm({ busy, error, onLogin, onRegister }: AuthFormProps) {
         </div>
       )}
       <div className="grid gap-2">
-        <label htmlFor="account-email" className="text-sm text-muted">
+        <label htmlFor="account-email" className="label">
           Email
         </label>
         <input
@@ -70,18 +101,28 @@ export function AuthForm({ busy, error, onLogin, onRegister }: AuthFormProps) {
         />
       </div>
       <div className="grid gap-2">
-        <label htmlFor="account-password" className="text-sm text-muted">
+        <label htmlFor="account-password" className="label">
           Password
         </label>
-        <input
-          id="account-password"
-          type="password"
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-          autoComplete={register ? 'new-password' : 'current-password'}
-          aria-describedby={register ? 'password-hint' : undefined}
-          className="field"
-        />
+        <div className="relative">
+          <input
+            id="account-password"
+            type={reveal ? 'text' : 'password'}
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            autoComplete={register ? 'new-password' : 'current-password'}
+            aria-describedby={register ? 'password-hint' : undefined}
+            className="field pr-20"
+          />
+          <button
+            type="button"
+            onClick={() => setReveal(!reveal)}
+            aria-pressed={reveal}
+            className="absolute top-1/2 right-4 -translate-y-1/2 text-xs font-semibold tracking-wider text-accent uppercase"
+          >
+            {reveal ? 'Hide' : 'Show'}
+          </button>
+        </div>
         {register && (
           <p id="password-hint" className="text-sm text-muted">
             At least {PASSWORD_MIN_LENGTH} characters. A few random words work well.
@@ -90,7 +131,7 @@ export function AuthForm({ busy, error, onLogin, onRegister }: AuthFormProps) {
       </div>
 
       {error && (
-        <p role="alert" className="rounded-card border border-danger/50 bg-danger/10 p-3 text-sm">
+        <p role="alert" className="rounded-field border border-danger/50 bg-danger/10 p-3 text-sm">
           {describeAuthError(error)}
         </p>
       )}

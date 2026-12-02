@@ -338,12 +338,14 @@ describe('accounts', () => {
   it('offers guest join and sign in together when signed out', () => {
     renderApp();
     expect(screen.getByText('Join as a guest')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Sign in to create rooms' })).toBeTruthy();
+    expect(screen.queryByLabelText('Email')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Create room' })).toBeNull();
   });
 
   it('signs in with a trimmed, lower-case email', async () => {
     renderApp();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in to create rooms' }));
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: ' Olly@Example.com ' } });
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'whatever' } });
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
@@ -352,6 +354,7 @@ describe('accounts', () => {
 
   it('registers only with a long enough password and a name', async () => {
     renderApp();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in to create rooms' }));
     fireEvent.click(screen.getByRole('button', { name: 'Create an account' }));
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'olly@example.com' } });
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'short' } });
@@ -377,6 +380,7 @@ describe('accounts', () => {
   it('shows a plain-language sign-in error', () => {
     auth.state = { ...SIGNED_OUT, error: 'wrong_credentials' };
     renderApp();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in to create rooms' }));
     expect(screen.getByRole('alert').textContent).toContain('email or password is not right');
   });
 
