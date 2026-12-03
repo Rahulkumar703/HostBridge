@@ -36,6 +36,8 @@ services:
           udp_port: 7882
           use_external_ip: false
           node_ip: 127.0.0.1
+        room:
+          auto_create: false # rooms exist only when the API creates them (no re-creating ended rooms)
         webhook:
           api_key: ${LIVEKIT_API_KEY:?Set LIVEKIT_API_KEY in infrastructure/.env}
           urls:

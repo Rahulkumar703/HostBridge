@@ -40,7 +40,12 @@ export function createApp(config: AppConfig, deps: AppDeps): Hono {
   app.notFound((c) => c.json(errorBody('not_found', 'Not found.'), 404));
   // Generic message only: never echo error details or input to the caller.
   app.onError((error, c) => {
-    deps.logger.error({ err: error.message }, 'unhandled error');
+    // Never log the message: database errors can carry the SQL and its parameters (emails, hashes).
+    const code = (error.cause as { code?: unknown } | undefined)?.code;
+    deps.logger.error(
+      { errName: error.name, dbCode: typeof code === 'string' ? code : undefined },
+      'unhandled error',
+    );
     return c.json(errorBody('server_error', 'Something went wrong.'), 500);
   });
 

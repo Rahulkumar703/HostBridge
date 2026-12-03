@@ -8,6 +8,7 @@ import {
   participantsResponseSchema,
   removeParticipantRequestSchema,
   ROOM_MAX_PARTICIPANTS,
+  ROOM_MAX_SHARERS,
   roomCodeSchema,
   TOKEN_TTL_SECONDS,
   tokenRequestSchema,
@@ -139,7 +140,7 @@ export function roomsRoute(
   /**
    * POST /rooms/:code/token: a LiveKit token for an open, non-full room. With a valid access
    * token the person joins as their account (D-08: guests need no account and send a name).
-   * 15 minutes, room-scoped, microphone and camera only, no data publishing (SEC-09).
+   * 15 minutes, room-scoped, microphone and camera, plus screen share while fewer than the maximum share, no data publishing (SEC-09).
    */
   route.post(
     '/rooms/:code/token',
@@ -185,6 +186,10 @@ export function roomsRoute(
         return c.json(errorBody('conflict', 'This room is full.'), 409);
       }
 
+      // A person who joins while the room is full of shares may not start a fourth one.
+      const sharingNow = (await livekit.listShareStates(room.code)).filter((s) => s.sharing);
+      const shareAllowed = sharingNow.length < ROOM_MAX_SHARERS;
+
       await recordJoin(db, { roomId: room.id, userId, identity, displayName });
       await audit(db, logger, {
         event: 'room_join',
@@ -204,7 +209,9 @@ export function roomsRoute(
         canSubscribe: true,
         canPublish: true,
         canPublishData: false,
-        canPublishSources: [TrackSource.MICROPHONE, TrackSource.CAMERA, TrackSource.SCREEN_SHARE],
+        canPublishSources: shareAllowed
+          ? [TrackSource.MICROPHONE, TrackSource.CAMERA, TrackSource.SCREEN_SHARE]
+          : [TrackSource.MICROPHONE, TrackSource.CAMERA],
       });
       c.header('Cache-Control', 'no-store');
       return c.json(
