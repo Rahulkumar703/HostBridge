@@ -2,6 +2,10 @@
 node_modules/
 
 # Build output
+.vercel/
+.turbo/
+.pnpm-store/
+release*/
 dist/
 out/
 build/
@@ -15,13 +19,19 @@ release-test/
 !.env.example
 *.pem
 *.key
+*.pfx
+*.p12
 secrets/
+infrastructure/.env
+apps/api/.env.local
+*.local
 
 # Test and coverage artifacts
 coverage/
 playwright-report/
 test-results/
 test-results-call/
+test-results*/
 .vitest-cache/
 
 # Logs
