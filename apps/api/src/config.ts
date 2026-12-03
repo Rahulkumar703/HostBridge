@@ -63,6 +63,10 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   if (data.ALLOWED_ORIGINS === undefined && data.NODE_ENV === 'production') {
     throw new ConfigError('Invalid configuration (ALLOWED_ORIGINS: required in production)');
   }
+  // Without it every caller shares one rate-limit bucket (one attacker could lock everyone out).
+  if (data.NODE_ENV === 'production' && !data.TRUSTED_PROXY_HEADER?.trim()) {
+    throw new ConfigError('Invalid configuration (TRUSTED_PROXY_HEADER: required in production)');
+  }
   const origins = data.ALLOWED_ORIGINS ?? DEV_ORIGINS;
 
   return {

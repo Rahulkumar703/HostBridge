@@ -65,9 +65,16 @@ describe('loadConfig', () => {
       ...valid,
       NODE_ENV: 'production',
       ALLOWED_ORIGINS: 'app://hostbridge',
+      TRUSTED_PROXY_HEADER: 'x-real-ip',
     });
     expect(config.allowedOrigins).toEqual(['app://hostbridge']);
     expect(config.allowedOrigins).not.toContain('http://localhost:5173');
+  });
+
+  it('requires a trusted proxy header in production (shared rate-limit bucket otherwise)', () => {
+    expect(() =>
+      loadConfig({ ...valid, NODE_ENV: 'production', ALLOWED_ORIGINS: 'app://hostbridge' }),
+    ).toThrow(/TRUSTED_PROXY_HEADER/);
   });
 
   it('keeps the development origins as the default outside production', () => {
