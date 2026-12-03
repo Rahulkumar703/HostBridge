@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { ParticipantView } from '../realtime/types';
-import { ExpandIcon } from './Icons';
+import { ExpandIcon, ScreenIcon } from './Icons';
 
 /** Fills the whole window with no border, radius or chrome while maximized. */
 const MAXIMIZED = 'fixed inset-0 z-30 !rounded-none !border-0 bg-black';
@@ -24,12 +24,15 @@ export function VideoTile({
   compact = false,
   maximized = false,
   onToggleMaximize,
+  share,
 }: {
   participant: ParticipantView;
   maximized?: boolean;
   onToggleMaximize?: () => void;
   /** Small square tile for the strip under a pinned screen share. */
   compact?: boolean;
+  /** Set when this person is sharing: clicking the tile pins (or unpins) their screen. */
+  share?: { watching: boolean; onToggle(): void };
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const track = participant.videoTrack;
@@ -66,6 +69,29 @@ export function VideoTile({
             {participant.name.slice(0, 1).toUpperCase()}
           </span>
         </div>
+      )}
+      {share && !maximized && (
+        <>
+          <button
+            type="button"
+            onClick={share.onToggle}
+            aria-pressed={share.watching}
+            aria-label={
+              share.watching
+                ? `Hide ${participant.name}'s screen`
+                : `Watch ${participant.name}'s screen`
+            }
+            title={share.watching ? 'Hide this screen' : 'Show this screen'}
+            className="absolute inset-0 z-[5] cursor-pointer rounded-[1.25rem]"
+          />
+          <span
+            aria-hidden
+            className={`pointer-events-none absolute top-2 left-2 z-[6] flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-semibold ${share.watching ? 'bg-accent text-accent-ink' : 'bg-black/70 text-accent'}`}
+          >
+            <ScreenIcon />
+            {compact ? '' : share.watching ? 'Showing' : 'Sharing'}
+          </span>
+        </>
       )}
       {onToggleMaximize && <ExpandButton maximized={maximized} onToggle={onToggleMaximize} />}
       <figcaption

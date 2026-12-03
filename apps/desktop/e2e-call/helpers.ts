@@ -83,7 +83,7 @@ export async function registerAccount(page: Page, name: string): Promise<void> {
   await page.getByRole('button', { name: 'Create an account' }).click();
   await page.getByLabel('Your name', { exact: true }).last().fill(name);
   await page.getByLabel('Email').fill(email);
-  await page.getByLabel('Password').fill('an-e2e-test-password');
+  await page.getByLabel('Password', { exact: true }).fill('an-e2e-test-password');
   await page.getByRole('button', { name: 'Create account' }).click();
   await expect(page.getByLabel(`Signed in as ${name}`)).toBeVisible({ timeout: 20_000 });
 }

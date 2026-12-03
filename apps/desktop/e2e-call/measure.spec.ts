@@ -1,5 +1,5 @@
 import { cpus, release, totalmem } from 'node:os';
-import { expect, test, type ElectronApplication } from '@playwright/test';
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { joinCall, launchClient, ownerCreatesRoom, type Client } from './helpers';
 
 // Resource measurements for the budgets in requirement.md section 5. Opt-in: slow, and the
@@ -120,5 +120,71 @@ test('first resource measurements: idle, 1:1 audio, 1:1 video', async () => {
     await measure(a.app, '1:1 video call (cameras on)', 30);
   } finally {
     await Promise.allSettled([a.app.close(), b.app.close()]);
+  }
+});
+
+test('viewer resource use with 1, 2 and 3 simultaneous shares (4 app instances)', async () => {
+  test.setTimeout(420_000);
+  const viewer = await launchClient();
+  const sharers = [await launchClient(), await launchClient(), await launchClient()];
+  const all = [viewer, ...sharers];
+  try {
+    console.log(
+      'MEASURE-ENV ' +
+        JSON.stringify({
+          cpu: cpus()[0]?.model.trim(),
+          logicalCores: cpus().length,
+          ramGb: Math.round((totalmem() / 1024 ** 3) * 10) / 10,
+          windows: release(),
+        }),
+    );
+    const code = await ownerCreatesRoom(viewer.page, 'Viewer');
+    const names = ['Sharer1', 'Sharer2', 'Sharer3'];
+    for (const [i, s] of sharers.entries()) await joinCall(s.page, names[i]!, code);
+    await expect(viewer.page.getByLabel(/^Video of /)).toHaveCount(4, { timeout: 30_000 });
+
+    const share = async (page: Page) => {
+      await page.getByRole('button', { name: 'Share screen' }).dispatchEvent('click');
+      const picker = page.getByRole('dialog', { name: 'Choose what to share' });
+      await picker.locator('ul button').first().click({ timeout: 15_000 });
+      await expect(page.getByRole('button', { name: 'Stop sharing', pressed: true })).toBeVisible({
+        timeout: 20_000,
+      });
+    };
+    const playing = async (name: string) => {
+      const video = viewer.page.getByLabel(`Screen share of ${name}`).locator('video');
+      await expect
+        .poll(() => video.evaluate((el: HTMLVideoElement) => el.videoWidth), { timeout: 30_000 })
+        .toBeGreaterThan(0);
+    };
+    const stopAllWatching = async () => {
+      while ((await viewer.page.getByRole('button', { name: 'Stop watching' }).count()) > 0) {
+        await viewer.page.getByRole('button', { name: 'Stop watching' }).first().click();
+      }
+    };
+
+    await share(sharers[0]!.page);
+    await playing('Sharer1'); // first share is auto-watched
+    await measure(viewer.app, 'group of 4 (cameras on), 1 share viewed', 30);
+
+    await share(sharers[1]!.page);
+    await viewer.page.getByRole('button', { name: "Watch Sharer2's screen" }).click();
+    await playing('Sharer2');
+    await measure(viewer.app, 'group of 4 (cameras on), 2 shares published, 2 viewed', 30);
+
+    await share(sharers[2]!.page);
+    await expect(viewer.page.getByRole('button', { name: "Watch Sharer3's screen" })).toBeVisible({
+      timeout: 30_000,
+    });
+    await measure(
+      viewer.app,
+      '3 shares published, 2 viewed (viewer cap is 2), third is an offer only',
+      30,
+    );
+
+    await stopAllWatching();
+    await measure(viewer.app, '3 shares published, 0 viewed', 30);
+  } finally {
+    await Promise.allSettled(all.map((c) => c.app.close()));
   }
 });

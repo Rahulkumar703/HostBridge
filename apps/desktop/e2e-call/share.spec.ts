@@ -50,7 +50,7 @@ test.describe('screen share between two app instances', () => {
     // to get the offer: text and a Watch button, and no share video until Watch is pressed.
     await expect(b.page.getByLabel('Screen share of Alice')).toBeVisible({ timeout: 20_000 });
     await b.page.getByRole('button', { name: 'Stop watching' }).click();
-    await expect(b.page.getByText('Alice is sharing their screen')).toBeVisible({
+    await expect(b.page.getByRole('button', { name: "Watch Alice's screen" })).toBeVisible({
       timeout: 15_000,
     });
     await expect(b.page.getByLabel('Screen share of Alice')).toHaveCount(0);
@@ -80,7 +80,7 @@ test.describe('screen share between two app instances', () => {
     // Owner stops: the tile and the offer disappear.
     await a.page.getByRole('button', { name: 'Stop sharing', pressed: true }).click();
     await expect(b.page.getByLabel('Screen share of Alice')).toHaveCount(0, { timeout: 15_000 });
-    await expect(b.page.getByText('Alice is sharing their screen')).toHaveCount(0);
+    await expect(b.page.getByRole('button', { name: "Watch Alice's screen" })).toHaveCount(0);
     await expect(a.page.getByRole('button', { name: 'Share screen' })).toBeVisible();
 
     // Share again, then leave while sharing: no live capture track may remain.

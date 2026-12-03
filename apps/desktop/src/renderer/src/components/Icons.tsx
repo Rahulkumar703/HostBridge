@@ -93,6 +93,34 @@ export function GearIcon() {
   );
 }
 
+/** An eye; `off` draws a slash through it (password is currently visible). */
+export function EyeIcon({ off = false }: { off?: boolean }) {
+  return (
+    <Svg>
+      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
+      <circle cx="12" cy="12" r="3" />
+      {off && <path d="M4 4l16 16" />}
+    </Svg>
+  );
+}
+
+export function CloseIcon() {
+  return (
+    <Svg>
+      <path d="M6 6l12 12M18 6L6 18" />
+    </Svg>
+  );
+}
+
+export function ShieldIcon({ off = false }: { off?: boolean }) {
+  return (
+    <Svg>
+      <path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z" />
+      {off && <path d="M4 4l16 16" />}
+    </Svg>
+  );
+}
+
 export function UsersIcon() {
   return (
     <Svg>

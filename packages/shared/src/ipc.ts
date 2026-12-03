@@ -13,7 +13,11 @@ export const IPC = {
   copyText: 'clipboard:copyText',
   getKeymap: 'keymap:get',
   setShortcut: 'keymap:set',
+  setContentProtection: 'app:setContentProtection',
 } as const;
+
+/** On or off for hiding the window from screen capture. Returns the state now in effect. */
+export const contentProtectionPayloadSchema = z.boolean();
 
 /** Anything with a `parse` method that throws on invalid input (a Zod schema fits). */
 export interface Schema<T> {
@@ -74,6 +78,8 @@ export const selectCaptureSourceResultSchema = z.boolean();
 export interface HostBridgeApi {
   getAppInfo(): Promise<AppInfo>;
   getConfig(): Promise<AppConfig>;
+  /** Hides or shows this window in screen capture. Resolves the state now in effect. */
+  setContentProtection(enabled: boolean): Promise<boolean>;
   saveRefreshToken(token: string): Promise<boolean>;
   loadRefreshToken(): Promise<string | null>;
   clearRefreshToken(): Promise<void>;

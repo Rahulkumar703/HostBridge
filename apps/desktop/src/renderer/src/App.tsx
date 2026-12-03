@@ -19,6 +19,7 @@ import {
   GearIcon,
   LockIcon,
   LogoMark,
+  ShieldIcon,
   UsersIcon,
   VideoPlusIcon,
 } from './components/Icons';
@@ -185,6 +186,16 @@ export default function App({ session, auth, rooms }: AppProps) {
     await joinRoom(code, '');
   }
 
+  async function toggleContentProtection() {
+    if (!info) return;
+    try {
+      const enabled = await window.hostbridge.setContentProtection(!info.contentProtection);
+      setInfo({ ...info, contentProtection: enabled });
+    } catch {
+      // the previous state stays
+    }
+  }
+
   async function leaveAndSignOut() {
     await session.leave();
     await auth.logout();
@@ -199,22 +210,10 @@ export default function App({ session, auth, rooms }: AppProps) {
       }
     >
       <header className="flex shrink-0 items-center justify-between gap-4">
-        {showAuth && !inCall && account.status !== 'signedIn' ? (
-          <button
-            type="button"
-            onClick={() => setShowAuth(false)}
-            aria-label="Back to join a call"
-            title="Back"
-            className="ctl h-11 w-11"
-          >
-            <BackIcon />
-          </button>
-        ) : (
-          <div className="flex items-center gap-3">
-            <LogoMark />
-            <h1 className="text-lg font-semibold tracking-tight">HostBridge</h1>
-          </div>
-        )}
+        <div className="flex items-center gap-3">
+          <LogoMark />
+          <h1 className="text-lg font-semibold tracking-tight">HostBridge</h1>
+        </div>
         <div className="flex items-center gap-3 text-sm">
           {inCall && (
             <button
@@ -244,6 +243,27 @@ export default function App({ session, auth, rooms }: AppProps) {
               className={`ctl h-11 w-11 ${participantsOpen ? 'ctl-on' : ''}`}
             >
               <UsersIcon />
+            </button>
+          )}
+          {info && (
+            <button
+              type="button"
+              onClick={() => {
+                setSettingsTab('privacy');
+                setSettingsOpen(true);
+              }}
+              aria-label={
+                info.contentProtection
+                  ? 'Hidden from screen capture. Open privacy settings'
+                  : 'Visible in screen capture. Open privacy settings'
+              }
+              title={
+                info.contentProtection ? 'Hidden from screen capture' : 'Visible in screen capture'
+              }
+              className={`pill gap-1.5 px-2.5 py-1 text-xs ${info.contentProtection ? 'text-ok' : 'text-danger'}`}
+            >
+              <ShieldIcon off={!info.contentProtection} />
+              <span>{info.contentProtection ? 'Hidden' : 'Visible'}</span>
             </button>
           )}
           {account.status === 'signedIn' && account.user ? (
@@ -325,7 +345,18 @@ export default function App({ session, auth, rooms }: AppProps) {
           onLeave={() => void session.leave()}
         />
       ) : (
-        <div className="flex min-h-0 flex-1 overflow-y-auto [scrollbar-width:none]">
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-width:none]">
+          {account.status !== 'signedIn' && showAuth && (
+            <button
+              type="button"
+              onClick={() => setShowAuth(false)}
+              aria-label="Back to join a call"
+              className="btn btn-secondary shrink-0 gap-2 self-start px-4 py-2"
+            >
+              <BackIcon />
+              Back
+            </button>
+          )}
           {account.status !== 'signedIn' && showAuth ? (
             <div className="m-auto grid w-full justify-items-center gap-4 short:gap-2">
               <AuthForm
@@ -430,6 +461,7 @@ export default function App({ session, auth, rooms }: AppProps) {
           }
           onToggleMicrophone={() => void session.toggleMicrophone()}
           onToggleCamera={() => void session.toggleCamera()}
+          onToggleContentProtection={() => void toggleContentProtection()}
           onSignOut={() => {
             setSettingsOpen(false);
             void leaveAndSignOut();

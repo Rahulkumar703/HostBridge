@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import type { CallState } from '../realtime/types';
+import { useEffect, useRef, useState } from 'react';
+import { MAX_WATCHED_SHARES, type CallState, type ParticipantView } from '../realtime/types';
 import { describeStatus } from '../realtime/errorMessages';
 import { CameraIcon, MicIcon, PhoneDownIcon, ScreenIcon, CheckIcon, CopyIcon } from './Icons';
 import { isStaged } from './layout';
@@ -77,8 +77,37 @@ export function CallView({
   const active = awake && !locked;
   const sharers = remote.filter((participant) => participant.shareAvailable);
   const watched = sharers.filter((participant) => participant.shareTrack);
-  const offers = sharers.filter((participant) => !participant.shareTrack);
   const staged = isStaged(state);
+
+  /** Click a sharer to show their screen; at the limit the one watched longest makes room. */
+  function toggleShare(participant: ParticipantView) {
+    if (participant.shareTrack) {
+      onUnwatch(participant.id);
+      return;
+    }
+    if (state.watching.length >= MAX_WATCHED_SHARES) {
+      const oldest = state.watching[0];
+      if (oldest !== undefined) onUnwatch(oldest);
+    }
+    onWatch(participant.id);
+  }
+  const shareFor = (participant: ParticipantView) =>
+    participant.shareAvailable && !participant.isLocal
+      ? { watching: participant.shareTrack !== null, onToggle: () => toggleShare(participant) }
+      : undefined;
+
+  // A short info line when someone starts sharing (instead of a standing "Watch" prompt).
+  const [notice, setNotice] = useState<string | null>(null);
+  const knownSharers = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const now = new Set(sharers.map((participant) => participant.id));
+    const started = sharers.find((participant) => !knownSharers.current.has(participant.id));
+    knownSharers.current = now;
+    if (!started) return;
+    setNotice(`${started.name} started sharing their screen`);
+    const timer = setTimeout(() => setNotice(null), 6000);
+    return () => clearTimeout(timer);
+  }, [sharers]);
   const count = state.participants.length;
 
   return (
@@ -126,22 +155,13 @@ export function CallView({
         </p>
       )}
 
-      {offers.length > 0 && !locked && (
-        <div aria-label="Screen shares" className="absolute top-14 left-1 z-30 grid gap-2">
-          {offers.map((participant) => (
-            <div key={participant.id} className="card flex items-center gap-4 px-4 py-2">
-              <span className="truncate">{participant.name} is sharing their screen</span>
-              <button
-                type="button"
-                onClick={() => onWatch(participant.id)}
-                aria-label={`Watch ${participant.name}'s screen`}
-                className="btn btn-secondary px-4 py-1.5"
-              >
-                Watch
-              </button>
-            </div>
-          ))}
-        </div>
+      {notice && !locked && (
+        <p
+          aria-live="polite"
+          className="pill pointer-events-none absolute top-2 left-1/2 z-30 -translate-x-1/2 animate-rise"
+        >
+          {notice}
+        </p>
       )}
 
       {staged ? (
@@ -188,6 +208,7 @@ export function CallView({
                   compact
                   maximized={maxKey === `cam:${participant.id}`}
                   onToggleMaximize={() => toggleMax(`cam:${participant.id}`)}
+                  share={shareFor(participant)}
                 />
               ))}
             </aside>
@@ -201,6 +222,7 @@ export function CallView({
               participant={participant}
               maximized={maxKey === `cam:${participant.id}`}
               onToggleMaximize={() => toggleMax(`cam:${participant.id}`)}
+              share={shareFor(participant)}
             />
           ))}
         </div>

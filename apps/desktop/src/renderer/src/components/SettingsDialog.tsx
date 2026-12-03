@@ -3,12 +3,14 @@ import type { AppInfo } from '@hostbridge/shared';
 import type { RoomsApi } from '../api/roomsClient';
 import type { CallState, DeviceKind, DeviceLists, VideoResolution } from '../realtime/types';
 import type { Keymap, KeymapAction, SetShortcutResult } from '@hostbridge/shared';
+import { CloseIcon } from './Icons';
 import { KeyMapping } from './KeyMapping';
 import { Dropdown, type DropdownOption } from './Dropdown';
 import { MyRooms } from './MyRooms';
 import { OwnerPanel } from './OwnerPanel';
 
-export type SettingsTab = 'audio' | 'video' | 'profile' | 'myrooms' | 'room' | 'keys' | 'about';
+export type SettingsTab =
+  'audio' | 'video' | 'privacy' | 'profile' | 'myrooms' | 'room' | 'keys' | 'about';
 
 interface SettingsDialogProps {
   state: CallState;
@@ -44,6 +46,7 @@ interface SettingsDialogProps {
   initialTab?: SettingsTab;
   onToggleMicrophone(): void;
   onToggleCamera(): void;
+  onToggleContentProtection(): void;
   onSignOut(): void;
   onClose(): void;
 }
@@ -115,6 +118,7 @@ export function SettingsDialog({
   initialTab = 'audio',
   onToggleMicrophone,
   onToggleCamera,
+  onToggleContentProtection,
   onSignOut,
   onClose,
 }: SettingsDialogProps) {
@@ -147,6 +151,7 @@ export function SettingsDialog({
   const tabs: Array<{ id: SettingsTab; label: string }> = [
     { id: 'audio', label: 'Audio' },
     { id: 'video', label: 'Video' },
+    { id: 'privacy', label: 'Privacy' },
     ...(user ? [{ id: 'profile' as const, label: 'Profile' }] : []),
     ...(myRooms ? [{ id: 'myrooms' as const, label: 'My rooms' }] : []),
     ...(owner ? [{ id: 'room' as const, label: 'Room controls' }] : []),
@@ -195,8 +200,14 @@ export function SettingsDialog({
             <h2 className="text-2xl font-semibold tracking-tight">
               {tabs.find((item) => item.id === tab)?.label}
             </h2>
-            <button type="button" onClick={onClose} className="btn btn-secondary">
-              Close
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close"
+              title="Close"
+              className="ctl h-10 w-10 shrink-0"
+            >
+              <CloseIcon />
             </button>
           </div>
 
@@ -247,6 +258,20 @@ export function SettingsDialog({
               />
               <p className="text-sm text-muted">
                 Your own video is shown mirrored to you. Others see it the normal way round.
+              </p>
+            </>
+          )}
+
+          {tab === 'privacy' && (
+            <>
+              <Switch
+                label="Hide from screen capture"
+                hint="Other people cannot see this window in a screen share or recording."
+                on={info?.contentProtection ?? true}
+                onChange={onToggleContentProtection}
+              />
+              <p className="text-sm text-muted">
+                Turn this off if you need to show this window in a screen share.
               </p>
             </>
           )}

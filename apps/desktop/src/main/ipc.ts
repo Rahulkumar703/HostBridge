@@ -10,6 +10,7 @@ import {
 import {
   APP_NAME,
   captureSourceIdSchema,
+  contentProtectionPayloadSchema,
   copyTextSchema,
   IPC,
   noPayloadSchema,
@@ -62,9 +63,10 @@ function registerCapture(win: BrowserWindow): void {
     });
     const sources = found
       .filter((s) => s.id !== own && !s.thumbnail.isEmpty())
+      .slice(0, 100) // the bridge schema allows at most 100 sources
       .map((s) => ({
         id: s.id,
-        name: s.name,
+        name: s.name.slice(0, 500), // window titles can be set by web pages; keep within the schema
         kind: s.id.startsWith('screen:') ? ('screen' as const) : ('window' as const),
         thumbnail: s.thumbnail.toDataURL(),
       }));
@@ -77,7 +79,12 @@ function registerCapture(win: BrowserWindow): void {
   // Grants only the stored one-time selection, video only. Anything else is denied.
   session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
     const picked = selection.take();
-    if (!picked || !isTrustedUrl(request.securityOrigin, getDevUrl(app.isPackaged))) {
+    const fromMainFrame = request.frame === win.webContents.mainFrame;
+    if (
+      !picked ||
+      !fromMainFrame ||
+      !isTrustedUrl(request.securityOrigin, getDevUrl(app.isPackaged))
+    ) {
       callback(null);
       return;
     }
@@ -97,6 +104,11 @@ export function registerIpcHandlers(
     platform: process.platform,
     contentProtection: win.isContentProtected(),
   }));
+
+  handle(win, IPC.setContentProtection, contentProtectionPayloadSchema, (enabled) => {
+    win.setContentProtection(enabled);
+    return win.isContentProtected();
+  });
 
   handle(win, IPC.getConfig, noPayloadSchema, () => ({
     apiUrl: config.apiUrl,

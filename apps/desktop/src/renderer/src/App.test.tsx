@@ -114,6 +114,7 @@ function setBridge(overrides: Partial<HostBridgeApi> = {}): void {
     listCaptureSources: async () => [],
     selectCaptureSource: async () => true,
     copyText: async () => undefined,
+    setContentProtection: async (enabled: boolean) => enabled,
     getKeymap: vi.fn(async () => ({ ...DEFAULT_KEYMAP })),
     setShortcut: vi.fn(async () => ({ ok: true as const, keymap: { ...DEFAULT_KEYMAP } })),
     ...overrides,

@@ -7,6 +7,7 @@ import {
 } from '@hostbridge/shared';
 import { describeAuthError } from '../auth/authMessages';
 import type { AuthErrorKind } from '../auth/authSession';
+import { EyeIcon } from './Icons';
 
 interface AuthFormProps {
   busy: boolean;
@@ -114,15 +115,17 @@ export function AuthForm({ busy, error, onLogin, onRegister }: AuthFormProps) {
             onChange={(event) => setPassword(event.target.value)}
             autoComplete={register ? 'new-password' : 'current-password'}
             aria-describedby={register ? 'password-hint' : undefined}
-            className="field pr-20"
+            className="field pr-14"
           />
           <button
             type="button"
             onClick={() => setReveal(!reveal)}
             aria-pressed={reveal}
-            className="absolute top-1/2 right-4 -translate-y-1/2 text-xs font-semibold tracking-wider text-accent uppercase"
+            aria-label="Show password"
+            title={reveal ? 'Hide password' : 'Show password'}
+            className="absolute top-1/2 right-3 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full text-accent"
           >
-            {reveal ? 'Hide' : 'Show'}
+            <EyeIcon off={reveal} />
           </button>
         </div>
         {register && (

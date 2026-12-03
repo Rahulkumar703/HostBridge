@@ -3,6 +3,7 @@ import {
   appConfigSchema,
   appInfoSchema,
   captureSourceIdSchema,
+  contentProtectionPayloadSchema,
   copyTextSchema,
   captureSourcesResultSchema,
   selectCaptureSourceResultSchema,
@@ -20,6 +21,13 @@ import {
 const api: HostBridgeApi = {
   getAppInfo: async () => appInfoSchema.parse(await ipcRenderer.invoke(IPC.getAppInfo)),
   getConfig: async () => appConfigSchema.parse(await ipcRenderer.invoke(IPC.getConfig)),
+  setContentProtection: async (enabled) =>
+    contentProtectionPayloadSchema.parse(
+      await ipcRenderer.invoke(
+        IPC.setContentProtection,
+        contentProtectionPayloadSchema.parse(enabled),
+      ),
+    ),
   saveRefreshToken: async (token) =>
     saveRefreshTokenResultSchema.parse(
       await ipcRenderer.invoke(IPC.saveRefreshToken, refreshTokenPayloadSchema.parse(token)),
