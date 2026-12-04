@@ -1,3 +1,4 @@
+import { formatRoomCode } from '@hostbridge/shared';
 import { useCallback, useEffect, useState } from 'react';
 import type { MyRoom } from '@hostbridge/shared';
 import type { RoomsApi } from '../api/roomsClient';
@@ -81,7 +82,7 @@ export function MyRooms({
             className="flex flex-wrap items-center justify-between gap-3 rounded-field border border-line bg-bg p-4 shadow-inset"
           >
             <div>
-              <p className="font-mono tracking-widest text-accent">{room.code}</p>
+              <p className="font-mono tracking-widest text-accent">{formatRoomCode(room.code)}</p>
               <p className="text-sm text-muted">
                 {room.code === currentCode ? 'You are in this room · ' : ''}
                 {expiresText(room.expiresAt)}
@@ -95,7 +96,7 @@ export function MyRooms({
                   onClick={() => void end(room.code)}
                   className="btn btn-danger px-4 py-2"
                 >
-                  Yes, end {room.code}
+                  Yes, end {formatRoomCode(room.code)}
                 </button>
                 <button
                   type="button"
@@ -111,7 +112,7 @@ export function MyRooms({
                   <button
                     type="button"
                     onClick={() => onJoin(room.code)}
-                    aria-label={`Join room ${room.code}`}
+                    aria-label={`Join room ${formatRoomCode(room.code)}`}
                     className="btn btn-primary px-4 py-2"
                   >
                     Join
@@ -120,7 +121,7 @@ export function MyRooms({
                 <button
                   type="button"
                   onClick={() => setConfirming(room.code)}
-                  aria-label={`End room ${room.code}`}
+                  aria-label={`End room ${formatRoomCode(room.code)}`}
                   className="btn btn-secondary px-4 py-2"
                 >
                   End

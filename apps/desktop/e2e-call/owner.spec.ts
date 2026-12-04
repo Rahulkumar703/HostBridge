@@ -40,7 +40,7 @@ test.describe('room owner controls with real LiveKit', () => {
   test('ending the room tells everyone and refuses new joins', async () => {
     const code = await ownerCreatesRoom(a.page, 'Alice');
     await joinCall(b.page, 'Gus', code);
-    await expect(a.page.getByLabel(/^Video of /)).toHaveCount(2, { timeout: 20_000 });
+    await expect(a.page.getByLabel(/^(Video of |Your video)/)).toHaveCount(2, { timeout: 20_000 });
 
     await a.page.getByRole('button', { name: /^Signed in as/ }).click();
     await a.page.getByRole('tab', { name: 'Room controls' }).click();

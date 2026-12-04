@@ -32,6 +32,12 @@ const config = loadRuntimeConfig({
   MAIN_VITE_LIVEKIT_URL: import.meta.env.MAIN_VITE_LIVEKIT_URL,
 });
 
+// Keep the data folder (sign-in, key map, window settings) exactly where earlier versions put it,
+// whatever the installed package is called (D-31). A launch with its own profile folder (tests) keeps it.
+if (!app.commandLine.hasSwitch('user-data-dir')) {
+  app.setPath('userData', join(app.getPath('appData'), '@hostbridge', 'desktop'));
+}
+
 // Single instance (FR-07): a second launch focuses the existing window.
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -99,7 +105,12 @@ if (!app.requestSingleInstanceLock()) {
     powerMonitor.on('unlock-screen', refreshShortcuts);
     // hostbridge://join/<code> links (D-10). Registered only in the installed app, so a dev run
     // never takes over the link from the real one.
-    if (app.isPackaged) app.setAsDefaultProtocolClient(APP_LINK_SCHEME);
+    // The "--" in front of the link tells Chromium that nothing after it is a switch, so a crafted link
+    // with a quote and a switch in it (checked by experiment, 2026-12-05) cannot add switches to the
+    // launch. A test or dev launch with its own profile folder never takes the link over.
+    if (app.isPackaged && !app.commandLine.hasSwitch('user-data-dir')) {
+      app.setAsDefaultProtocolClient(APP_LINK_SCHEME, process.execPath, ['--']);
+    }
     const win = mainWindow;
     appLinks = createAppLinkService((code) => win.webContents.send(IPC.joinLink, code));
     appLinks.handleArgv(process.argv); // the link that started the app, if any

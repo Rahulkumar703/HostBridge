@@ -35,3 +35,20 @@ export function generateRoomCode(randomBytes: RandomBytes = webCryptoBytes): Roo
   }
   return code;
 }
+
+/**
+ * A code as it is shown to people, in groups of 3, 4 and 3 like Google Meet: `RERWSNVQ5B` becomes
+ * `RER-WSNV-Q5B`. Display only: the API always gets the plain code (see `plainRoomCode`). Anything
+ * that is not a letter or digit is ignored, and a partly typed code is grouped as far as it goes.
+ */
+export function formatRoomCode(input: string): string {
+  const code = plainRoomCode(input);
+  return [code.slice(0, 3), code.slice(3, 7), code.slice(7)]
+    .filter((part) => part !== '')
+    .join('-');
+}
+
+/** The code as the API wants it: upper case, no hyphens, spaces or other marks. */
+export function plainRoomCode(input: string): string {
+  return input.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+}

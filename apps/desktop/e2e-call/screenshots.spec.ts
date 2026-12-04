@@ -39,7 +39,7 @@ test('screenshots of the join screen and the call screen', async () => {
     await a.page.getByLabel('Room code').fill('');
     const code = await ownerCreatesRoom(a.page, 'Alice');
     await joinCall(b.page, 'Bob', code);
-    await expect(a.page.getByLabel(/^Video of /)).toHaveCount(2);
+    await expect(a.page.getByLabel(/^(Video of |Your video)/)).toHaveCount(2);
     const video = a.page.getByLabel('Video of Bob').locator('video');
     await expect
       .poll(() => video.evaluate((el: HTMLVideoElement) => el.videoWidth), { timeout: 20_000 })

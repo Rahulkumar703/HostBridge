@@ -93,7 +93,7 @@ test('first resource measurements: idle, 1:1 audio, 1:1 video', async () => {
     // 2. 1:1 call with both cameras off: audio only.
     const code = await ownerCreatesRoom(a.page, 'Alice');
     await joinCall(b.page, 'Bob', code);
-    await expect(a.page.getByLabel(/^Video of /)).toHaveCount(2);
+    await expect(a.page.getByLabel(/^(Video of |Your video)/)).toHaveCount(2);
     for (const client of [a, b]) {
       await client.page.getByRole('button', { name: 'Turn camera off' }).click();
       await expect(client.page.getByRole('button', { name: 'Turn camera on' })).toHaveAttribute(
@@ -141,7 +141,9 @@ test('viewer resource use with 1, 2 and 3 simultaneous shares (4 app instances)'
     const code = await ownerCreatesRoom(viewer.page, 'Viewer');
     const names = ['Sharer1', 'Sharer2', 'Sharer3'];
     for (const [i, s] of sharers.entries()) await joinCall(s.page, names[i]!, code);
-    await expect(viewer.page.getByLabel(/^Video of /)).toHaveCount(4, { timeout: 30_000 });
+    await expect(viewer.page.getByLabel(/^(Video of |Your video)/)).toHaveCount(4, {
+      timeout: 30_000,
+    });
 
     const share = async (page: Page) => {
       await page.getByRole('button', { name: 'Share screen' }).dispatchEvent('click');

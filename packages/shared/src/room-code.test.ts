@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from './constants';
-import { generateRoomCode, roomCodeSchema } from './room-code';
+import { formatRoomCode, generateRoomCode, plainRoomCode, roomCodeSchema } from './room-code';
 
 describe('room code', () => {
   it('uses a 31-symbol alphabet without look-alike characters', () => {
@@ -81,5 +81,39 @@ describe('generateRoomCode', () => {
     } finally {
       if (original) Object.defineProperty(globalThis, 'crypto', original);
     }
+  });
+});
+
+describe('room code display (3-4-3, like Meet)', () => {
+  it('groups a full code with two hyphens', () => {
+    expect(formatRoomCode('RERWSNVQ5B')).toBe('RER-WSNV-Q5B');
+  });
+
+  it('groups a partly typed code as far as it goes', () => {
+    expect(formatRoomCode('')).toBe('');
+    expect(formatRoomCode('RE')).toBe('RE');
+    expect(formatRoomCode('RERW')).toBe('RER-W');
+    expect(formatRoomCode('RERWSNV')).toBe('RER-WSNV');
+    expect(formatRoomCode('RERWSNVQ')).toBe('RER-WSNV-Q');
+  });
+
+  it('accepts what people paste: hyphens, spaces, lower case', () => {
+    expect(formatRoomCode('rer-wsnv-q5b')).toBe('RER-WSNV-Q5B');
+    expect(formatRoomCode(' rer wsnv q5b ')).toBe('RER-WSNV-Q5B');
+  });
+
+  it('a displayed code goes back to the plain code the API wants, and is valid', () => {
+    for (let i = 0; i < 20; i++) {
+      const code = generateRoomCode();
+      const shown = formatRoomCode(code);
+      expect(shown).toMatch(/^[A-Z0-9]{3}-[A-Z0-9]{4}-[A-Z0-9]{3}$/);
+      expect(plainRoomCode(shown)).toBe(code);
+      expect(roomCodeSchema.safeParse(plainRoomCode(shown)).success).toBe(true);
+    }
+  });
+
+  it('keeps a too-long code visibly too long, so it is still refused', () => {
+    expect(formatRoomCode('RERWSNVQ5BX')).toBe('RER-WSNV-Q5BX');
+    expect(roomCodeSchema.safeParse(plainRoomCode('RER-WSNV-Q5BX')).success).toBe(false);
   });
 });

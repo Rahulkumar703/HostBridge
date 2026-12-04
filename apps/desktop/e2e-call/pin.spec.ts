@@ -20,7 +20,7 @@ test.describe('pinning people in the real app', () => {
     await expect(a.page.getByRole('button', { name: /participants/i })).toHaveCount(0);
 
     await joinCall(b.page, 'Bob', code);
-    await expect(a.page.getByLabel(/^Video of /)).toHaveCount(2);
+    await expect(a.page.getByLabel(/^(Video of |Your video)/)).toHaveCount(2);
 
     // The participants icon appears for both, and the tile has a Pin button on hover.
     await expect(a.page.getByRole('button', { name: 'Show participants (2)' })).toBeVisible();
@@ -34,7 +34,7 @@ test.describe('pinning people in the real app', () => {
     const big = await stage.getByLabel('Video of Bob').boundingBox();
     const small = await a.page
       .getByRole('complementary', { name: 'Participants' })
-      .getByLabel(/^Video of Alice/)
+      .getByLabel(/^Your video, Alice/)
       .boundingBox();
     expect(big!.width).toBeGreaterThan(small!.width * 2);
 
@@ -47,7 +47,7 @@ test.describe('pinning people in the real app', () => {
     const people = a.page.getByRole('complementary', { name: 'Participants' });
     await expect(people).toContainText('Bob');
     await people.getByRole('button', { name: 'Pin Alice' }).click();
-    await expect(a.page.getByLabel('Pinned person').getByLabel(/^Video of Alice/)).toBeVisible();
+    await expect(a.page.getByLabel('Pinned person').getByLabel(/^Your video, Alice/)).toBeVisible();
 
     // The other person's view is not affected: pins are personal.
     await expect(b.page.getByLabel('Pinned person')).toHaveCount(0);

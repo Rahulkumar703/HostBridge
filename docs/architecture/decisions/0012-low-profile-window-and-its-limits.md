@@ -1,6 +1,6 @@
 # ADR-0012: The low-profile window, and the limits that go with it
 
-Status: **Proposed; the icon question is decided (option a, 2026-12-04); your reconfirmation of the capture default and your sign-off on the whole ADR are still open** (the project rules ask for an ADR and your approval for anything that weakens a security rule; see "What I need from you" below)
+Status: **Accepted 2026-12-05** (you answered: capture exclusion stays on by default so the window is excluded from screen share, and you kept your Task Manager picture; decisions D-35, D-23 to D-30)
 Date: 2026-12-04
 Requirements / decisions: FR-04, FR-06, FR-07, FR-09, FR-10, FR-11, PRIV-05, threat T13, D-02, D-03, D-04, D-06, D-19, D-22, D-23, D-24, D-25. Follows the independent security review of 2026-12-04 (finding 1). Builds on ADR-0006.
 
@@ -46,8 +46,8 @@ All rows in the table stay. They serve the original goal of an unobtrusive app a
 
 ### 3. What I need from you (the approval part)
 1. **The icon on `HostBridge.exe` (what Task Manager shows): DECIDED by you on 2026-12-04, option (a).** You chose to keep the Task Manager picture you supplied (`assets/hostbridge_taskmanager_icon.png`) and asked that I create no other icon for the app. I tried option (c) (a neutral glyph of our own, my recommendation) in an uncommitted build, then reverted it at your request; no drawn glyph is in the repository. The only icon files are conversions of the two pictures you gave me. **Recorded concern, for the project owner:** the supplied picture closely resembles the generic application icon Windows itself uses. If it is Microsoft's artwork, it is not ours to redistribute, and it can make the program look like a system component (limit 3). You are responsible for confirming you may use it; **revisit this before any public release or sharing of the installer.** The program stays named HostBridge everywhere, so limit 2 holds either way.
-2. **Capture exclusion on by default (D-04), still open.** Reconfirm that it stays on by default for everyone, with the visible pill and the switch. **[R]** keep it on; it is the product's privacy feature.
-3. **Your sign-off on the table and limits above** (still open) as the written position of the project.
+2. **Capture exclusion on by default (D-04): CONFIRMED by you on 2026-12-05.** Reconfirm that it stays on by default for everyone, with the visible pill and the switch. **[R]** keep it on; it is the product's privacy feature.
+3. **Your sign-off on the table and limits above: GIVEN 2026-12-05.** as the written position of the project.
 
 ## Alternatives considered
 - **Brand icon on the exe** (option b): simplest and most transparent; gives up the plain look in Task Manager. Not chosen.

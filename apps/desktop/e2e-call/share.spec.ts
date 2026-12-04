@@ -29,7 +29,7 @@ test.describe('screen share between two app instances', () => {
 
     const code = await ownerCreatesRoom(a.page, 'Alice');
     await joinCall(b.page, 'Bob', code);
-    await expect(a.page.getByLabel(/^Video of /)).toHaveCount(2);
+    await expect(a.page.getByLabel(/^(Video of |Your video)/)).toHaveCount(2);
 
     // Owner: Share screen -> picker -> first source.
     await a.page.getByRole('button', { name: 'Share screen' }).click();

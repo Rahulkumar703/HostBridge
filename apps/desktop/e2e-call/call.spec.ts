@@ -16,14 +16,16 @@ test.describe('two app instances in one call', () => {
 
   test('both join, see and hear each other, over UDP, and leaving stops every track', async () => {
     const code = await ownerCreatesRoom(a.page, 'Alice');
-    expect(code).toMatch(/^[2-9A-HJKMNP-Z]{10}$/);
+    // Shown in groups like Meet; the plain code (what the API uses) is the same without hyphens.
+    expect(code).toMatch(/^[2-9A-HJKMNP-Z]{3}-[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{3}$/);
+    expect(code.replace(/-/g, '')).toMatch(/^[2-9A-HJKMNP-Z]{10}$/);
     await expect(a.page.getByText('Waiting for others')).toBeVisible();
 
     await joinCall(b.page, 'Bob', code);
 
     // Each side sees two tiles and the other person's name.
     for (const page of [a.page, b.page]) {
-      await expect(page.getByLabel(/^Video of /)).toHaveCount(2);
+      await expect(page.getByLabel(/^(Video of |Your video)/)).toHaveCount(2);
     }
     await expect(a.page.getByLabel('Video of Bob')).toBeVisible();
     await expect(b.page.getByLabel('Video of Alice')).toBeVisible();
@@ -79,7 +81,7 @@ test.describe('two app instances in one call', () => {
     expect(tracksBefore).toBeGreaterThanOrEqual(2); // microphone and camera
     await b.page.getByRole('button', { name: 'Leave' }).click();
     await expect(b.page.getByLabel('Your name')).toBeVisible();
-    await expect(a.page.getByLabel(/^Video of /)).toHaveCount(1);
+    await expect(a.page.getByLabel(/^(Video of |Your video)/)).toHaveCount(1);
     await expect(a.page.getByText('Waiting for others')).toBeVisible();
 
     const live = await b.page.evaluate(
@@ -94,7 +96,7 @@ test.describe('two app instances in one call', () => {
   test('turning the camera off and on is visible and stops the track', async () => {
     const code = await ownerCreatesRoom(a.page, 'Alice');
     await joinCall(b.page, 'Bob', code);
-    await expect(a.page.getByLabel(/^Video of /)).toHaveCount(2);
+    await expect(a.page.getByLabel(/^(Video of |Your video)/)).toHaveCount(2);
 
     await a.page.getByRole('button', { name: 'Turn camera off' }).click();
     await expect(a.page.getByRole('button', { name: 'Turn camera on' })).toHaveAttribute(

@@ -193,7 +193,7 @@ describe('App shell', () => {
     setBridge({ takePendingJoinCode: async () => 'ABCDEFGH23' });
     renderApp();
     await settle();
-    expect(codeInput().value).toBe('ABCDEFGH23');
+    expect(codeInput().value).toBe('ABC-DEFG-H23'); // shown in groups, like Meet
     expect(session.join).not.toHaveBeenCalled();
   });
 
@@ -208,7 +208,7 @@ describe('App shell', () => {
     renderApp();
     await settle();
     act(() => deliver('KMNPQRST23'));
-    expect(codeInput().value).toBe('KMNPQRST23');
+    expect(codeInput().value).toBe('KMN-PQRS-T23');
     expect(session.join).not.toHaveBeenCalled();
   });
 
@@ -285,6 +285,27 @@ describe('App shell', () => {
 });
 
 describe('join form', () => {
+  it('shows the code in groups as it is typed, and sends the plain code to the call', async () => {
+    renderApp();
+    await settle();
+    fireEvent.change(nameInput(), { target: { value: 'Rahul' } });
+    fireEvent.change(codeInput(), { target: { value: 'abcdefgh23' } });
+    expect(codeInput().value).toBe('ABC-DEFG-H23');
+    fireEvent.click(joinButton());
+    await waitFor(() => expect(session.join).toHaveBeenCalledOnce());
+    expect(JSON.stringify(session.join.mock.calls[0])).toContain('"ABCDEFGH23"'); // no hyphens
+    expect(JSON.stringify(session.join.mock.calls[0])).not.toContain('-');
+  });
+
+  it('takes a pasted code with hyphens or spaces', async () => {
+    renderApp();
+    await settle();
+    fireEvent.change(nameInput(), { target: { value: 'Rahul' } });
+    fireEvent.change(codeInput(), { target: { value: ' abc-defg h23 ' } });
+    expect(codeInput().value).toBe('ABC-DEFG-H23');
+    expect(joinButton().disabled).toBe(false);
+  });
+
   it('keeps Join disabled until the name and a valid code are given', async () => {
     renderApp();
     await settle();
@@ -361,7 +382,7 @@ describe('call screen', () => {
   it('shows everyone, what is being sent, and a way to stop each', () => {
     renderApp();
     session.set(inCall());
-    expect(screen.getByLabelText('Video of Rahul (you)')).toBeTruthy();
+    expect(screen.getByLabelText('Your video, Rahul')).toBeTruthy();
     expect(screen.getByLabelText('Video of Sam')).toBeTruthy();
     expect(
       screen.getByRole('button', { name: 'Turn microphone off' }).getAttribute('aria-pressed'),
@@ -541,7 +562,7 @@ describe('call screen', () => {
     expect(stage.querySelector('figure[aria-label="Video of Sam"]')).toBeTruthy();
     // Everyone else goes to the side strip (you), and the pinned person is not repeated there.
     const strip = screen.getByLabelText('Participants');
-    expect(strip.querySelector('figure[aria-label="Video of Rahul (you)"]')).toBeTruthy();
+    expect(strip.querySelector('figure[aria-label="Your video, Rahul"]')).toBeTruthy();
     expect(strip.querySelector('figure[aria-label="Video of Sam"]')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Unpin Sam' }));
@@ -556,7 +577,7 @@ describe('call screen', () => {
     expect(
       screen
         .getByLabelText('Pinned person')
-        .querySelector('figure[aria-label="Video of Rahul (you)"]'),
+        .querySelector('figure[aria-label="Your video, Rahul"]'),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Unpin Rahul' }));
 
@@ -578,8 +599,8 @@ describe('call screen', () => {
 
     // The same sidebar as in the pinned layout: small video tiles of everyone, each with Pin.
     const sidebar = screen.getByLabelText('Participants');
-    for (const name of ['Rahul (you)', 'Sam', 'Mia']) {
-      expect(sidebar.querySelector(`figure[aria-label="Video of ${name}"]`)).toBeTruthy();
+    for (const label of ['Your video, Rahul', 'Video of Sam', 'Video of Mia']) {
+      expect(sidebar.querySelector(`figure[aria-label="${label}"]`)).toBeTruthy();
     }
     fireEvent.click(within(sidebar).getByRole('button', { name: 'Pin Mia' }));
 
@@ -747,11 +768,13 @@ describe('call screen', () => {
   it('marks your own tile with a separate (you) element, so a name cannot fake it', () => {
     renderApp();
     session.set(inCall({ participants: [person('Rahul', true), person('Sam (you)')] }));
-    const own = screen.getByLabelText('Video of Rahul (you)');
+    const own = screen.getByLabelText('Your video, Rahul');
     expect(own.querySelector('figcaption span')?.textContent).toBe('(you)');
-    // Someone else who calls themselves "Sam (you)" gets no (you) element.
+    // Someone else who calls themselves "Sam (you)" gets no (you) element, and a screen reader
+    // hears "Video of ...", never "Your video".
     const other = screen.getByLabelText('Video of Sam (you)');
     expect(other.querySelector('figcaption span')).toBeNull();
+    expect(other.getAttribute('aria-label')).not.toMatch(/^Your video/);
   });
 
   it('shows the lost connection and returns to the join form', () => {

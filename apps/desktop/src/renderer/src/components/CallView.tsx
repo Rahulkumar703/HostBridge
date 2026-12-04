@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { formatRoomCode } from '@hostbridge/shared';
 import { MAX_WATCHED_SHARES, type CallState, type ParticipantView } from '../realtime/types';
 import { describeStatus } from '../realtime/errorMessages';
 import { CameraIcon, MicIcon, PhoneDownIcon, ScreenIcon, CheckIcon, CopyIcon } from './Icons';
@@ -71,7 +72,7 @@ export function CallView({
 
   async function copyCode() {
     try {
-      await window.hostbridge.copyText(roomCode);
+      await window.hostbridge.copyText(formatRoomCode(roomCode)); // the code as shown
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -161,15 +162,18 @@ export function CallView({
       onKeyDown={wake}
       className="relative flex min-h-0 flex-1 flex-col"
     >
-      {/* Room code: a floating pill that fades with the control bar, so video gets the full height. */}
+      {/* Room code: a floating pill that fades with the control bar, so video gets the full height.
+          On a narrow window it sits above the control bar instead of beside it, so they never overlap. */}
       <div
-        className={`pointer-events-none absolute right-1 bottom-2 z-40 transition-opacity duration-300 focus-within:opacity-100 ${active ? 'opacity-100' : 'opacity-0'}`}
+        className={`pointer-events-none absolute right-1 bottom-2 z-40 transition-opacity duration-300 focus-within:opacity-100 max-[1000px]:bottom-[5.5rem] ${active ? 'opacity-100' : 'opacity-0'}`}
       >
         <p
           className={`pill relative ${active ? 'pointer-events-auto' : 'focus-within:pointer-events-auto'}`}
         >
           <span className="label">Room code</span>
-          <span className="font-mono tracking-widest text-accent select-all">{roomCode}</span>
+          <span className="font-mono tracking-widest text-accent select-all">
+            {formatRoomCode(roomCode)}
+          </span>
           <button
             type="button"
             onClick={() => void copyCode()}

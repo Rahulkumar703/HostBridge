@@ -1,5 +1,9 @@
 appId: com.hostbridge.app
 productName: HostBridge
+# The installer names the install folder after the package name ("@hostbridge/desktop"), which gave
+# "@hostbridgedesktop". This sets the packaged name only; the data folder is pinned in src/main/index.ts.
+extraMetadata:
+  name: HostBridge
 directories:
   output: release
 files:

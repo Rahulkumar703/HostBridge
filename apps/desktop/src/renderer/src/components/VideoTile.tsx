@@ -75,11 +75,15 @@ export function VideoTile({
     };
   }, [track]);
 
-  const label = participant.isLocal ? `${participant.name} (you)` : participant.name;
+  // Your own tile starts with "Your video", which no label of someone else can start with, so a
+  // participant cannot pass as you to a screen reader by putting "(you)" in their name.
+  const label = participant.isLocal
+    ? `Your video, ${participant.name}`
+    : `Video of ${participant.name}`;
 
   return (
     <figure
-      aria-label={`Video of ${label}`}
+      aria-label={label}
       className={`group card overflow-hidden rounded-[1.25rem] ${maximized ? MAXIMIZED : `relative ${compact ? 'h-24 w-full shrink-0' : 'h-full min-h-0 w-full'}`}`}
     >
       {track ? (

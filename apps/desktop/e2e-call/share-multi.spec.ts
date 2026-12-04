@@ -45,7 +45,9 @@ test.describe('several screen shares in one room (up to 4 app instances)', () =>
     ] as const) {
       await joinCall(c.page, name, code);
     }
-    await expect(carol!.page.getByLabel(/^Video of /)).toHaveCount(4, { timeout: 30_000 });
+    await expect(carol!.page.getByLabel(/^(Video of |Your video)/)).toHaveCount(4, {
+      timeout: 30_000,
+    });
 
     // Two sharers.
     await startShare(alice!.page);

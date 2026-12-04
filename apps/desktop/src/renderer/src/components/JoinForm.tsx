@@ -1,9 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { displayNameSchema, roomCodeSchema } from '@hostbridge/shared';
+import {
+  displayNameSchema,
+  formatRoomCode,
+  plainRoomCode,
+  roomCodeSchema,
+} from '@hostbridge/shared';
 
 /** Turns what a person types or pastes into the canonical code: upper case, no spaces or dashes. */
 export function normalizeCode(input: string): string {
-  return input.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  return plainRoomCode(input);
 }
 
 interface JoinFormProps {
@@ -28,7 +33,7 @@ export function JoinForm({
   const [touched, setTouched] = useState(false);
 
   useEffect(() => {
-    if (prefill) setRawCode(prefill.code);
+    if (prefill) setRawCode(formatRoomCode(prefill.code));
   }, [prefill]);
 
   const code = normalizeCode(rawCode);
@@ -72,7 +77,7 @@ export function JoinForm({
           <input
             id="room-code"
             value={rawCode}
-            onChange={(event) => setRawCode(event.target.value)}
+            onChange={(event) => setRawCode(formatRoomCode(event.target.value))}
             onBlur={() => setTouched(true)}
             autoComplete="off"
             spellCheck={false}

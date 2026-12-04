@@ -13,7 +13,7 @@ test.describe('call layout in the real app', () => {
 
   test('a maximized video fills the window below the title bar and covers the header', async () => {
     await ownerCreatesRoom(a.page, 'Alice');
-    const tile = a.page.getByLabel(/^Video of Alice/);
+    const tile = a.page.getByLabel(/^Your video, Alice/);
     await tile.hover();
     await a.page.getByRole('button', { name: 'Full window' }).click();
 
@@ -32,7 +32,9 @@ test.describe('call layout in the real app', () => {
       const under = document.elementFromPoint(20, bar + 20);
       const top = document.elementFromPoint(20, 10);
       return {
-        belowBarIsTile: !!under?.closest('figure[aria-label^="Video of"]'),
+        belowBarIsTile: !!under?.closest(
+          'figure[aria-label^="Video of"], figure[aria-label^="Your video"]',
+        ),
         aboveIsTitleBar: !!top?.closest('.titlebar-drag'),
       };
     }, titleBar);

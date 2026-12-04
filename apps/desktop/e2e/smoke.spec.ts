@@ -123,7 +123,7 @@ test('a join link fills in the join screen at start and while running, and never
     args: [appDir, profileArg(), `hostbridge://join/${code}`],
   });
   const page = await app.firstWindow();
-  await expect(page.getByLabel('Room code')).toHaveValue(code);
+  await expect(page.getByLabel('Room code')).toHaveValue('ABC-DEFG-H23');
 
   // A link that arrives while the app runs (what a second launch delivers), including a hostile one.
   await app.evaluate(({ app: electronApp }) => {
@@ -133,11 +133,11 @@ test('a join link fills in the join screen at start and while running, and never
     ]);
   });
   await page.waitForTimeout(300);
-  await expect(page.getByLabel('Room code')).toHaveValue(code); // refused: query string
+  await expect(page.getByLabel('Room code')).toHaveValue('ABC-DEFG-H23'); // refused: query string
   await app.evaluate(({ app: electronApp }) => {
     electronApp.emit('second-instance', {}, ['HostBridge.exe', 'hostbridge://join/KMNPQRST23']);
   });
-  await expect(page.getByLabel('Room code')).toHaveValue('KMNPQRST23');
+  await expect(page.getByLabel('Room code')).toHaveValue('KMN-PQRS-T23');
 
   // Still on the join screen: nothing joined by itself.
   await expect(page.getByRole('button', { name: /^Join/ })).toBeVisible();
