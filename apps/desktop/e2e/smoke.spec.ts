@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test';
@@ -120,6 +121,23 @@ test('a join link fills in the join screen at start and while running, and never
 
   // Still on the join screen: nothing joined by itself.
   await expect(page.getByRole('button', { name: /^Join/ })).toBeVisible();
+});
+
+test('opening the app again shows the already running, hidden window instead of a second one', async () => {
+  await app.firstWindow();
+  const isVisible = () =>
+    app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.isVisible());
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.hide());
+  expect(await isVisible()).toBe(false);
+
+  // What the Start Menu icon does: start the program again, with the same user data.
+  const again = packagedExe
+    ? spawnSync(packagedExe, [], { timeout: 30_000 })
+    : spawnSync(electronPath, [appDir], { timeout: 30_000 });
+  expect(again.status).toBe(0); // the second start ends by itself
+
+  await expect.poll(isVisible, { timeout: 10_000 }).toBe(true);
+  expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
 });
 
 test('main process state: one window, secure web preferences, capture exclusion on', async () => {
