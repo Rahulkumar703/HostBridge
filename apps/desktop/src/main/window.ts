@@ -12,6 +12,7 @@ export function createMainWindow(opacity = 1): BrowserWindow {
     minHeight: 420,
     show: false, // shown only after capture exclusion is applied
     skipTaskbar: true, // not in the taskbar (FR-07)
+    type: 'toolbar', // Windows tool window: also never listed in Alt+Tab (decision D-23)
     alwaysOnTop: true, // stays above other windows (product decision, 2026-12-03)
     title: 'HostBridge',
     // No window icon on purpose: Task Manager shows the window's icon, so the window uses the
