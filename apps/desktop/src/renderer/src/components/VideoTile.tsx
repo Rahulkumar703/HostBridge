@@ -25,8 +25,11 @@ export function VideoTile({
   maximized = false,
   onToggleMaximize,
   share,
+  hideLabel = false,
 }: {
   participant: ParticipantView;
+  /** The name label is not shown while the view is locked. */
+  hideLabel?: boolean;
   maximized?: boolean;
   onToggleMaximize?: () => void;
   /** Small square tile for the strip under a pinned screen share. */
@@ -94,13 +97,15 @@ export function VideoTile({
         </>
       )}
       {onToggleMaximize && <ExpandButton maximized={maximized} onToggle={onToggleMaximize} />}
-      <figcaption
-        className={`absolute rounded-full bg-black/60 font-medium backdrop-blur ${compact ? 'right-2 bottom-2 left-2 truncate px-2 py-0.5 text-xs' : 'bottom-3 left-3 px-3 py-1 text-sm'}`}
-      >
-        {participant.name}
-        {/* "(you)" is its own styled element, so another person cannot fake it with their name. */}
-        {participant.isLocal && <span className="ml-1 text-muted">(you)</span>}
-      </figcaption>
+      {!hideLabel && (
+        <figcaption
+          className={`absolute rounded-full bg-black/60 font-medium backdrop-blur ${compact ? 'right-2 bottom-2 left-2 truncate px-2 py-0.5 text-xs' : 'bottom-3 left-3 px-3 py-1 text-sm'}`}
+        >
+          {participant.name}
+          {/* "(you)" is its own styled element, so another person cannot fake it with their name. */}
+          {participant.isLocal && <span className="ml-1 text-muted">(you)</span>}
+        </figcaption>
+      )}
     </figure>
   );
 }

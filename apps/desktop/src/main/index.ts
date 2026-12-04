@@ -53,6 +53,7 @@ if (!app.requestSingleInstanceLock()) {
     registerAppProtocol();
     applySecurity(config);
     const settingsFile = join(app.getPath('userData'), 'window-settings.json');
+    const windowSettings = createWindowSettingsSink(settingsFile);
     mainWindow = createMainWindow(await loadOpacity(settingsFile));
     // Hide/show key (D-03). Start Menu launch also brings the window back (single instance).
     const toggle = registerToggleShortcut(mainWindow, globalShortcut, initialKeymap.toggleWindow);
@@ -63,6 +64,10 @@ if (!app.requestSingleInstanceLock()) {
       globalShortcut,
       (bounds) => screen.getDisplayMatching(bounds).workArea,
       initialKeymap,
+      (opacity) => {
+        windowSettings.saveOpacity(opacity);
+        win.webContents.send(IPC.opacityChanged, opacity); // the Settings slider follows
+      },
     );
     app.on('will-quit', windowKeys.unregister);
     // After sleep or a screen lock Windows may have dropped global keys: register them again.
@@ -92,7 +97,7 @@ if (!app.requestSingleInstanceLock()) {
       config,
       createSecureStore(join(app.getPath('userData'), 'session.bin'), safeStorage),
       keymap,
-      createWindowSettingsSink(settingsFile),
+      windowSettings,
       appLinks,
     ); // before the UI loads, so its first call has a handler
     loadMainWindow(mainWindow);

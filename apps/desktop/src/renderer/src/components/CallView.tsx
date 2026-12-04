@@ -209,6 +209,7 @@ export function CallView({
                   maximized={maxKey === `cam:${participant.id}`}
                   onToggleMaximize={() => toggleMax(`cam:${participant.id}`)}
                   share={shareFor(participant)}
+                  hideLabel={locked}
                 />
               ))}
             </aside>
@@ -223,6 +224,7 @@ export function CallView({
               maximized={maxKey === `cam:${participant.id}`}
               onToggleMaximize={() => toggleMax(`cam:${participant.id}`)}
               share={shareFor(participant)}
+              hideLabel={locked}
             />
           ))}
         </div>

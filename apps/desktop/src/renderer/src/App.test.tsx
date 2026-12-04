@@ -117,6 +117,7 @@ function setBridge(overrides: Partial<HostBridgeApi> = {}): void {
     copyText: async () => undefined,
     setContentProtection: async (enabled: boolean) => enabled,
     setOpacity: async (value: number) => value,
+    onOpacityChange: () => () => undefined,
     controlWindow: async () => undefined,
     getWindowState: async () => ({ maximized: false }),
     onWindowState: () => () => undefined,
@@ -332,6 +333,21 @@ describe('call screen', () => {
     expect(session.leave).toHaveBeenCalledTimes(1);
   });
 
+  it('hides the name labels while the view is locked and shows them again when unlocked', () => {
+    renderApp();
+    session.set(inCall());
+    expect(screen.getByText('Sam')).toBeTruthy();
+    expect(screen.getByText('(you)')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Lock view' }));
+    expect(screen.queryByText('Sam')).toBeNull();
+    expect(screen.queryByText('(you)')).toBeNull();
+    expect(screen.getByLabelText('Video of Sam')).toBeTruthy(); // still named for screen readers
+
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock view' }));
+    expect(screen.getByText('Sam')).toBeTruthy();
+  });
+
   it('shares through the picker, and watches a share only after Watch', async () => {
     setBridge({
       listCaptureSources: async () => [
@@ -358,6 +374,58 @@ describe('call screen', () => {
     expect(screen.getByText('Everyone can see your screen now')).toBeTruthy();
     fireEvent.click(screen.getAllByRole('button', { name: 'Stop sharing' })[0]!);
     expect(session.stopShare).toHaveBeenCalledTimes(1);
+  });
+
+  it('lists screens and app windows on separate tabs in the share picker', async () => {
+    const selectCaptureSource = vi.fn(async () => true);
+    const thumbnail = 'data:image/png;base64,AA';
+    setBridge({
+      selectCaptureSource,
+      listCaptureSources: async () => [
+        { id: 'screen:1:0', name: 'Screen 1', kind: 'screen', thumbnail },
+        { id: 'screen:2:0', name: 'Screen 2', kind: 'screen', thumbnail },
+        { id: 'window:7:0', name: 'Notes', kind: 'window', thumbnail },
+      ],
+    });
+    renderApp();
+    session.set(inCall());
+    fireEvent.click(screen.getByRole('button', { name: 'Share screen' }));
+
+    // Entire screen is the first tab and is open by default.
+    expect(await screen.findByRole('tab', { name: 'Entire screen' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Entire screen' }).getAttribute('aria-selected')).toBe(
+      'true',
+    );
+    expect(screen.getByRole('button', { name: /Screen 1/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Screen 2/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Notes/ })).toBeNull();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'App windows' }));
+    expect(screen.getByRole('tab', { name: 'App windows' }).getAttribute('aria-selected')).toBe(
+      'true',
+    );
+    expect(screen.queryByRole('button', { name: /Screen 1/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Notes/ }));
+    await waitFor(() => expect(selectCaptureSource).toHaveBeenCalledWith('window:7:0'));
+  });
+
+  it('says so when a share picker tab has nothing in it', async () => {
+    setBridge({
+      listCaptureSources: async () => [
+        {
+          id: 'screen:1:0',
+          name: 'Screen 1',
+          kind: 'screen',
+          thumbnail: 'data:image/png;base64,AA',
+        },
+      ],
+    });
+    renderApp();
+    session.set(inCall());
+    fireEvent.click(screen.getByRole('button', { name: 'Share screen' }));
+    await screen.findByRole('tab', { name: 'App windows' });
+    fireEvent.click(screen.getByRole('tab', { name: 'App windows' }));
+    expect(screen.getByText('No app windows were found.')).toBeTruthy();
   });
 
   it('pins a watched share, keeps people in a strip, and lets the strip collapse', () => {

@@ -57,6 +57,7 @@ test('starts with secure defaults and shows app info', async () => {
     'controlWindow',
     'getWindowState',
     'onWindowState',
+    'onOpacityChange',
     'takePendingJoinCode',
     'onJoinLink',
     'setOpacity',
@@ -91,11 +92,16 @@ test('opacity changes the real window, never below 30%, and the move keys are re
   expect(after).toBeCloseTo(0.5, 1);
 
   const registered = await app.evaluate(({ globalShortcut }) =>
-    ['Control+Alt+C', 'Control+Alt+S', 'Control+Alt+Left', 'Control+Alt+Down'].map((k) =>
-      globalShortcut.isRegistered(k),
-    ),
+    [
+      'Control+Alt+C',
+      'Control+Alt+S',
+      'Control+Alt+Left',
+      'Control+Alt+Down',
+      'Control+Alt+=',
+      'Control+Alt+-',
+    ].map((k) => globalShortcut.isRegistered(k)),
   );
-  expect(registered).toEqual([true, true, true, true]);
+  expect(registered).toEqual([true, true, true, true, true, true]);
 });
 
 test('a join link fills in the join screen at start and while running, and never joins', async () => {

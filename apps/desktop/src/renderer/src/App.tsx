@@ -133,6 +133,15 @@ export default function App({ session, auth, rooms }: AppProps) {
     };
   }, [inCall, connecting]);
 
+  // A shortcut changed the window opacity: the Settings slider follows.
+  useEffect(
+    () =>
+      window.hostbridge.onOpacityChange((opacity) =>
+        setInfo((current) => (current ? { ...current, opacity } : current)),
+      ),
+    [],
+  );
+
   // Closing or reloading the window must always release camera and microphone.
   useEffect(() => {
     const leave = () => void session.leave();

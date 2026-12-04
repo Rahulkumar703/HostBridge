@@ -20,6 +20,11 @@ const LABELS: Record<KeymapAction, { name: string; hint: string }> = {
   nudgeRight: { name: 'Move window right', hint: 'Works from any app.' },
   nudgeUp: { name: 'Move window up', hint: 'Works from any app.' },
   nudgeDown: { name: 'Move window down', hint: 'Works from any app.' },
+  opacityUp: { name: 'Window more solid', hint: 'Steps of 10%. Works from any app.' },
+  opacityDown: {
+    name: 'Window more transparent',
+    hint: 'Steps of 10%, down to 30%. Works from any app.',
+  },
 };
 
 const PROBLEMS: Record<'invalid' | 'duplicate' | 'unavailable', string> = {

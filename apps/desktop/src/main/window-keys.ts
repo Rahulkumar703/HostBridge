@@ -1,4 +1,5 @@
 import type { Keymap } from '@hostbridge/shared';
+import { stepOpacity } from './window-opacity';
 import { nextCorner, nextSize, nudge, type Rect } from './window-placement';
 
 /** The window actions that have a global key (the hide/show toggle has its own module). */
@@ -9,6 +10,8 @@ export const WINDOW_KEY_ACTIONS = [
   'nudgeRight',
   'nudgeUp',
   'nudgeDown',
+  'opacityUp',
+  'opacityDown',
 ] as const;
 export type WindowKeyAction = (typeof WINDOW_KEY_ACTIONS)[number];
 
@@ -26,6 +29,8 @@ interface MovableWindow {
   isMinimized(): boolean;
   getBounds(): Rect;
   setBounds(bounds: Rect): void;
+  getOpacity(): number;
+  setOpacity(opacity: number): void;
 }
 
 export interface WindowKeys {
@@ -37,8 +42,8 @@ export interface WindowKeys {
 }
 
 /**
- * Global keys that move and resize the window (D-21): next corner, next preset size, nudge in
- * four directions. They do nothing while the window is hidden or minimized. A key that another
+ * Global keys that move, resize and fade the window (D-21): next corner, next preset size, nudge in
+ * four directions, more or less opaque. They do nothing while the window is hidden or minimized. A key that another
  * app already owns is simply not registered; these keys are a convenience, not recovery (that is
  * the hide/show key's job).
  */
@@ -47,13 +52,22 @@ export function registerWindowKeys(
   registry: ShortcutRegistry,
   workAreaOf: (bounds: Rect) => Rect,
   keymap: Keymap,
+  onOpacityChange: (opacity: number) => void = () => undefined,
 ): WindowKeys {
   const apply = (move: (bounds: Rect, area: Rect) => Rect) => (): void => {
     if (!win.isVisible() || win.isMinimized()) return;
     const bounds = win.getBounds();
     win.setBounds(move(bounds, workAreaOf(bounds)));
   };
+  const changeOpacity = (direction: 1 | -1) => (): void => {
+    if (!win.isVisible() || win.isMinimized()) return;
+    const next = stepOpacity(win.getOpacity(), direction);
+    win.setOpacity(next);
+    onOpacityChange(next);
+  };
   const handlers: Record<WindowKeyAction, () => void> = {
+    opacityUp: changeOpacity(1),
+    opacityDown: changeOpacity(-1),
     moveToCorner: apply(nextCorner),
     cycleSize: apply(nextSize),
     nudgeLeft: apply((b, a) => nudge(b, a, -1, 0)),

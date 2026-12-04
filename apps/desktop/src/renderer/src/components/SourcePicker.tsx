@@ -7,10 +7,18 @@ interface SourcePickerProps {
   onClose(): void;
 }
 
+type PickerTab = CaptureSource['kind'];
+
+const TABS: Array<{ id: PickerTab; label: string; empty: string }> = [
+  { id: 'screen', label: 'Entire screen', empty: 'No screens were found.' },
+  { id: 'window', label: 'App windows', empty: 'No app windows were found.' },
+];
+
 /** The app's own screen/window picker. Capture only ever starts from a choice made here. */
 export function SourcePicker({ onChosen, onClose }: SourcePickerProps) {
   const [sources, setSources] = useState<CaptureSource[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const [tab, setTab] = useState<PickerTab>('screen');
 
   useEffect(() => {
     let cancelled = false;
@@ -26,6 +34,8 @@ export function SourcePicker({ onChosen, onClose }: SourcePickerProps) {
       cancelled = true;
     };
   }, []);
+
+  const shown = (sources ?? []).filter((source) => source.kind === tab);
 
   async function choose(id: string) {
     try {
@@ -65,9 +75,32 @@ export function SourcePicker({ onChosen, onClose }: SourcePickerProps) {
         {sources === null && !failed && (
           <p className="text-muted">Looking for screens and windows…</p>
         )}
-        {sources?.length === 0 && <p className="text-muted">Nothing to share was found.</p>}
-        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {sources?.map((source) => (
+        <div role="tablist" aria-label="What to share" className="flex gap-2">
+          {TABS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              id={`share-tab-${item.id}`}
+              aria-selected={tab === item.id}
+              aria-controls="share-tab-panel"
+              onClick={() => setTab(item.id)}
+              className={`rounded-field px-4 py-2 transition ${tab === item.id ? 'bg-surface-2 font-semibold text-accent shadow-raised' : 'text-muted hover:text-fg'}`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+        {shown.length === 0 && sources !== null && (
+          <p className="text-muted">{TABS.find((item) => item.id === tab)?.empty}</p>
+        )}
+        <ul
+          id="share-tab-panel"
+          role="tabpanel"
+          aria-labelledby={`share-tab-${tab}`}
+          className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+        >
+          {shown.map((source) => (
             <li key={source.id}>
               <button
                 type="button"
@@ -79,10 +112,7 @@ export function SourcePicker({ onChosen, onClose }: SourcePickerProps) {
                   alt=""
                   className="aspect-video w-full rounded-lg bg-surface-2 object-cover"
                 />
-                <span className="truncate px-1 text-sm">
-                  {source.kind === 'screen' ? 'Screen: ' : ''}
-                  {source.name}
-                </span>
+                <span className="truncate px-1 text-sm">{source.name}</span>
               </button>
             </li>
           ))}

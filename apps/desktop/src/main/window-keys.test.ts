@@ -16,20 +16,27 @@ function setup(opts: { visible?: boolean; minimized?: boolean; taken?: string[] 
     unregister: vi.fn((accelerator: string) => void callbacks.delete(accelerator)),
   };
   let bounds: Rect = { x: 100, y: 100, width: 640, height: 420 };
+  let opacity = 1;
   const win = {
     isVisible: () => opts.visible ?? true,
     isMinimized: () => opts.minimized ?? false,
     getBounds: () => bounds,
+    getOpacity: () => opacity,
+    setOpacity: vi.fn((value: number) => {
+      opacity = value;
+    }),
     setBounds: vi.fn((b: Rect) => {
       bounds = b;
     }),
   };
-  const keys = registerWindowKeys(win, registry, () => area, { ...DEFAULT_KEYMAP });
+  const onOpacity = vi.fn();
+  const keys = registerWindowKeys(win, registry, () => area, { ...DEFAULT_KEYMAP }, onOpacity);
   return {
     callbacks,
     registry,
     win,
     keys,
+    onOpacity,
     get bounds() {
       return bounds;
     },
@@ -46,6 +53,8 @@ describe('window keys', () => {
       'nudgeRight',
       'nudgeUp',
       'nudgeDown',
+      'opacityUp',
+      'opacityDown',
     ] as const) {
       expect(callbacks.has(DEFAULT_KEYMAP[key])).toBe(true);
     }
@@ -59,11 +68,23 @@ describe('window keys', () => {
     expect(t.bounds.width).toBe(960);
   });
 
+  it('makes the window more transparent or more solid and reports the new value', () => {
+    const t = setup();
+    t.callbacks.get(DEFAULT_KEYMAP.opacityDown)?.();
+    t.callbacks.get(DEFAULT_KEYMAP.opacityDown)?.();
+    expect(t.win.setOpacity).toHaveBeenLastCalledWith(0.8);
+    t.callbacks.get(DEFAULT_KEYMAP.opacityUp)?.();
+    expect(t.win.setOpacity).toHaveBeenLastCalledWith(0.9);
+    expect(t.onOpacity).toHaveBeenLastCalledWith(0.9);
+  });
+
   it('does nothing while the window is hidden or minimized', () => {
     for (const opts of [{ visible: false }, { minimized: true }]) {
       const t = setup(opts);
       t.callbacks.get(DEFAULT_KEYMAP.nudgeRight)?.();
+      t.callbacks.get(DEFAULT_KEYMAP.opacityDown)?.();
       expect(t.win.setBounds).not.toHaveBeenCalled();
+      expect(t.win.setOpacity).not.toHaveBeenCalled();
     }
   });
 

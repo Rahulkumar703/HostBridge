@@ -16,6 +16,7 @@ export const IPC = {
   setShortcut: 'keymap:set',
   setContentProtection: 'app:setContentProtection',
   setOpacity: 'app:setOpacity',
+  opacityChanged: 'app:opacityChanged',
   takePendingLink: 'app:takePendingLink',
   joinLink: 'app:joinLink',
   windowControl: 'window:control',
@@ -115,6 +116,8 @@ export interface HostBridgeApi {
   getWindowState(): Promise<WindowState>;
   /** Called when the window is maximized or restored. Returns an unsubscribe. */
   onWindowState(listener: (state: WindowState) => void): () => void;
+  /** Called when a shortcut changes the window opacity, so the slider follows. Returns an unsubscribe. */
+  onOpacityChange(listener: (opacity: number) => void): () => void;
   /** The link that started the app, if any (once). Fills in the join screen; never joins. */
   takePendingJoinCode(): Promise<string | null>;
   /** Called with the room code when a link is opened while the app runs. Returns an unsubscribe. */

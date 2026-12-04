@@ -47,6 +47,16 @@ const api: HostBridgeApi = {
       ipcRenderer.removeListener(IPC.windowState, handler);
     };
   },
+  onOpacityChange: (listener) => {
+    const handler = (_event: unknown, payload: unknown): void => {
+      const parsed = opacityPayloadSchema.safeParse(payload);
+      if (parsed.success) listener(parsed.data);
+    };
+    ipcRenderer.on(IPC.opacityChanged, handler);
+    return () => {
+      ipcRenderer.removeListener(IPC.opacityChanged, handler);
+    };
+  },
   takePendingJoinCode: async () =>
     pendingLinkResultSchema.parse(await ipcRenderer.invoke(IPC.takePendingLink)),
   onJoinLink: (listener) => {
