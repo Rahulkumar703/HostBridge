@@ -1,6 +1,6 @@
 # ADR-0012: The low-profile window, and the limits that go with it
 
-Status: **Proposed, waiting for your approval** (the project rules ask for an ADR and your approval for anything that weakens a security rule; see "What I need from you" below)
+Status: **Proposed; the icon question is decided (option a, 2026-12-04); your reconfirmation of the capture default and your sign-off on the whole ADR are still open** (the project rules ask for an ADR and your approval for anything that weakens a security rule; see "What I need from you" below)
 Date: 2026-12-04
 Requirements / decisions: FR-04, FR-06, FR-07, FR-09, FR-10, FR-11, PRIV-05, threat T13, D-02, D-03, D-04, D-06, D-19, D-22, D-23, D-24, D-25. Follows the independent security review of 2026-12-04 (finding 1). Builds on ADR-0006.
 
@@ -43,16 +43,13 @@ All rows in the table stay. They serve the original goal of an unobtrusive app a
 9. **Plain wording to the user.** Settings and About say what the capture setting does and what it is not for (PRIV-05).
 
 ### 3. What I need from you (the approval part)
-1. **The icon on `HostBridge.exe` (what Task Manager shows).** The picture currently used is a plain application-window glyph that closely resembles the generic application icon Windows itself uses. If it is a copy of Microsoft's artwork, we should not ship it (it is not ours to redistribute, and it makes the program look like a system component, which breaks limit 3). Choose one:
-   - **(a)** keep the current picture (only if you confirm it is yours or free to use, and you accept that it resembles the Windows default);
-   - **(b)** use the HostBridge app icon on the exe (clearest and most honest; Task Manager then shows the same icon as the Start Menu);
-   - **(c)** I draw a new, neutral glyph of our own that does not copy any Windows icon. **[R] my recommendation:** (c), because it keeps the plain look you want without borrowing Windows artwork.
-   Until you choose, the build keeps the current picture and nothing is shipped to anyone.
-2. **Capture exclusion on by default (D-04).** Reconfirm that it stays on by default for everyone, with the visible pill and the switch. **[R]** keep it on; it is the product's privacy feature.
-3. **Your sign-off on the table and limits above** as the written position of the project.
+1. **The icon on `HostBridge.exe` (what Task Manager shows): DECIDED by you on 2026-12-04, option (a).** You chose to keep the Task Manager picture you supplied (`assets/hostbridge_taskmanager_icon.png`) and asked that I create no other icon for the app. I tried option (c) (a neutral glyph of our own, my recommendation) in an uncommitted build, then reverted it at your request; no drawn glyph is in the repository. The only icon files are conversions of the two pictures you gave me. **Recorded concern, for the project owner:** the supplied picture closely resembles the generic application icon Windows itself uses. If it is Microsoft's artwork, it is not ours to redistribute, and it can make the program look like a system component (limit 3). You are responsible for confirming you may use it; **revisit this before any public release or sharing of the installer.** The program stays named HostBridge everywhere, so limit 2 holds either way.
+2. **Capture exclusion on by default (D-04), still open.** Reconfirm that it stays on by default for everyone, with the visible pill and the switch. **[R]** keep it on; it is the product's privacy feature.
+3. **Your sign-off on the table and limits above** (still open) as the written position of the project.
 
 ## Alternatives considered
-- **Brand icon on the exe** (option b): simplest and most transparent; gives up the plain look in Task Manager.
+- **Brand icon on the exe** (option b): simplest and most transparent; gives up the plain look in Task Manager. Not chosen.
+- **A new neutral glyph of our own** (option c, my recommendation): tried and reverted at your request. Not chosen.
 - **No tool window** (normal window type): the app would appear in Alt+Tab. Rejected by you (D-23).
 - **A small indicator or tray icon while hidden:** considered and dropped (D-01, D-02, D-06). Windows' own microphone, camera and screen-capture indicators remain the signal while hidden.
 - **Capture exclusion off by default:** my earlier recommendation; you chose on (D-04).
