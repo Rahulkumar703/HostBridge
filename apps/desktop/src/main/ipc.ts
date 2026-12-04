@@ -54,6 +54,30 @@ function handle<I, O>(
 }
 
 const THUMBNAIL_SIZE = { width: 320, height: 180 };
+/** How long a listing waits for window previews before answering with what it has (ms). */
+const PREVIEW_WAIT_MS = 1200;
+const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Window previews by source id, kept between listings. */
+const previews = new Map<string, string>();
+let previewsLoading: Promise<void> | null = null;
+
+/** Loads window previews (one load at a time). Slow when a window is hidden from capture. */
+function loadWindowPreviews(): Promise<void> {
+  previewsLoading ??= desktopCapturer
+    .getSources({ types: ['window'], thumbnailSize: THUMBNAIL_SIZE })
+    .then((list) => {
+      for (const s of list) if (!s.thumbnail.isEmpty()) previews.set(s.id, s.thumbnail.toDataURL());
+    })
+    .catch(() => undefined) // no previews this time; the windows are still listed
+    .finally(() => {
+      previewsLoading = null;
+    });
+  return previewsLoading;
+}
+/** A transparent 1 x 1 picture, for a window that has no preview. */
+const BLANK_THUMBNAIL =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 
 /** Capture source listing, one-time selection, and the display-media grant (SEC-04). */
 function registerCapture(win: BrowserWindow): void {
@@ -61,19 +85,34 @@ function registerCapture(win: BrowserWindow): void {
 
   handle(win, IPC.listCaptureSources, noPayloadSchema, async () => {
     const own = win.getMediaSourceId();
-    const found = await desktopCapturer.getSources({
-      types: ['screen', 'window'],
-      thumbnailSize: THUMBNAIL_SIZE,
-    });
-    const sources = found
-      .filter((s) => s.id !== own && !s.thumbnail.isEmpty())
-      .slice(0, 100) // the bridge schema allows at most 100 sources
-      .map((s) => ({
+    // Screens with previews, and windows WITHOUT previews: both answer in well under a second.
+    const [screens, windowList] = await Promise.all([
+      desktopCapturer.getSources({ types: ['screen'], thumbnailSize: THUMBNAIL_SIZE }),
+      desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 0, height: 0 } }),
+    ]);
+    // Window previews can take 5 seconds or more (a window hidden from capture, such as a second
+    // HostBridge, stalls the preview step). Give them a short time, then answer with what is
+    // cached; they keep loading in the background and show on the next listing.
+    await Promise.race([loadWindowPreviews(), delay(PREVIEW_WAIT_MS)]);
+
+    const windows = windowList.filter((s) => s.id !== own && s.name !== APP_NAME);
+    for (const id of [...previews.keys()]) {
+      if (!windows.some((s) => s.id === id)) previews.delete(id); // the window is gone
+    }
+    const sources = [
+      ...screens.map((s) => ({
+        id: s.id,
+        name: s.name.slice(0, 500),
+        kind: 'screen' as const,
+        thumbnail: s.thumbnail.isEmpty() ? BLANK_THUMBNAIL : s.thumbnail.toDataURL(),
+      })),
+      ...windows.map((s) => ({
         id: s.id,
         name: s.name.slice(0, 500), // window titles can be set by web pages; keep within the schema
-        kind: s.id.startsWith('screen:') ? ('screen' as const) : ('window' as const),
-        thumbnail: s.thumbnail.toDataURL(),
-      }));
+        kind: 'window' as const,
+        thumbnail: previews.get(s.id) ?? BLANK_THUMBNAIL,
+      })),
+    ].slice(0, 100); // the bridge schema allows at most 100 sources
     selection.setListed(sources);
     return sources;
   });

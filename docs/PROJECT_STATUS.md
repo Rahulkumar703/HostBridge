@@ -2,6 +2,8 @@
 
 _Last updated: 2026-12-04_
 
+**Pin and picker fix (2026-12-04, D-26, D-27):** any person can be pinned to the big tile (Pin button on tiles, People list from the header icon when 2 or more people are in the call); the App windows tab was empty-looking because a second HostBridge window (hidden from capture) stalled previews for 5+ seconds; the list now answers in under 1.5 s. Checked: 111 shared, 20 API, 267 desktop unit tests, skeleton E2E 10 of 10, call E2E 10 of 10 on real LiveKit (new pin spec with two real instances and a timing check of the picker), screenshots of the People list and the pinned view.
+
 **Opacity keys, locked labels, share picker tabs (2026-12-04, D-25):** Ctrl+Alt+= and Ctrl+Alt+- change the window opacity (10% steps, minimum 30%), locking the view hides the participant name labels, and the share picker has Entire screen and App windows tabs. Checked by running: 111 shared and 262 desktop unit tests, lint, types. Then run with real apps (2026-12-04): skeleton E2E 10 of 10 (each test now uses its own temporary profile instead of your real one), call E2E 8 of 8 on real LiveKit (3 skipped on purpose), the picker tabs and a locked view looked at on screen. The full-window video test now expects the video below the 36 px title bar.
 
 **Own title bar (2026-12-04, D-24):** no system frame; the app draws its title bar (icon, name, minimize, maximize or restore, close) in the app theme, still a tool window. Real-window E2E covers frame, maximize, restore, minimize and close; screenshots checked at 640x420, 960x676, maximized and with Settings open. The default window is now 960x676 so the content area stays 640 high. Not tried by you on a real desktop, snap layouts and multi-monitor maximize included.

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { CaptureSource } from '@hostbridge/shared';
 
 interface SourcePickerProps {
@@ -7,11 +7,19 @@ interface SourcePickerProps {
   onClose(): void;
 }
 
+/** When some previews were missing, the list is asked for once more after this long (ms). */
+const PREVIEW_RETRY_MS = 6000;
+
 type PickerTab = CaptureSource['kind'];
 
 const TABS: Array<{ id: PickerTab; label: string; empty: string }> = [
   { id: 'screen', label: 'Entire screen', empty: 'No screens were found.' },
-  { id: 'window', label: 'App windows', empty: 'No app windows were found.' },
+  {
+    id: 'window',
+    label: 'App windows',
+    empty:
+      'No app windows were found. Minimized windows and windows on other desktops are not listed. Open the window, then press Refresh.',
+  },
 ];
 
 /** The app's own screen/window picker. Capture only ever starts from a choice made here. */
@@ -19,21 +27,34 @@ export function SourcePicker({ onChosen, onClose }: SourcePickerProps) {
   const [sources, setSources] = useState<CaptureSource[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [tab, setTab] = useState<PickerTab>('screen');
+  /** Pressing Refresh asks main for the list again (a window opened or restored since). */
+  const [reload, setReload] = useState(0);
+  const autoRetries = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
     window.hostbridge
       .listCaptureSources()
       .then((list) => {
-        if (!cancelled) setSources(list);
+        if (!cancelled) {
+          setSources(list);
+          setFailed(false);
+          // Window previews may still be loading in the background: look again once, shortly.
+          if (list.some((s) => s.thumbnail.length < 200) && autoRetries.current < 1) {
+            autoRetries.current += 1;
+            retryTimer = setTimeout(() => setReload((n) => n + 1), PREVIEW_RETRY_MS);
+          }
+        }
       })
       .catch(() => {
         if (!cancelled) setFailed(true);
       });
     return () => {
       cancelled = true;
+      clearTimeout(retryTimer);
     };
-  }, []);
+  }, [reload]);
 
   const shown = (sources ?? []).filter((source) => source.kind === tab);
 
@@ -75,21 +96,30 @@ export function SourcePicker({ onChosen, onClose }: SourcePickerProps) {
         {sources === null && !failed && (
           <p className="text-muted">Looking for screens and windows…</p>
         )}
-        <div role="tablist" aria-label="What to share" className="flex gap-2">
-          {TABS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              id={`share-tab-${item.id}`}
-              aria-selected={tab === item.id}
-              aria-controls="share-tab-panel"
-              onClick={() => setTab(item.id)}
-              className={`rounded-field px-4 py-2 transition ${tab === item.id ? 'bg-surface-2 font-semibold text-accent shadow-raised' : 'text-muted hover:text-fg'}`}
-            >
-              {item.label}
-            </button>
-          ))}
+        <div className="flex items-center justify-between gap-2">
+          <div role="tablist" aria-label="What to share" className="flex gap-2">
+            {TABS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                id={`share-tab-${item.id}`}
+                aria-selected={tab === item.id}
+                aria-controls="share-tab-panel"
+                onClick={() => setTab(item.id)}
+                className={`rounded-field px-4 py-2 transition ${tab === item.id ? 'bg-surface-2 font-semibold text-accent shadow-raised' : 'text-muted hover:text-fg'}`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => setReload((n) => n + 1)}
+            className="btn btn-secondary px-4 py-1.5"
+          >
+            Refresh
+          </button>
         </div>
         {shown.length === 0 && sources !== null && (
           <p className="text-muted">{TABS.find((item) => item.id === tab)?.empty}</p>

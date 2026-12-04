@@ -1,9 +1,32 @@
 import { useEffect, useRef } from 'react';
 import type { ParticipantView } from '../realtime/types';
-import { ExpandIcon, ScreenIcon } from './Icons';
+import { ExpandIcon, PinIcon, ScreenIcon } from './Icons';
 
 /** Fills the window below the title bar with no border, radius or chrome while maximized. */
 const MAXIMIZED = 'fixed inset-x-0 top-9 bottom-0 z-30 !rounded-none !border-0 bg-black';
+
+function PinButton({
+  name,
+  pinned,
+  onToggle,
+}: {
+  name: string;
+  pinned: boolean;
+  onToggle(): void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-pressed={pinned}
+      aria-label={pinned ? `Unpin ${name}` : `Pin ${name}`}
+      title={pinned ? 'Unpin' : 'Pin to the big tile'}
+      className={`absolute top-2 right-12 z-10 grid h-9 w-9 place-items-center rounded-full backdrop-blur transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 ${pinned ? 'bg-accent text-accent-ink opacity-100' : 'bg-black/60 text-fg opacity-0'}`}
+    >
+      <PinIcon off={pinned} />
+    </button>
+  );
+}
 
 function ExpandButton({ maximized, onToggle }: { maximized: boolean; onToggle(): void }) {
   return (
@@ -26,8 +49,11 @@ export function VideoTile({
   onToggleMaximize,
   share,
   hideLabel = false,
+  pin,
 }: {
   participant: ParticipantView;
+  /** Shows a Pin button (hover) that puts this person on the big tile. */
+  pin?: { pinned: boolean; onToggle(): void };
   /** The name label is not shown while the view is locked. */
   hideLabel?: boolean;
   maximized?: boolean;
@@ -96,6 +122,7 @@ export function VideoTile({
           </span>
         </>
       )}
+      {pin && <PinButton name={participant.name} pinned={pin.pinned} onToggle={pin.onToggle} />}
       {onToggleMaximize && <ExpandButton maximized={maximized} onToggle={onToggleMaximize} />}
       {!hideLabel && (
         <figcaption

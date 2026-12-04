@@ -3,6 +3,7 @@ import { MAX_WATCHED_SHARES, type CallState, type ParticipantView } from '../rea
 import { describeStatus } from '../realtime/errorMessages';
 import { CameraIcon, MicIcon, PhoneDownIcon, ScreenIcon, CheckIcon, CopyIcon } from './Icons';
 import { isStaged } from './layout';
+import { PeopleList } from './PeopleList';
 import { SourcePicker } from './SourcePicker';
 import { useIdle } from './useIdle';
 import { RemoteAudio, ShareTile, VideoTile } from './VideoTile';
@@ -12,6 +13,11 @@ interface CallViewProps {
   roomCode: string;
   /** Whether the participants sidebar is shown (the toggle lives in the app header). */
   participantsOpen: boolean;
+  /** The person pinned to the big tile, if any. */
+  pinnedId: string | null;
+  onPin(participantId: string | null): void;
+  /** The People list (pin anyone) is open. Used when nothing is pinned or shared yet. */
+  peopleOpen: boolean;
   /** Locked view: hovering never brings the buttons, code or share messages back. */
   locked: boolean;
   onToggleMicrophone(): void;
@@ -39,6 +45,9 @@ export function CallView({
   state,
   roomCode,
   participantsOpen,
+  pinnedId,
+  onPin,
+  peopleOpen,
   locked,
   onToggleMicrophone,
   onToggleCamera,
@@ -77,7 +86,18 @@ export function CallView({
   const active = awake && !locked;
   const sharers = remote.filter((participant) => participant.shareAvailable);
   const watched = sharers.filter((participant) => participant.shareTrack);
-  const staged = isStaged(state);
+  const pinned = state.participants.find((participant) => participant.id === pinnedId) ?? null;
+  const staged = isStaged(state, pinned?.id ?? null);
+  /** Pinning needs someone to compare with. */
+  const canPin = state.participants.length > 1;
+  const pinFor = (participant: ParticipantView) =>
+    canPin
+      ? {
+          pinned: participant.id === pinned?.id,
+          onToggle: () => onPin(participant.id === pinned?.id ? null : participant.id),
+        }
+      : undefined;
+  const stageCount = watched.length + (pinned ? 1 : 0);
 
   /** Click a sharer to show their screen; at the limit the one watched longest makes room. */
   function toggleShare(participant: ParticipantView) {
@@ -168,8 +188,8 @@ export function CallView({
         // Pinned stage on the left; people live in a collapsible sidebar on the right.
         <div className="relative flex min-h-0 flex-1 gap-3">
           <div
-            aria-label="Pinned screen"
-            className={`grid min-h-0 min-w-0 flex-1 auto-rows-fr gap-3 ${columns(watched.length || 1)}`}
+            aria-label={watched.length === 0 && pinned ? 'Pinned person' : 'Pinned screen'}
+            className={`grid min-h-0 min-w-0 flex-1 auto-rows-fr gap-3 ${columns(stageCount || 1)}`}
           >
             {watched.map((participant) => (
               <ShareTile
@@ -181,7 +201,17 @@ export function CallView({
                 onToggleMaximize={() => toggleMax(`share:${participant.id}`)}
               />
             ))}
-            {state.sharing && watched.length === 0 && (
+            {pinned && (
+              <VideoTile
+                participant={pinned}
+                maximized={maxKey === `cam:${pinned.id}`}
+                onToggleMaximize={() => toggleMax(`cam:${pinned.id}`)}
+                share={shareFor(pinned)}
+                pin={pinFor(pinned)}
+                hideLabel={locked}
+              />
+            )}
+            {state.sharing && watched.length === 0 && !pinned && (
               <div className="card grid place-items-center p-6 text-center">
                 <div className="grid justify-items-center gap-3">
                   <span className="grid h-14 w-14 place-items-center rounded-full bg-accent text-accent-ink shadow-glow">
@@ -201,17 +231,20 @@ export function CallView({
               aria-label="Participants"
               className="flex min-h-0 w-40 shrink-0 flex-col gap-3 overflow-y-auto pb-20 [scrollbar-width:none]"
             >
-              {state.participants.map((participant) => (
-                <VideoTile
-                  key={participant.id}
-                  participant={participant}
-                  compact
-                  maximized={maxKey === `cam:${participant.id}`}
-                  onToggleMaximize={() => toggleMax(`cam:${participant.id}`)}
-                  share={shareFor(participant)}
-                  hideLabel={locked}
-                />
-              ))}
+              {state.participants
+                .filter((participant) => participant.id !== pinned?.id)
+                .map((participant) => (
+                  <VideoTile
+                    key={participant.id}
+                    participant={participant}
+                    compact
+                    maximized={maxKey === `cam:${participant.id}`}
+                    onToggleMaximize={() => toggleMax(`cam:${participant.id}`)}
+                    share={shareFor(participant)}
+                    pin={pinFor(participant)}
+                    hideLabel={locked}
+                  />
+                ))}
             </aside>
           )}
         </div>
@@ -224,10 +257,14 @@ export function CallView({
               maximized={maxKey === `cam:${participant.id}`}
               onToggleMaximize={() => toggleMax(`cam:${participant.id}`)}
               share={shareFor(participant)}
+              pin={pinFor(participant)}
               hideLabel={locked}
             />
           ))}
         </div>
+      )}
+      {peopleOpen && !staged && !locked && canPin && (
+        <PeopleList participants={state.participants} pinnedId={pinned?.id ?? null} onPin={onPin} />
       )}
       {remote.map((participant) => (
         <RemoteAudio key={participant.id} participant={participant} />

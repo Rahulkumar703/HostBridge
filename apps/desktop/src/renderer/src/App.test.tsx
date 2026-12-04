@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, within, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_KEYMAP, type HostBridgeApi } from '@hostbridge/shared';
 import App from './App';
@@ -409,6 +409,31 @@ describe('call screen', () => {
     await waitFor(() => expect(selectCaptureSource).toHaveBeenCalledWith('window:7:0'));
   });
 
+  it('lists windows again when Refresh is pressed in the share picker', async () => {
+    let windows = 0;
+    const thumbnail = 'data:image/png;base64,AA';
+    const listCaptureSources = vi.fn(async () => [
+      { id: 'screen:1:0', name: 'Screen 1', kind: 'screen' as const, thumbnail },
+      ...Array.from({ length: windows }, (_, i) => ({
+        id: `window:${i}:0`,
+        name: `Notes ${i}`,
+        kind: 'window' as const,
+        thumbnail,
+      })),
+    ]);
+    setBridge({ listCaptureSources });
+    renderApp();
+    session.set(inCall());
+    fireEvent.click(screen.getByRole('button', { name: 'Share screen' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'App windows' }));
+    expect(screen.getByText(/No app windows were found/)).toBeTruthy();
+
+    windows = 2; // a window was restored or opened meanwhile
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByRole('button', { name: /Notes 1/ })).toBeTruthy();
+    expect(listCaptureSources).toHaveBeenCalledTimes(2);
+  });
+
   it('says so when a share picker tab has nothing in it', async () => {
     setBridge({
       listCaptureSources: async () => [
@@ -425,7 +450,70 @@ describe('call screen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Share screen' }));
     await screen.findByRole('tab', { name: 'App windows' });
     fireEvent.click(screen.getByRole('tab', { name: 'App windows' }));
-    expect(screen.getByText('No app windows were found.')).toBeTruthy();
+    expect(screen.getByText(/No app windows were found/)).toBeTruthy();
+  });
+
+  it('pins anyone from their tile, even with just two people, and unpins again', () => {
+    renderApp();
+    session.set(inCall());
+    expect(screen.queryByLabelText('Pinned person')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pin Sam' }));
+    const stage = screen.getByLabelText('Pinned person');
+    expect(stage.querySelector('figure[aria-label="Video of Sam"]')).toBeTruthy();
+    // Everyone else goes to the side strip (you), and the pinned person is not repeated there.
+    const strip = screen.getByLabelText('Participants');
+    expect(strip.querySelector('figure[aria-label="Video of Rahul (you)"]')).toBeTruthy();
+    expect(strip.querySelector('figure[aria-label="Video of Sam"]')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Unpin Sam' }));
+    expect(screen.queryByLabelText('Pinned person')).toBeNull();
+    expect(screen.getByLabelText('Video of Sam')).toBeTruthy();
+  });
+
+  it('can pin yourself, and a pinned person who leaves is unpinned', () => {
+    renderApp();
+    session.set(inCall());
+    fireEvent.click(screen.getByRole('button', { name: 'Pin Rahul' }));
+    expect(
+      screen
+        .getByLabelText('Pinned person')
+        .querySelector('figure[aria-label="Video of Rahul (you)"]'),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Unpin Rahul' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pin Sam' }));
+    expect(screen.getByLabelText('Pinned person')).toBeTruthy();
+    act(() => session.set({ participants: [person('Rahul', true)] }));
+    expect(screen.queryByLabelText('Pinned person')).toBeNull();
+  });
+
+  it('shows the participants icon when there is more than one person, with a People list to pin from', () => {
+    renderApp();
+    session.set(inCall({ participants: [person('Rahul', true)] }));
+    expect(screen.queryByRole('button', { name: /participants/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Pin / })).toBeNull(); // nobody to compare with
+
+    act(() => session.set({ participants: [person('Rahul', true), person('Sam'), person('Mia')] }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show participants (3)' }));
+    const people = screen.getByLabelText('People');
+    expect(people.textContent).toContain('Mia');
+    expect(people.textContent).toContain('(you)');
+
+    fireEvent.click(within(people).getByRole('button', { name: 'Pin Mia' }));
+    expect(
+      screen.getByLabelText('Pinned person').querySelector('figure[aria-label="Video of Mia"]'),
+    ).toBeTruthy();
+    expect(screen.queryByLabelText('People')).toBeNull(); // the pinned layout has its own strip
+  });
+
+  it('hides the People list and tile names while the view is locked', () => {
+    renderApp();
+    session.set(inCall());
+    fireEvent.click(screen.getByRole('button', { name: 'Show participants (2)' }));
+    expect(screen.getByLabelText('People')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Lock view' }));
+    expect(screen.queryByLabelText('People')).toBeNull();
   });
 
   it('pins a watched share, keeps people in a strip, and lets the strip collapse', () => {

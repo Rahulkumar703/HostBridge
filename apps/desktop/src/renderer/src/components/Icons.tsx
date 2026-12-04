@@ -250,3 +250,13 @@ export function TitleCloseIcon() {
     </TitleSvg>
   );
 }
+
+/** A pushpin, used to pin a person's video to the big tile. `off` = slashed (unpin). */
+export function PinIcon({ off = false }: { off?: boolean }) {
+  return (
+    <Svg>
+      <path d="M9 4h6l-1 6 3 3H7l3-3-1-6zM12 13v7" />
+      {off && <path d="M4 4l16 16" />}
+    </Svg>
+  );
+}

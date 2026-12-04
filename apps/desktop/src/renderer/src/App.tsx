@@ -72,6 +72,10 @@ export default function App({ session, auth, rooms }: AppProps) {
     [session],
   );
   const [participantsOpen, setParticipantsOpen] = useState(true);
+  /** The person pinned to the big tile (video), or null. */
+  const [pinnedId, setPinnedId] = useState<string | null>(null);
+  /** The People list (grid view) where anyone can be pinned. */
+  const [peopleOpen, setPeopleOpen] = useState(false);
   const [locked, setLocked] = useState(false);
   const [keymap, setKeymap] = useState<Keymap>({ ...DEFAULT_KEYMAP });
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -110,6 +114,7 @@ export default function App({ session, auth, rooms }: AppProps) {
 
   const inCall = state.status === 'connected' || state.status === 'reconnecting';
   const connecting = state.status === 'connecting';
+  const staged = isStaged(state, pinnedId);
 
   // A hostbridge://join/<code> link only fills in the join screen. It never joins by itself (D-10).
   useEffect(() => {
@@ -148,6 +153,16 @@ export default function App({ session, auth, rooms }: AppProps) {
     window.addEventListener('beforeunload', leave);
     return () => window.removeEventListener('beforeunload', leave);
   }, [session]);
+
+  // A pin ends with the call, or when that person leaves.
+  useEffect(() => {
+    if (!inCall) {
+      setPinnedId(null);
+      setPeopleOpen(false);
+    } else if (pinnedId !== null && !state.participants.some((p) => p.id === pinnedId)) {
+      setPinnedId(null);
+    }
+  }, [inCall, pinnedId, state.participants]);
 
   // In-app shortcuts (microphone, camera, lock). The hide/show key is global and lives in main.
   useEffect(() => {
@@ -278,18 +293,24 @@ export default function App({ session, auth, rooms }: AppProps) {
                   <LockIcon open={!locked} />
                 </button>
               )}
-              {inCall && isStaged(state) && (
+              {inCall && (staged || state.participants.length > 1) && (
                 <button
                   type="button"
-                  onClick={() => setParticipantsOpen(!participantsOpen)}
-                  aria-expanded={participantsOpen}
+                  onClick={() =>
+                    staged ? setParticipantsOpen(!participantsOpen) : setPeopleOpen(!peopleOpen)
+                  }
+                  aria-expanded={staged ? participantsOpen : peopleOpen}
                   aria-label={
-                    participantsOpen
+                    (staged ? participantsOpen : peopleOpen)
                       ? 'Hide participants'
                       : `Show participants (${state.participants.length})`
                   }
-                  title={participantsOpen ? 'Hide participants' : 'Show participants'}
-                  className={`ctl h-11 w-11 ${participantsOpen ? 'ctl-on' : ''}`}
+                  title={
+                    (staged ? participantsOpen : peopleOpen)
+                      ? 'Hide participants'
+                      : 'Show participants'
+                  }
+                  className={`ctl h-11 w-11 ${(staged ? participantsOpen : peopleOpen) ? 'ctl-on' : ''}`}
                 >
                   <UsersIcon />
                 </button>
@@ -386,6 +407,9 @@ export default function App({ session, auth, rooms }: AppProps) {
               state={state}
               roomCode={roomCode}
               participantsOpen={participantsOpen}
+              pinnedId={pinnedId}
+              onPin={setPinnedId}
+              peopleOpen={peopleOpen}
               locked={locked}
               onToggleMicrophone={() => void session.toggleMicrophone()}
               onToggleCamera={() => void session.toggleCamera()}
