@@ -64,6 +64,19 @@ let previewsLoading: Promise<void> | null = null;
 let previewsLoadedAt = 0;
 /** Cached previews older than this are loaded again (ms). */
 const PREVIEW_MAX_AGE_MS = 15_000;
+/** Pictures of other windows are not kept longer than this after the last listing (ms). */
+const PREVIEW_KEEP_MS = 60_000;
+let previewsClearTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Forgets every window picture shortly after the picker was last used (privacy). */
+function schedulePreviewClear(): void {
+  clearTimeout(previewsClearTimer);
+  previewsClearTimer = setTimeout(() => {
+    previews.clear();
+    previewsLoadedAt = 0;
+  }, PREVIEW_KEEP_MS);
+  previewsClearTimer.unref?.(); // never keeps the app alive
+}
 
 /** Loads window previews (one load at a time). Slow when a window is hidden from capture. */
 function loadWindowPreviews(): Promise<void> {
@@ -72,6 +85,7 @@ function loadWindowPreviews(): Promise<void> {
     .then((list) => {
       for (const s of list) if (!s.thumbnail.isEmpty()) previews.set(s.id, s.thumbnail.toDataURL());
       previewsLoadedAt = Date.now();
+      schedulePreviewClear();
     })
     .catch(() => undefined) // no previews this time; the windows are still listed
     .finally(() => {
@@ -121,6 +135,7 @@ function registerCapture(win: BrowserWindow): void {
         thumbnail: previews.get(s.id) ?? BLANK_THUMBNAIL,
       })),
     ].slice(0, 100); // the bridge schema allows at most 100 sources
+    schedulePreviewClear();
     selection.setListed(sources);
     return sources;
   });

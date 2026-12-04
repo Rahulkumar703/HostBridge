@@ -37,9 +37,13 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   let mainWindow: BrowserWindow | null = null;
   let appLinks: AppLinkService | null = null;
+  /** Command lines of a second start that arrived before the app was ready. */
+  const earlyCommandLines: string[][] = [];
 
   app.on('second-instance', (_event, commandLine) => {
-    appLinks?.handleArgv(commandLine); // a hostbridge:// link only fills in the join screen
+    // A hostbridge:// link only fills in the join screen. Before the app is ready it waits.
+    if (appLinks) appLinks.handleArgv(commandLine);
+    else earlyCommandLines.push(commandLine);
     if (!mainWindow) return;
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.show();
@@ -85,6 +89,7 @@ if (!app.requestSingleInstanceLock()) {
     const win = mainWindow;
     appLinks = createAppLinkService((code) => win.webContents.send(IPC.joinLink, code));
     appLinks.handleArgv(process.argv); // the link that started the app, if any
+    for (const commandLine of earlyCommandLines) appLinks.handleArgv(commandLine);
     const keymap = createKeymapService(initialKeymap, {
       rebindGlobal: (action, accelerator) =>
         isWindowKeyAction(action)

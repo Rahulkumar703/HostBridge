@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSecureStore, type SafeStorageLike } from './secure-store';
 
 /** A fake "encryption" that is easy to recognise: reversed bytes. Not real protection. */
@@ -47,6 +47,30 @@ describe('secure store', () => {
     expect(await store.save('a-refresh-token-value-123456')).toBe(false);
     await expect(readFile(file)).rejects.toThrow();
     expect(await store.load()).toBeNull();
+  });
+
+  it('treats an empty or too short decrypted value as no token, not an error', async () => {
+    for (const value of ['', 'short']) {
+      const odd: SafeStorageLike = {
+        ...fakeSafe(),
+        decryptStringAsync: () => Promise.resolve({ result: value, shouldReEncrypt: false }),
+      };
+      await createSecureStore(file, fakeSafe()).save('a-refresh-token-value-123456');
+      await expect(createSecureStore(file, odd).load()).resolves.toBeNull();
+    }
+  });
+
+  it('saves the token again when the system key was rotated', async () => {
+    const token = 'a-refresh-token-value-123456';
+    const encrypt = vi.fn(fakeSafe().encryptStringAsync);
+    const rotated: SafeStorageLike = {
+      ...fakeSafe(),
+      encryptStringAsync: encrypt,
+      decryptStringAsync: () => Promise.resolve({ result: token, shouldReEncrypt: true }),
+    };
+    await createSecureStore(file, fakeSafe()).save(token);
+    expect(await createSecureStore(file, rotated).load()).toBe(token);
+    await vi.waitFor(() => expect(encrypt).toHaveBeenCalledWith(token));
   });
 
   it('treats a damaged file as no token', async () => {

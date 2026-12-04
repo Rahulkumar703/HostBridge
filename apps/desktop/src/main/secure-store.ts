@@ -1,5 +1,6 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { refreshTokenPayloadSchema } from '@hostbridge/shared';
 
 /** The part of Electron's safeStorage that the store uses (so tests can fake it). */
 export interface SafeStorageLike {
@@ -22,7 +23,7 @@ export interface SecureStore {
  * plain text on disk is never an option (the person simply signs in again next time).
  */
 export function createSecureStore(file: string, safe: SafeStorageLike): SecureStore {
-  return {
+  const store: SecureStore = {
     async save(token) {
       if (!(await safe.isAsyncEncryptionAvailable())) return false;
       const encrypted = await safe.encryptStringAsync(token);
@@ -33,8 +34,13 @@ export function createSecureStore(file: string, safe: SafeStorageLike): SecureSt
     async load() {
       if (!(await safe.isAsyncEncryptionAvailable())) return null;
       try {
-        const { result } = await safe.decryptStringAsync(await readFile(file));
-        return result;
+        const { result, shouldReEncrypt } = await safe.decryptStringAsync(await readFile(file));
+        // An empty or damaged value is "no token", never an error for the caller.
+        const token = refreshTokenPayloadSchema.safeParse(result);
+        if (!token.success) return null;
+        // The OS key was rotated: save the token again under the new key (best effort).
+        if (shouldReEncrypt) void store.save(token.data).catch(() => undefined);
+        return token.data;
       } catch {
         return null; // missing, damaged, or from another Windows user
       }
@@ -43,4 +49,5 @@ export function createSecureStore(file: string, safe: SafeStorageLike): SecureSt
       await rm(file, { force: true });
     },
   };
+  return store;
 }
