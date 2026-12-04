@@ -14,10 +14,18 @@ export const IPC = {
   getKeymap: 'keymap:get',
   setShortcut: 'keymap:set',
   setContentProtection: 'app:setContentProtection',
+  setOpacity: 'app:setOpacity',
 } as const;
 
 /** On or off for hiding the window from screen capture. Returns the state now in effect. */
 export const contentProtectionPayloadSchema = z.boolean();
+
+/**
+ * Window opacity, 1 = solid. The lowest value keeps the window clearly visible, so it can never
+ * be made invisible by accident (FR-10).
+ */
+export const MIN_WINDOW_OPACITY = 0.3;
+export const opacityPayloadSchema = z.number().min(MIN_WINDOW_OPACITY).max(1);
 
 /** Anything with a `parse` method that throws on invalid input (a Zod schema fits). */
 export interface Schema<T> {
@@ -33,6 +41,8 @@ export const appInfoSchema = z.object({
   platform: z.string(),
   /** Whether the window is excluded from screen capture right now. */
   contentProtection: z.boolean(),
+  /** Window opacity now in effect, from MIN_WINDOW_OPACITY to 1. */
+  opacity: opacityPayloadSchema,
 });
 
 export type AppInfo = z.infer<typeof appInfoSchema>;
@@ -80,6 +90,8 @@ export interface HostBridgeApi {
   getConfig(): Promise<AppConfig>;
   /** Hides or shows this window in screen capture. Resolves the state now in effect. */
   setContentProtection(enabled: boolean): Promise<boolean>;
+  /** Sets how see-through the whole window is (0.3 to 1). Resolves the value now in effect. */
+  setOpacity(opacity: number): Promise<number>;
   saveRefreshToken(token: string): Promise<boolean>;
   loadRefreshToken(): Promise<string | null>;
   clearRefreshToken(): Promise<void>;

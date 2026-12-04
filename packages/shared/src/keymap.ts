@@ -6,15 +6,43 @@ export const KEYMAP_ACTIONS = [
   'toggleMicrophone',
   'toggleCamera',
   'toggleLock',
+  'moveToCorner',
+  'cycleSize',
+  'nudgeLeft',
+  'nudgeRight',
+  'nudgeUp',
+  'nudgeDown',
 ] as const;
 export type KeymapAction = (typeof KEYMAP_ACTIONS)[number];
 
-/** toggleWindow is a global key (works while hidden); the others are in-app keys. */
+/** Window keys: global, so they work from any app (D-21). The others are in-app keys. */
+export const GLOBAL_KEYMAP_ACTIONS = [
+  'toggleWindow',
+  'moveToCorner',
+  'cycleSize',
+  'nudgeLeft',
+  'nudgeRight',
+  'nudgeUp',
+  'nudgeDown',
+] as const satisfies readonly KeymapAction[];
+export type GlobalKeymapAction = (typeof GLOBAL_KEYMAP_ACTIONS)[number];
+
+export function isGlobalAction(action: KeymapAction): action is GlobalKeymapAction {
+  return (GLOBAL_KEYMAP_ACTIONS as readonly string[]).includes(action);
+}
+
+/** toggleWindow and the window keys are global (work while hidden or in another app). */
 export const DEFAULT_KEYMAP: Readonly<Record<KeymapAction, string>> = {
   toggleWindow: 'Control+\\',
   toggleMicrophone: 'Control+D',
   toggleCamera: 'Control+E',
   toggleLock: 'Control+L',
+  moveToCorner: 'Control+Alt+C',
+  cycleSize: 'Control+Alt+S',
+  nudgeLeft: 'Control+Alt+Left',
+  nudgeRight: 'Control+Alt+Right',
+  nudgeUp: 'Control+Alt+Up',
+  nudgeDown: 'Control+Alt+Down',
 };
 
 export const keymapActionSchema = z.enum(KEYMAP_ACTIONS);
@@ -26,7 +54,7 @@ export const keymapSchema = z.record(keymapActionSchema, z.string().max(40)) as 
 export type Keymap = Record<KeymapAction, string>;
 
 const MODIFIERS = ['Control', 'Alt', 'Shift'] as const;
-const KEY_PATTERN = /^(?:[A-Z0-9]|F(?:[1-9]|1[0-2])|[\\/;',.\-=[\]`])$/;
+const KEY_PATTERN = /^(?:[A-Z0-9]|F(?:[1-9]|1[0-2])|Left|Right|Up|Down|[\\/;',.\-=[\]`])$/;
 
 /** Splits into modifiers and key, or null if the syntax is not allowed. */
 function parse(accelerator: string): { modifiers: string[]; key: string } | null {
@@ -44,7 +72,7 @@ function parse(accelerator: string): { modifiers: string[]; key: string } | null
 
 /**
  * True for 1-3 modifiers (Control, Alt, Shift; at least one of Control or Alt) plus exactly one
- * key from A-Z, 0-9, F1-F12 or \ / ; ' , . - = [ ] `. No Meta/Super.
+ * key from A-Z, 0-9, F1-F12, the arrow keys or \ / ; ' , . - = [ ] `. No Meta/Super.
  */
 export function isValidAccelerator(accelerator: string): boolean {
   return parse(accelerator) !== null;
@@ -77,6 +105,10 @@ const PUNCTUATION_CODES: Record<string, string> = {
   BracketLeft: '[',
   BracketRight: ']',
   Backquote: '`',
+  ArrowLeft: 'Left',
+  ArrowRight: 'Right',
+  ArrowUp: 'Up',
+  ArrowDown: 'Down',
 };
 
 /**

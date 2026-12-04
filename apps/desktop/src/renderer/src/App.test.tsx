@@ -106,6 +106,7 @@ function setBridge(overrides: Partial<HostBridgeApi> = {}): void {
       version: '1.2.3',
       platform: 'win32',
       contentProtection: true,
+      opacity: 1,
     }),
     getConfig: async () => ({ apiUrl: 'http://127.0.0.1:8787', livekitUrl: 'ws://127.0.0.1:7880' }),
     saveRefreshToken: async () => true,
@@ -115,6 +116,7 @@ function setBridge(overrides: Partial<HostBridgeApi> = {}): void {
     selectCaptureSource: async () => true,
     copyText: async () => undefined,
     setContentProtection: async (enabled: boolean) => enabled,
+    setOpacity: async (value: number) => value,
     getKeymap: vi.fn(async () => ({ ...DEFAULT_KEYMAP })),
     setShortcut: vi.fn(async () => ({ ok: true as const, keymap: { ...DEFAULT_KEYMAP } })),
     ...overrides,
@@ -176,6 +178,22 @@ describe('App shell', () => {
     expect(screen.getByText('1.2.3')).toBeTruthy();
     expect(screen.getByText('win32')).toBeTruthy();
     expect(screen.getByText('On')).toBeTruthy();
+  });
+
+  it('sets the window transparency with the slider and shows the value applied', async () => {
+    const setOpacity = vi.fn(async (value: number) => value);
+    setBridge({ setOpacity });
+    renderApp();
+    await settle();
+    openSettings('Window');
+    const slider = screen.getByLabelText('Window transparency') as HTMLInputElement;
+    expect(slider.min).toBe('30'); // the window can never be made invisible
+    expect(slider.value).toBe('100');
+    fireEvent.change(slider, { target: { value: '60' } });
+    await settle();
+    expect(setOpacity).toHaveBeenCalledWith(0.6);
+    expect((screen.getByLabelText('Window transparency') as HTMLInputElement).value).toBe('60');
+    expect(screen.getByText('60% solid')).toBeTruthy();
   });
 
   it('shows a clear message when app information cannot be read', async () => {

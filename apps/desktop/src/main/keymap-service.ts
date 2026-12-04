@@ -1,7 +1,9 @@
 import {
   DEFAULT_KEYMAP,
+  isGlobalAction,
   isValidAccelerator,
   KEYMAP_ACTIONS,
+  type GlobalKeymapAction,
   normalizeAccelerator,
   type Keymap,
   type KeymapAction,
@@ -14,14 +16,14 @@ export interface KeymapService {
 }
 
 /**
- * Owns the current key map. Only toggleWindow is a global key: it goes through `rebindToggle`
- * (which restores the old key on failure). The other actions are in-app keys that the renderer
- * handles; they are only stored here.
+ * Owns the current key map. The window keys (hide/show, move, resize) are global: they go through
+ * `rebindGlobal` (which restores the old key on failure). The other actions are in-app keys that
+ * the renderer handles; they are only stored here.
  */
 export function createKeymapService(
   initial: Keymap,
   deps: {
-    rebindToggle(accelerator: string): boolean;
+    rebindGlobal(action: GlobalKeymapAction, accelerator: string): boolean;
     persist(keymap: Keymap): Promise<void>;
   },
 ): KeymapService {
@@ -38,14 +40,14 @@ export function createKeymapService(
         return { ok: false, reason: 'duplicate' };
       }
       if (next === keymap[action]) return { ok: true, keymap: { ...keymap } };
-      if (action === 'toggleWindow' && !deps.rebindToggle(next)) {
+      if (isGlobalAction(action) && !deps.rebindGlobal(action, next)) {
         return { ok: false, reason: 'unavailable' };
       }
       const updated: Keymap = { ...keymap, [action]: next };
       try {
         await deps.persist(updated);
       } catch {
-        if (action === 'toggleWindow') deps.rebindToggle(keymap[action]);
+        if (isGlobalAction(action)) deps.rebindGlobal(action, keymap[action]);
         return { ok: false, reason: 'unavailable' };
       }
       keymap = updated;

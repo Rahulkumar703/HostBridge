@@ -1,0 +1,90 @@
+import { DEFAULT_KEYMAP } from '@hostbridge/shared';
+import { describe, expect, it, vi } from 'vitest';
+import { registerWindowKeys } from './window-keys';
+import type { Rect } from './window-placement';
+
+const area: Rect = { x: 0, y: 0, width: 1920, height: 1040 };
+
+function setup(opts: { visible?: boolean; minimized?: boolean; taken?: string[] } = {}) {
+  const callbacks = new Map<string, () => void>();
+  const registry = {
+    register: vi.fn((accelerator: string, cb: () => void) => {
+      if (opts.taken?.includes(accelerator)) return false;
+      callbacks.set(accelerator, cb);
+      return true;
+    }),
+    unregister: vi.fn((accelerator: string) => void callbacks.delete(accelerator)),
+  };
+  let bounds: Rect = { x: 100, y: 100, width: 640, height: 420 };
+  const win = {
+    isVisible: () => opts.visible ?? true,
+    isMinimized: () => opts.minimized ?? false,
+    getBounds: () => bounds,
+    setBounds: vi.fn((b: Rect) => {
+      bounds = b;
+    }),
+  };
+  const keys = registerWindowKeys(win, registry, () => area, { ...DEFAULT_KEYMAP });
+  return {
+    callbacks,
+    registry,
+    win,
+    keys,
+    get bounds() {
+      return bounds;
+    },
+  };
+}
+
+describe('window keys', () => {
+  it('registers every window key from the key map', () => {
+    const { callbacks } = setup();
+    for (const key of [
+      'moveToCorner',
+      'cycleSize',
+      'nudgeLeft',
+      'nudgeRight',
+      'nudgeUp',
+      'nudgeDown',
+    ] as const) {
+      expect(callbacks.has(DEFAULT_KEYMAP[key])).toBe(true);
+    }
+  });
+
+  it('moves the window when its key is pressed', () => {
+    const t = setup();
+    t.callbacks.get(DEFAULT_KEYMAP.nudgeRight)?.();
+    expect(t.bounds.x).toBe(140);
+    t.callbacks.get(DEFAULT_KEYMAP.cycleSize)?.();
+    expect(t.bounds.width).toBe(960);
+  });
+
+  it('does nothing while the window is hidden or minimized', () => {
+    for (const opts of [{ visible: false }, { minimized: true }]) {
+      const t = setup(opts);
+      t.callbacks.get(DEFAULT_KEYMAP.nudgeRight)?.();
+      expect(t.win.setBounds).not.toHaveBeenCalled();
+    }
+  });
+
+  it('skips a key another app owns instead of failing', () => {
+    const t = setup({ taken: [DEFAULT_KEYMAP.moveToCorner] });
+    expect(t.callbacks.has(DEFAULT_KEYMAP.moveToCorner)).toBe(false);
+    expect(t.callbacks.has(DEFAULT_KEYMAP.cycleSize)).toBe(true);
+  });
+
+  it('rebinds, and restores the old key when the new one is taken', () => {
+    const t = setup({ taken: ['Alt+Q'] });
+    expect(t.keys.rebind('nudgeLeft', 'Alt+J')).toBe(true);
+    expect(t.callbacks.has(DEFAULT_KEYMAP.nudgeLeft)).toBe(false);
+    expect(t.callbacks.has('Alt+J')).toBe(true);
+    expect(t.keys.rebind('nudgeLeft', 'Alt+Q')).toBe(false);
+    expect(t.callbacks.has('Alt+J')).toBe(true); // old key restored
+  });
+
+  it('frees all keys on unregister', () => {
+    const t = setup();
+    t.keys.unregister();
+    expect(t.callbacks.size).toBe(0);
+  });
+});

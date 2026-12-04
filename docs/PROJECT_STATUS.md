@@ -1,8 +1,10 @@
 # Project status
 
-_Last updated: 2026-12-03_
+_Last updated: 2026-12-04_
 
-**Latest (2026-12-03):** M2b screen share built and committed (`c2db156` to `7a1bb3d`), new UI direction D-18, Settings with devices, My rooms and key mapping, remappable hide/show key. Full report of what is done and what remains: `docs/planning/PROGRESS_2026-12-03.md`. Next: M2 security reviews, share measurements, your manual checks, then M3.
+**Latest (2026-12-04):** M3 window keys built (D-21: next corner, preset sizes, nudge, all remappable) and a window transparency slider (D-22, Settings > Window). Secure store moved to async `safeStorage`. Checked by running: 84 shared, 20 API and 241 desktop unit tests, 7 skeleton E2E (including real window opacity and global key registration), lint, types, format. **Not yet checked on real hardware by you:** the keys on a real desktop (multi-monitor) and the slider against a real screen share. Still open in M3: app links (`hostbridge://join/<code>`), re-register shortcuts after sleep.
+
+**Earlier (2026-12-03):** M2b screen share built and committed (`c2db156` to `7a1bb3d`), new UI direction D-18, Settings with devices, My rooms and key mapping, remappable hide/show key. Full report of what is done and what remains: `docs/planning/PROGRESS_2026-12-03.md`. Next: M2 security reviews, share measurements, your manual checks, then M3.
 
 **M2 close-out (2026-12-03):** independent security reviews of M2a and M2b: no high findings. Fixed: token no longer grants screen share when 3 shares run, picker name/list limits, main-frame check on display-media requests, error log no longer prints messages. Open (need decisions): LiveKit `auto_create: false` (infra change), guest share policy, `TRUSTED_PROXY_HEADER` required in production, refresh token kept in main process. Multi-sharer E2E (4 instances) passes, but server-side refusal of a 4th share is not proven by it (the client refuses first). Share measurements recorded in `docs/performance/2026-12-03-m2b-share-measurements.md` (worst case 400 MB private, about 10% of one core, within budget; 4 participants, not 8). Still yours: real-screen checks. Possible UI bug: video grid overlapping the Share button at small window size.
 

@@ -4,7 +4,7 @@ import { APP_HOST, APP_SCHEME, DEFAULT_SETTINGS } from '@hostbridge/shared';
 import { buildEditMenuTemplate } from './context-menu';
 import { getDevUrl } from './trust';
 
-export function createMainWindow(): BrowserWindow {
+export function createMainWindow(opacity = 1): BrowserWindow {
   const win = new BrowserWindow({
     width: 960,
     height: 640,
@@ -36,6 +36,7 @@ export function createMainWindow(): BrowserWindow {
 
   // Capture exclusion is on by default (D-04). Applied before the window is first shown.
   win.setContentProtection(DEFAULT_SETTINGS.contentProtection);
+  win.setOpacity(opacity);
   win.once('ready-to-show', () => win.show());
   return win;
 }

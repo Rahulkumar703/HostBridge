@@ -196,6 +196,16 @@ export default function App({ session, auth, rooms }: AppProps) {
     }
   }
 
+  async function changeOpacity(value: number) {
+    setInfo((current) => (current ? { ...current, opacity: value } : current)); // slider follows the hand
+    try {
+      const applied = await window.hostbridge.setOpacity(value);
+      setInfo((current) => (current ? { ...current, opacity: applied } : current));
+    } catch {
+      // the window keeps its previous opacity
+    }
+  }
+
   async function leaveAndSignOut() {
     await session.leave();
     await auth.logout();
@@ -462,6 +472,7 @@ export default function App({ session, auth, rooms }: AppProps) {
           onToggleMicrophone={() => void session.toggleMicrophone()}
           onToggleCamera={() => void session.toggleCamera()}
           onToggleContentProtection={() => void toggleContentProtection()}
+          onChangeOpacity={(value) => void changeOpacity(value)}
           onSignOut={() => {
             setSettingsOpen(false);
             void leaveAndSignOut();

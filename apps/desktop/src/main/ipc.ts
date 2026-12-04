@@ -14,6 +14,7 @@ import {
   copyTextSchema,
   IPC,
   noPayloadSchema,
+  opacityPayloadSchema,
   refreshTokenPayloadSchema,
   setShortcutPayloadSchema,
   type Schema,
@@ -21,6 +22,7 @@ import {
 import type { RuntimeConfig } from './config';
 import type { KeymapService } from './keymap-service';
 import type { SecureStore } from './secure-store';
+import type { WindowSettingsSink } from './window-settings-store';
 import { createCaptureSelection } from './capture-selection';
 import { getDevUrl, isTrustedSender, isTrustedUrl } from './trust';
 
@@ -97,17 +99,25 @@ export function registerIpcHandlers(
   config: RuntimeConfig,
   store: SecureStore,
   keymap: KeymapService,
+  windowSettings: WindowSettingsSink,
 ): void {
   handle(win, IPC.getAppInfo, noPayloadSchema, () => ({
     name: APP_NAME,
     version: app.getVersion(),
     platform: process.platform,
     contentProtection: win.isContentProtected(),
+    opacity: win.getOpacity(),
   }));
 
   handle(win, IPC.setContentProtection, contentProtectionPayloadSchema, (enabled) => {
     win.setContentProtection(enabled);
     return win.isContentProtected();
+  });
+
+  handle(win, IPC.setOpacity, opacityPayloadSchema, (opacity) => {
+    win.setOpacity(opacity);
+    windowSettings.saveOpacity(opacity); // saved shortly after the slider stops moving
+    return win.getOpacity();
   });
 
   handle(win, IPC.getConfig, noPayloadSchema, () => ({

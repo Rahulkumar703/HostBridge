@@ -10,7 +10,7 @@ import { MyRooms } from './MyRooms';
 import { OwnerPanel } from './OwnerPanel';
 
 export type SettingsTab =
-  'audio' | 'video' | 'privacy' | 'profile' | 'myrooms' | 'room' | 'keys' | 'about';
+  'audio' | 'video' | 'window' | 'privacy' | 'profile' | 'myrooms' | 'room' | 'keys' | 'about';
 
 interface SettingsDialogProps {
   state: CallState;
@@ -47,6 +47,8 @@ interface SettingsDialogProps {
   onToggleMicrophone(): void;
   onToggleCamera(): void;
   onToggleContentProtection(): void;
+  /** Window opacity, 0.3 to 1. Called on every slider move. */
+  onChangeOpacity(opacity: number): void;
   onSignOut(): void;
   onClose(): void;
 }
@@ -119,6 +121,7 @@ export function SettingsDialog({
   onToggleMicrophone,
   onToggleCamera,
   onToggleContentProtection,
+  onChangeOpacity,
   onSignOut,
   onClose,
 }: SettingsDialogProps) {
@@ -151,6 +154,7 @@ export function SettingsDialog({
   const tabs: Array<{ id: SettingsTab; label: string }> = [
     { id: 'audio', label: 'Audio' },
     { id: 'video', label: 'Video' },
+    { id: 'window', label: 'Window' },
     { id: 'privacy', label: 'Privacy' },
     ...(user ? [{ id: 'profile' as const, label: 'Profile' }] : []),
     ...(myRooms ? [{ id: 'myrooms' as const, label: 'My rooms' }] : []),
@@ -260,6 +264,34 @@ export function SettingsDialog({
                 Your own video is shown mirrored to you. Others see it the normal way round.
               </p>
             </>
+          )}
+
+          {tab === 'window' && (
+            <div className="grid gap-3 rounded-field border border-line bg-bg p-4 shadow-inset">
+              <div className="flex items-center justify-between gap-6">
+                <label htmlFor="window-opacity" className="font-medium">
+                  Window transparency
+                </label>
+                <span className="text-muted tabular-nums">
+                  {Math.round((info?.opacity ?? 1) * 100)}% solid
+                </span>
+              </div>
+              <input
+                id="window-opacity"
+                type="range"
+                min={30}
+                max={100}
+                step={5}
+                value={Math.round((info?.opacity ?? 1) * 100)}
+                disabled={!info}
+                onChange={(event) => onChangeOpacity(Number(event.target.value) / 100)}
+                className="w-full accent-accent"
+              />
+              <p className="text-sm text-muted">
+                Lower it to see what is behind the window. It never goes below 30%, so the window
+                always stays visible.
+              </p>
+            </div>
           )}
 
           {tab === 'privacy' && (

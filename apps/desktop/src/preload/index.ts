@@ -4,6 +4,7 @@ import {
   appInfoSchema,
   captureSourceIdSchema,
   contentProtectionPayloadSchema,
+  opacityPayloadSchema,
   copyTextSchema,
   captureSourcesResultSchema,
   selectCaptureSourceResultSchema,
@@ -27,6 +28,10 @@ const api: HostBridgeApi = {
         IPC.setContentProtection,
         contentProtectionPayloadSchema.parse(enabled),
       ),
+    ),
+  setOpacity: async (opacity) =>
+    opacityPayloadSchema.parse(
+      await ipcRenderer.invoke(IPC.setOpacity, opacityPayloadSchema.parse(opacity)),
     ),
   saveRefreshToken: async (token) =>
     saveRefreshTokenResultSchema.parse(

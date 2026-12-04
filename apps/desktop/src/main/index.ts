@@ -1,14 +1,16 @@
 import { join } from 'node:path';
-import { app, globalShortcut, Menu, safeStorage, type BrowserWindow } from 'electron';
+import { app, globalShortcut, Menu, safeStorage, screen, type BrowserWindow } from 'electron';
 import { registerAppProtocol, registerAppScheme } from './app-protocol';
 import { loadRuntimeConfig } from './config';
 import { registerIpcHandlers } from './ipc';
 import { createKeymapService } from './keymap-service';
 import { loadKeymap, saveKeymap } from './keymap-store';
 import { createSecureStore } from './secure-store';
+import { createWindowSettingsSink, loadOpacity } from './window-settings-store';
 import { applySecurity } from './security';
 import { registerToggleShortcut } from './shortcuts';
 import { createMainWindow, loadMainWindow } from './window';
+import { isWindowKeyAction, registerWindowKeys } from './window-keys';
 
 // Must happen before the app is ready.
 registerAppScheme();
@@ -38,12 +40,24 @@ if (!app.requestSingleInstanceLock()) {
     Menu.setApplicationMenu(null); // no menu bar at all
     registerAppProtocol();
     applySecurity(config);
-    mainWindow = createMainWindow();
+    const settingsFile = join(app.getPath('userData'), 'window-settings.json');
+    mainWindow = createMainWindow(await loadOpacity(settingsFile));
     // Hide/show key (D-03). Start Menu launch also brings the window back (single instance).
     const toggle = registerToggleShortcut(mainWindow, globalShortcut, initialKeymap.toggleWindow);
     app.on('will-quit', toggle.unregister);
+    // Move and resize keys (D-21), global like the toggle.
+    const windowKeys = registerWindowKeys(
+      mainWindow,
+      globalShortcut,
+      (bounds) => screen.getDisplayMatching(bounds).workArea,
+      initialKeymap,
+    );
+    app.on('will-quit', windowKeys.unregister);
     const keymap = createKeymapService(initialKeymap, {
-      rebindToggle: (accelerator) => toggle.rebind(accelerator),
+      rebindGlobal: (action, accelerator) =>
+        isWindowKeyAction(action)
+          ? windowKeys.rebind(action, accelerator)
+          : toggle.rebind(accelerator),
       persist: (map) => saveKeymap(keymapFile, map),
     });
     registerIpcHandlers(
@@ -51,6 +65,7 @@ if (!app.requestSingleInstanceLock()) {
       config,
       createSecureStore(join(app.getPath('userData'), 'session.bin'), safeStorage),
       keymap,
+      createWindowSettingsSink(settingsFile),
     ); // before the UI loads, so its first call has a handler
     loadMainWindow(mainWindow);
   });

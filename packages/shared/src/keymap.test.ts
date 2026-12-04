@@ -23,6 +23,20 @@ const ev = (
   ...mods,
 });
 
+describe('arrow keys and window keys', () => {
+  it('accepts arrow accelerators and builds them from key events', () => {
+    expect(isValidAccelerator('Control+Alt+Left')).toBe(true);
+    expect(acceleratorFromKeyEvent(ev('ArrowUp', { ctrlKey: true, altKey: true }))).toBe(
+      'Control+Alt+Up',
+    );
+    expect(acceleratorFromKeyEvent(ev('ArrowDown', { shiftKey: true }))).toBeNull(); // no Ctrl/Alt
+  });
+  it('has distinct defaults for every action', () => {
+    const values = KEYMAP_ACTIONS.map((a) => DEFAULT_KEYMAP[a]);
+    expect(new Set(values).size).toBe(values.length);
+  });
+});
+
 describe('isValidAccelerator', () => {
   it('accepts all defaults', () => {
     for (const a of KEYMAP_ACTIONS) expect(isValidAccelerator(DEFAULT_KEYMAP[a])).toBe(true);

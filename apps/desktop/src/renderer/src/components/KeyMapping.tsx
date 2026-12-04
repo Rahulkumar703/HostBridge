@@ -14,6 +14,12 @@ const LABELS: Record<KeymapAction, { name: string; hint: string }> = {
   toggleMicrophone: { name: 'Microphone on or off', hint: 'While in a call.' },
   toggleCamera: { name: 'Camera on or off', hint: 'While in a call.' },
   toggleLock: { name: 'Lock or unlock the view', hint: 'While in a call.' },
+  moveToCorner: { name: 'Move to the next corner', hint: 'Works from any app.' },
+  cycleSize: { name: 'Switch window size', hint: 'Small, medium, large. Works from any app.' },
+  nudgeLeft: { name: 'Move window left', hint: 'Works from any app.' },
+  nudgeRight: { name: 'Move window right', hint: 'Works from any app.' },
+  nudgeUp: { name: 'Move window up', hint: 'Works from any app.' },
+  nudgeDown: { name: 'Move window down', hint: 'Works from any app.' },
 };
 
 const PROBLEMS: Record<'invalid' | 'duplicate' | 'unavailable', string> = {

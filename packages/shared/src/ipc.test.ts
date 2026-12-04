@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   appConfigSchema,
   appInfoSchema,
+  opacityPayloadSchema,
   captureSourceIdSchema,
   captureSourcesResultSchema,
   IPC,
@@ -14,12 +15,20 @@ describe('ipc contracts', () => {
     }
   });
 
+  it('only accepts an opacity that keeps the window visible', () => {
+    for (const ok of [0.3, 0.55, 1]) expect(opacityPayloadSchema.safeParse(ok).success).toBe(true);
+    for (const bad of [0, 0.29, 1.01, -1, NaN, '0.5', null]) {
+      expect(opacityPayloadSchema.safeParse(bad).success).toBe(false);
+    }
+  });
+
   it('accepts a valid app info payload', () => {
     const result = appInfoSchema.safeParse({
       name: 'HostBridge',
       version: '0.0.0',
       platform: 'win32',
       contentProtection: true,
+      opacity: 1,
     });
     expect(result.success).toBe(true);
   });

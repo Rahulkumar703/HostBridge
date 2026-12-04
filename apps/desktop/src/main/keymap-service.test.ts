@@ -4,7 +4,7 @@ import { createKeymapService } from './keymap-service';
 
 function setup(rebind = true) {
   const deps = {
-    rebindToggle: vi.fn(() => rebind),
+    rebindGlobal: vi.fn(() => rebind),
     persist: vi.fn(async () => undefined),
   };
   return { deps, service: createKeymapService({ ...DEFAULT_KEYMAP }, deps) };
@@ -29,7 +29,7 @@ describe('keymap service', () => {
     const { service, deps } = setup();
     const result = await service.set('toggleCamera', 'Alt+C');
     expect(result).toMatchObject({ ok: true });
-    expect(deps.rebindToggle).not.toHaveBeenCalled();
+    expect(deps.rebindGlobal).not.toHaveBeenCalled();
     expect(deps.persist).toHaveBeenCalledOnce();
     expect(service.get().toggleCamera).toBe('Alt+C');
   });
@@ -45,8 +45,21 @@ describe('keymap service', () => {
 
     const ok = setup();
     await ok.service.set('toggleWindow', 'Alt+W');
-    expect(ok.deps.rebindToggle).toHaveBeenCalledWith('Alt+W');
+    expect(ok.deps.rebindGlobal).toHaveBeenCalledWith('toggleWindow', 'Alt+W');
     expect(ok.service.get().toggleWindow).toBe('Alt+W');
+  });
+
+  it('rebinds a window key (move/resize) globally and keeps the old key on failure', async () => {
+    const ok = setup();
+    expect(await ok.service.set('nudgeLeft', 'Alt+J')).toMatchObject({ ok: true });
+    expect(ok.deps.rebindGlobal).toHaveBeenCalledWith('nudgeLeft', 'Alt+J');
+
+    const failing = setup(false);
+    expect(await failing.service.set('cycleSize', 'Alt+J')).toEqual({
+      ok: false,
+      reason: 'unavailable',
+    });
+    expect(failing.service.get().cycleSize).toBe(DEFAULT_KEYMAP.cycleSize);
   });
 
   it('resets to the default with null', async () => {
@@ -63,6 +76,6 @@ describe('keymap service', () => {
       ok: false,
       reason: 'unavailable',
     });
-    expect(deps.rebindToggle).toHaveBeenLastCalledWith(DEFAULT_KEYMAP.toggleWindow);
+    expect(deps.rebindGlobal).toHaveBeenLastCalledWith('toggleWindow', DEFAULT_KEYMAP.toggleWindow);
   });
 });

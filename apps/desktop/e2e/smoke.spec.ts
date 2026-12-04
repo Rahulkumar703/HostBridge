@@ -28,7 +28,7 @@ test('starts with secure defaults and shows app info', async () => {
 
   // The UI loads and gets its data through the preload bridge and a validated IPC channel.
   await expect(page.getByRole('heading', { name: 'HostBridge' })).toBeVisible();
-  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('tab', { name: 'About' }).click();
   await expect(page.getByText('Hidden from screen capture')).toBeVisible();
   await expect(page.getByText('On', { exact: true })).toBeVisible();
@@ -52,6 +52,8 @@ test('starts with secure defaults and shows app info', async () => {
   expect(exposure.bridgeKeys).toEqual([
     'getAppInfo',
     'getConfig',
+    'setContentProtection',
+    'setOpacity',
     'saveRefreshToken',
     'loadRefreshToken',
     'clearRefreshToken',
@@ -61,6 +63,33 @@ test('starts with secure defaults and shows app info', async () => {
     'setShortcut',
     'selectCaptureSource',
   ]);
+});
+
+test('opacity changes the real window, never below 30%, and the move keys are registered', async () => {
+  const page = await app.firstWindow();
+  expect(
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.getOpacity()),
+  ).toBe(1);
+
+  await page.evaluate(() => window.hostbridge.setOpacity(0.5));
+  const applied = await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.getOpacity(),
+  );
+  expect(applied).toBeCloseTo(0.5, 1);
+
+  // Out-of-range values are refused before they reach the window.
+  await expect(page.evaluate(() => window.hostbridge.setOpacity(0.05))).rejects.toThrow();
+  const after = await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.getOpacity(),
+  );
+  expect(after).toBeCloseTo(0.5, 1);
+
+  const registered = await app.evaluate(({ globalShortcut }) =>
+    ['Control+Alt+C', 'Control+Alt+S', 'Control+Alt+Left', 'Control+Alt+Down'].map((k) =>
+      globalShortcut.isRegistered(k),
+    ),
+  );
+  expect(registered).toEqual([true, true, true, true]);
 });
 
 test('main process state: one window, secure web preferences, capture exclusion on', async () => {
