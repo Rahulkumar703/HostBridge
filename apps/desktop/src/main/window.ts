@@ -4,13 +4,6 @@ import { APP_HOST, APP_SCHEME, DEFAULT_SETTINGS } from '@hostbridge/shared';
 import { buildEditMenuTemplate } from './context-menu';
 import { getDevUrl } from './trust';
 
-/** The app picture for the window (Alt+Tab). The exe itself carries the Task Manager picture. */
-function appIconPath(): string {
-  return app.isPackaged
-    ? join(process.resourcesPath, 'app.ico')
-    : join(app.getAppPath(), 'assets', 'app.ico');
-}
-
 export function createMainWindow(opacity = 1): BrowserWindow {
   const win = new BrowserWindow({
     width: 960,
@@ -21,7 +14,8 @@ export function createMainWindow(opacity = 1): BrowserWindow {
     skipTaskbar: true, // not in the taskbar (FR-07)
     alwaysOnTop: true, // stays above other windows (product decision, 2026-12-03)
     title: 'HostBridge',
-    icon: appIconPath(),
+    // No window icon on purpose: Task Manager shows the window's icon, so the window uses the
+    // exe's own (Task Manager) icon. The app picture is for the installer and Start Menu shortcut.
     backgroundColor: '#000000', // matches --color-bg, so there is no flash before the UI loads
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
