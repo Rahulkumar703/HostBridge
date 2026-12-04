@@ -6,9 +6,13 @@ import { createSecureStore, type SafeStorageLike } from './secure-store';
 
 /** A fake "encryption" that is easy to recognise: reversed bytes. Not real protection. */
 const fakeSafe = (available = true): SafeStorageLike => ({
-  isEncryptionAvailable: () => available,
-  encryptString: (plain) => Buffer.from([...Buffer.from(plain)].reverse()),
-  decryptString: (encrypted) => Buffer.from([...encrypted].reverse()).toString('utf8'),
+  isAsyncEncryptionAvailable: () => Promise.resolve(available),
+  encryptStringAsync: (plain) => Promise.resolve(Buffer.from([...Buffer.from(plain)].reverse())),
+  decryptStringAsync: (encrypted) =>
+    Promise.resolve({
+      result: Buffer.from([...encrypted].reverse()).toString('utf8'),
+      shouldReEncrypt: false,
+    }),
 });
 
 let dir: string;
@@ -48,9 +52,7 @@ describe('secure store', () => {
   it('treats a damaged file as no token', async () => {
     const throwing: SafeStorageLike = {
       ...fakeSafe(),
-      decryptString: () => {
-        throw new Error('bad data');
-      },
+      decryptStringAsync: () => Promise.reject(new Error('bad data')),
     };
     await createSecureStore(file, fakeSafe()).save('a-refresh-token-value-123456');
     expect(await createSecureStore(file, throwing).load()).toBeNull();

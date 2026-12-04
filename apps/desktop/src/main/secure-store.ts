@@ -3,9 +3,9 @@ import { dirname } from 'node:path';
 
 /** The part of Electron's safeStorage that the store uses (so tests can fake it). */
 export interface SafeStorageLike {
-  isEncryptionAvailable(): boolean;
-  encryptString(plain: string): Buffer;
-  decryptString(encrypted: Buffer): string;
+  isAsyncEncryptionAvailable(): Promise<boolean>;
+  encryptStringAsync(plain: string): Promise<Buffer>;
+  decryptStringAsync(encrypted: Buffer): Promise<{ result: string; shouldReEncrypt: boolean }>;
 }
 
 export interface SecureStore {
@@ -24,15 +24,17 @@ export interface SecureStore {
 export function createSecureStore(file: string, safe: SafeStorageLike): SecureStore {
   return {
     async save(token) {
-      if (!safe.isEncryptionAvailable()) return false;
+      if (!(await safe.isAsyncEncryptionAvailable())) return false;
+      const encrypted = await safe.encryptStringAsync(token);
       await mkdir(dirname(file), { recursive: true });
-      await writeFile(file, safe.encryptString(token));
+      await writeFile(file, encrypted);
       return true;
     },
     async load() {
-      if (!safe.isEncryptionAvailable()) return null;
+      if (!(await safe.isAsyncEncryptionAvailable())) return null;
       try {
-        return safe.decryptString(await readFile(file));
+        const { result } = await safe.decryptStringAsync(await readFile(file));
+        return result;
       } catch {
         return null; // missing, damaged, or from another Windows user
       }
