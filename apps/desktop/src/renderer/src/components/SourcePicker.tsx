@@ -52,7 +52,7 @@ export function SourcePicker({ onChosen, onClose }: SourcePickerProps) {
       role="dialog"
       aria-modal="true"
       aria-label="Choose what to share"
-      className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-3 backdrop-blur-sm sm:p-6"
+      className="fixed inset-x-0 top-9 bottom-0 z-50 grid place-items-center bg-black/70 p-3 backdrop-blur-sm sm:p-6"
     >
       <div className="card grid max-h-full w-full max-w-3xl animate-rise gap-4 overflow-y-auto p-4 [scrollbar-width:none] sm:p-6">
         <div className="flex items-center justify-between gap-4">

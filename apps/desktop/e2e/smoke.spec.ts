@@ -1,5 +1,7 @@
 import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test';
 
@@ -12,16 +14,23 @@ let app: ElectronApplication;
 // Set HOSTBRIDGE_EXE to the packaged app (release/win-unpacked/HostBridge.exe) to test that.
 const packagedExe = process.env['HOSTBRIDGE_EXE'];
 
+// Every test runs with its own empty profile folder, so it never reads or changes the real app's
+// saved settings (opacity, key map, sign-in).
+let userData: string;
+const profileArg = () => `--user-data-dir=${userData}`;
+
 test.beforeEach(async () => {
+  userData = mkdtempSync(join(tmpdir(), 'hb-e2e-'));
   app = await electron.launch(
     packagedExe
-      ? { executablePath: packagedExe }
-      : { executablePath: electronPath, args: [appDir] },
+      ? { executablePath: packagedExe, args: [profileArg()] }
+      : { executablePath: electronPath, args: [appDir, profileArg()] },
   );
 });
 
 test.afterEach(async () => {
-  await app.close();
+  await app.close().catch(() => undefined);
+  rmSync(userData, { recursive: true, force: true });
 });
 
 test('starts with secure defaults and shows app info', async () => {
@@ -109,7 +118,7 @@ test('a join link fills in the join screen at start and while running, and never
   const code = 'ABCDEFGH23';
   app = await electron.launch({
     executablePath: electronPath,
-    args: [appDir, `hostbridge://join/${code}`],
+    args: [appDir, profileArg(), `hostbridge://join/${code}`],
   });
   const page = await app.firstWindow();
   await expect(page.getByLabel('Room code')).toHaveValue(code);
@@ -141,8 +150,8 @@ test('opening the app again shows the already running, hidden window instead of 
 
   // What the Start Menu icon does: start the program again, with the same user data.
   const again = packagedExe
-    ? spawnSync(packagedExe, [], { timeout: 30_000 })
-    : spawnSync(electronPath, [appDir], { timeout: 30_000 });
+    ? spawnSync(packagedExe, [profileArg()], { timeout: 30_000 })
+    : spawnSync(electronPath, [appDir, profileArg()], { timeout: 30_000 });
   expect(again.status).toBe(0); // the second start ends by itself
 
   await expect.poll(isVisible, { timeout: 10_000 }).toBe(true);

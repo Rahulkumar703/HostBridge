@@ -11,7 +11,7 @@ test.describe('call layout in the real app', () => {
     await a.app.close();
   });
 
-  test('a maximized video is exactly the window size and covers the header', async () => {
+  test('a maximized video fills the window below the title bar and covers the header', async () => {
     await ownerCreatesRoom(a.page, 'Alice');
     const tile = a.page.getByLabel(/^Video of Alice/);
     await tile.hover();
@@ -21,16 +21,22 @@ test.describe('call layout in the real app', () => {
     const viewport = await a.page.evaluate(() => ({ w: innerWidth, h: innerHeight }));
     expect(box).not.toBeNull();
     expect(Math.round(box!.x)).toBe(0);
-    expect(Math.round(box!.y)).toBe(0);
+    // The window's own title bar (36 px) stays on top so the window can always be moved and closed.
+    const titleBar = 36;
+    expect(Math.round(box!.y)).toBe(titleBar);
     expect(Math.round(box!.width)).toBe(viewport.w);
-    expect(Math.round(box!.height)).toBe(viewport.h);
+    expect(Math.round(box!.height)).toBe(viewport.h - titleBar);
 
-    // The header (logo, avatar, gear) is underneath: the top-left point belongs to the video tile.
-    const topIsTile = await a.page.evaluate(() => {
-      const el = document.elementFromPoint(20, 20);
-      return !!el?.closest('figure[aria-label^="Video of"]');
-    });
-    expect(topIsTile).toBe(true);
+    // The in-app header (logo, avatar, gear) is underneath the video; the title bar is above it.
+    const where = await a.page.evaluate((bar) => {
+      const under = document.elementFromPoint(20, bar + 20);
+      const top = document.elementFromPoint(20, 10);
+      return {
+        belowBarIsTile: !!under?.closest('figure[aria-label^="Video of"]'),
+        aboveIsTitleBar: !!top?.closest('.titlebar-drag'),
+      };
+    }, titleBar);
+    expect(where).toEqual({ belowBarIsTile: true, aboveIsTitleBar: true });
     // No page scrollbar or overflow.
     const overflow = await a.page.evaluate(
       () =>

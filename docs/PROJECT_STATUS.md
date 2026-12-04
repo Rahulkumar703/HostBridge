@@ -2,7 +2,7 @@
 
 _Last updated: 2026-12-04_
 
-**Opacity keys, locked labels, share picker tabs (2026-12-04, D-25):** Ctrl+Alt+= and Ctrl+Alt+- change the window opacity (10% steps, minimum 30%), locking the view hides the participant name labels, and the share picker has Entire screen and App windows tabs. Checked by running: 111 shared and 262 desktop unit tests, lint, types. **Not run:** the real-app E2E (a dev window was open and would clash with the single-instance lock), so the new global keys are not yet checked in a real window; the picker tabs were not looked at on screen.
+**Opacity keys, locked labels, share picker tabs (2026-12-04, D-25):** Ctrl+Alt+= and Ctrl+Alt+- change the window opacity (10% steps, minimum 30%), locking the view hides the participant name labels, and the share picker has Entire screen and App windows tabs. Checked by running: 111 shared and 262 desktop unit tests, lint, types. Then run with real apps (2026-12-04): skeleton E2E 10 of 10 (each test now uses its own temporary profile instead of your real one), call E2E 8 of 8 on real LiveKit (3 skipped on purpose), the picker tabs and a locked view looked at on screen. The full-window video test now expects the video below the 36 px title bar.
 
 **Own title bar (2026-12-04, D-24):** no system frame; the app draws its title bar (icon, name, minimize, maximize or restore, close) in the app theme, still a tool window. Real-window E2E covers frame, maximize, restore, minimize and close; screenshots checked at 640x420, 960x676, maximized and with Settings open. The default window is now 960x676 so the content area stays 640 high. Not tried by you on a real desktop, snap layouts and multi-monitor maximize included.
 
