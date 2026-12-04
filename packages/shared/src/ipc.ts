@@ -18,6 +18,9 @@ export const IPC = {
   setOpacity: 'app:setOpacity',
   takePendingLink: 'app:takePendingLink',
   joinLink: 'app:joinLink',
+  windowControl: 'window:control',
+  getWindowState: 'window:getState',
+  windowState: 'window:state',
 } as const;
 
 /** On or off for hiding the window from screen capture. Returns the state now in effect. */
@@ -36,6 +39,13 @@ export const opacityPayloadSchema = z.number().min(MIN_WINDOW_OPACITY).max(1);
  */
 export const joinLinkCodeSchema = roomCodeSchema;
 export const pendingLinkResultSchema = roomCodeSchema.nullable();
+
+/** What the window's own title bar buttons can ask main to do. */
+export const windowControlSchema = z.enum(['minimize', 'toggleMaximize', 'close']);
+export type WindowControl = z.infer<typeof windowControlSchema>;
+/** Whether the window is maximized (the title bar shows Maximize or Restore). */
+export const windowStateSchema = z.object({ maximized: z.boolean() });
+export type WindowState = z.infer<typeof windowStateSchema>;
 
 /** Anything with a `parse` method that throws on invalid input (a Zod schema fits). */
 export interface Schema<T> {
@@ -100,6 +110,11 @@ export interface HostBridgeApi {
   getConfig(): Promise<AppConfig>;
   /** Hides or shows this window in screen capture. Resolves the state now in effect. */
   setContentProtection(enabled: boolean): Promise<boolean>;
+  /** Minimizes, maximizes or restores, or closes (which ends the app) the window. */
+  controlWindow(action: WindowControl): Promise<void>;
+  getWindowState(): Promise<WindowState>;
+  /** Called when the window is maximized or restored. Returns an unsubscribe. */
+  onWindowState(listener: (state: WindowState) => void): () => void;
   /** The link that started the app, if any (once). Fills in the join screen; never joins. */
   takePendingJoinCode(): Promise<string | null>;
   /** Called with the room code when a link is opened while the app runs. Returns an unsubscribe. */

@@ -7,11 +7,12 @@ import { getDevUrl } from './trust';
 export function createMainWindow(opacity = 1): BrowserWindow {
   const win = new BrowserWindow({
     width: 960,
-    height: 640,
+    height: 676, // 640 of content below the 36 px title bar
     minWidth: 640,
     minHeight: 420,
     show: false, // shown only after capture exclusion is applied
     skipTaskbar: true, // not in the taskbar (FR-07)
+    frame: false, // no system title bar: the app draws its own (D-24)
     type: 'toolbar', // Windows tool window: also never listed in Alt+Tab (decision D-23)
     alwaysOnTop: true, // stays above other windows (product decision, 2026-12-03)
     title: 'HostBridge',

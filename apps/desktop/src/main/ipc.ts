@@ -15,6 +15,7 @@ import {
   IPC,
   noPayloadSchema,
   opacityPayloadSchema,
+  windowControlSchema,
   refreshTokenPayloadSchema,
   setShortcutPayloadSchema,
   type Schema,
@@ -121,6 +122,21 @@ export function registerIpcHandlers(
     windowSettings.saveOpacity(opacity); // saved shortly after the slider stops moving
     return win.getOpacity();
   });
+
+  // The window has no system frame; its own title bar asks for these (D-24).
+  handle(win, IPC.windowControl, windowControlSchema, (action) => {
+    if (action === 'minimize') win.minimize();
+    else if (action === 'close')
+      win.close(); // closing the window ends the app (FR-09)
+    else if (win.isMaximized()) win.unmaximize();
+    else win.maximize();
+  });
+  handle(win, IPC.getWindowState, noPayloadSchema, () => ({ maximized: win.isMaximized() }));
+  const sendWindowState = (): void => {
+    if (!win.isDestroyed()) win.webContents.send(IPC.windowState, { maximized: win.isMaximized() });
+  };
+  win.on('maximize', sendWindowState);
+  win.on('unmaximize', sendWindowState);
 
   handle(win, IPC.takePendingLink, noPayloadSchema, () => appLinks.takePending());
 

@@ -151,3 +151,11 @@
     @apply inline-block h-2 w-2 rounded-full;
   }
 }
+
+/* Title bar (D-24): the bar drags the window; its buttons must not. */
+.titlebar-drag {
+  -webkit-app-region: drag;
+}
+.titlebar-nodrag {
+  -webkit-app-region: no-drag;
+}

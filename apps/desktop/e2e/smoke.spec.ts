@@ -54,6 +54,9 @@ test('starts with secure defaults and shows app info', async () => {
     'getAppInfo',
     'getConfig',
     'setContentProtection',
+    'controlWindow',
+    'getWindowState',
+    'onWindowState',
     'takePendingJoinCode',
     'onJoinLink',
     'setOpacity',
@@ -138,6 +141,39 @@ test('opening the app again shows the already running, hidden window instead of 
 
   await expect.poll(isVisible, { timeout: 10_000 }).toBe(true);
   expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
+});
+
+test('the window draws its own title bar: no system frame, working buttons, close ends the app', async () => {
+  const page = await app.firstWindow();
+  await expect(page.getByText('HostBridge', { exact: true }).first()).toBeVisible();
+
+  // No system frame: the content fills the whole window.
+  const sizes = await app.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    return { outer: win?.getBounds().height, inner: win?.getContentBounds().height };
+  });
+  // A system title bar and borders would add about 40 px; allow for display-scaling rounding.
+  expect(Math.abs((sizes.outer ?? 0) - (sizes.inner ?? 0))).toBeLessThan(5);
+
+  const isMaximized = () =>
+    app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.isMaximized());
+  await page.getByRole('button', { name: 'Maximize window' }).click();
+  await expect.poll(isMaximized).toBe(true);
+  await page.getByRole('button', { name: 'Restore window' }).click();
+  await expect.poll(isMaximized).toBe(false);
+
+  await page.getByRole('button', { name: 'Minimize window' }).click();
+  await expect
+    .poll(() =>
+      app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.isMinimized()),
+    )
+    .toBe(true);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.restore());
+
+  // Closing the window ends the app (FR-09).
+  const closed = app.waitForEvent('close');
+  await page.getByRole('button', { name: 'Close window' }).click();
+  await closed;
 });
 
 test('main process state: one window, secure web preferences, capture exclusion on', async () => {

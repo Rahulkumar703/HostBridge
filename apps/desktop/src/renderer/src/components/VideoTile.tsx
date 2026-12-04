@@ -2,8 +2,8 @@ import { useEffect, useRef } from 'react';
 import type { ParticipantView } from '../realtime/types';
 import { ExpandIcon, ScreenIcon } from './Icons';
 
-/** Fills the whole window with no border, radius or chrome while maximized. */
-const MAXIMIZED = 'fixed inset-0 z-30 !rounded-none !border-0 bg-black';
+/** Fills the window below the title bar with no border, radius or chrome while maximized. */
+const MAXIMIZED = 'fixed inset-x-0 top-9 bottom-0 z-30 !rounded-none !border-0 bg-black';
 
 function ExpandButton({ maximized, onToggle }: { maximized: boolean; onToggle(): void }) {
   return (

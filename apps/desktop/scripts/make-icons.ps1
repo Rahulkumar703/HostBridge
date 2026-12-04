@@ -1,4 +1,4 @@
-# Builds assets/app.ico and assets/taskmanager.ico from the PNGs in assets/ (no extra dependencies).
+# Builds assets/app.ico, assets/taskmanager.ico and src/renderer/src/assets/app-icon.png from the PNGs in assets/ (no extra dependencies).
 # Run from apps/desktop:  powershell -File scripts/make-icons.ps1
 Add-Type -AssemblyName System.Drawing
 $root = Split-Path -Parent $PSScriptRoot
@@ -64,6 +64,14 @@ function Save-Ico([System.Drawing.Bitmap]$square, [string]$out) {
 New-Item -ItemType Directory -Force (Join-Path $root 'assets') | Out-Null
 $app = New-SquareFromTile (Join-Path $root 'assets\hostbridge_app_icon.png')
 Save-Ico $app (Join-Path $root 'assets\app.ico')
+# A small copy of the app picture for the in-app title bar (bundled by the renderer build).
+$small = New-Object System.Drawing.Bitmap 64, 64, ([System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+$sg = [System.Drawing.Graphics]::FromImage($small)
+$sg.InterpolationMode = 'HighQualityBicubic'; $sg.SmoothingMode = 'HighQuality'; $sg.PixelOffsetMode = 'HighQuality'
+$sg.CompositingMode = 'SourceCopy'; $sg.DrawImage($app, 0, 0, 64, 64); $sg.Dispose()
+$smallDir = Join-Path $root 'src\renderer\src\assets'
+New-Item -ItemType Directory -Force $smallDir | Out-Null
+$small.Save((Join-Path $smallDir 'app-icon.png'), [System.Drawing.Imaging.ImageFormat]::Png); $small.Dispose()
 $app.Dispose()
 $tm = New-PaddedSquare (Join-Path $root 'assets\hostbridge_taskmanager_icon.png')
 Save-Ico $tm (Join-Path $root 'assets\taskmanager.ico')

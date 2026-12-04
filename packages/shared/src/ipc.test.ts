@@ -3,6 +3,8 @@ import {
   appConfigSchema,
   appInfoSchema,
   opacityPayloadSchema,
+  windowControlSchema,
+  windowStateSchema,
   captureSourceIdSchema,
   captureSourcesResultSchema,
   IPC,
@@ -20,6 +22,17 @@ describe('ipc contracts', () => {
     for (const bad of [0, 0.29, 1.01, -1, NaN, '0.5', null]) {
       expect(opacityPayloadSchema.safeParse(bad).success).toBe(false);
     }
+  });
+
+  it('only accepts the three window controls and a boolean state', () => {
+    for (const ok of ['minimize', 'toggleMaximize', 'close']) {
+      expect(windowControlSchema.safeParse(ok).success).toBe(true);
+    }
+    for (const bad of ['maximize', 'quit', '', 1, null, undefined]) {
+      expect(windowControlSchema.safeParse(bad).success).toBe(false);
+    }
+    expect(windowStateSchema.safeParse({ maximized: true }).success).toBe(true);
+    expect(windowStateSchema.safeParse({ maximized: 'yes' }).success).toBe(false);
   });
 
   it('accepts a valid app info payload', () => {

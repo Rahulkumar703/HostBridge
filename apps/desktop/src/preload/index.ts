@@ -6,6 +6,8 @@ import {
   contentProtectionPayloadSchema,
   opacityPayloadSchema,
   joinLinkCodeSchema,
+  windowControlSchema,
+  windowStateSchema,
   pendingLinkResultSchema,
   copyTextSchema,
   captureSourcesResultSchema,
@@ -31,6 +33,20 @@ const api: HostBridgeApi = {
         contentProtectionPayloadSchema.parse(enabled),
       ),
     ),
+  controlWindow: async (action) => {
+    await ipcRenderer.invoke(IPC.windowControl, windowControlSchema.parse(action));
+  },
+  getWindowState: async () => windowStateSchema.parse(await ipcRenderer.invoke(IPC.getWindowState)),
+  onWindowState: (listener) => {
+    const handler = (_event: unknown, payload: unknown): void => {
+      const parsed = windowStateSchema.safeParse(payload);
+      if (parsed.success) listener(parsed.data);
+    };
+    ipcRenderer.on(IPC.windowState, handler);
+    return () => {
+      ipcRenderer.removeListener(IPC.windowState, handler);
+    };
+  },
   takePendingJoinCode: async () =>
     pendingLinkResultSchema.parse(await ipcRenderer.invoke(IPC.takePendingLink)),
   onJoinLink: (listener) => {

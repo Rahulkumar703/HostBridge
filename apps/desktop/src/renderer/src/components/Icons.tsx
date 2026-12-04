@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import appIcon from '../assets/app-icon.png';
 
 function Svg({ children }: { children: ReactNode }) {
   return (
@@ -54,23 +55,17 @@ export function VideoPlusIcon() {
   );
 }
 
+/** The app's logo: the same picture as the app icon (a small copy bundled with the UI). */
 export function LogoMark() {
   return (
-    <span
-      aria-hidden
-      className="grid h-9 w-9 place-items-center rounded-xl bg-accent text-accent-ink shadow-glow"
-    >
-      <svg
-        viewBox="0 0 24 24"
-        className="h-5 w-5"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2.4"
-        strokeLinecap="round"
-      >
-        <path d="M4 17V7M20 17V7M4 12h16" />
-      </svg>
-    </span>
+    <img
+      src={appIcon}
+      alt=""
+      width={36}
+      height={36}
+      draggable={false}
+      className="h-9 w-9 rounded-xl"
+    />
   );
 }
 
@@ -202,5 +197,56 @@ export function BackIcon() {
     <Svg>
       <path d="M15 5l-7 7 7 7" />
     </Svg>
+  );
+}
+
+/** Small line icons for the window's own title bar buttons (12 px, thin strokes). */
+function TitleSvg({ children }: { children: ReactNode }) {
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 12 12"
+      className="h-3 w-3"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.1"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      {children}
+    </svg>
+  );
+}
+
+export function MinimizeIcon() {
+  return (
+    <TitleSvg>
+      <path d="M2 6h8" />
+    </TitleSvg>
+  );
+}
+
+export function MaximizeIcon() {
+  return (
+    <TitleSvg>
+      <rect x="2" y="2" width="8" height="8" rx="1" />
+    </TitleSvg>
+  );
+}
+
+export function RestoreIcon() {
+  return (
+    <TitleSvg>
+      <rect x="2" y="3.5" width="6.5" height="6.5" rx="1" />
+      <path d="M4 3.5V3a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-.5" />
+    </TitleSvg>
+  );
+}
+
+export function TitleCloseIcon() {
+  return (
+    <TitleSvg>
+      <path d="M2.5 2.5l7 7M9.5 2.5l-7 7" />
+    </TitleSvg>
   );
 }

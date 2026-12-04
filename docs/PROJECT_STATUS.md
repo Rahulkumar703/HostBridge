@@ -2,6 +2,8 @@
 
 _Last updated: 2026-12-04_
 
+**Own title bar (2026-12-04, D-24):** no system frame; the app draws its title bar (icon, name, minimize, maximize or restore, close) in the app theme, still a tool window. Real-window E2E covers frame, maximize, restore, minimize and close; screenshots checked at 640x420, 960x676, maximized and with Settings open. The default window is now 960x676 so the content area stays 640 high. Not tried by you on a real desktop, snap layouts and multi-monitor maximize included.
+
 **Alt+Tab (2026-12-04, D-23):** the window is a Windows tool window, so it never appears in Alt+Tab or the taskbar (style bits read back from the running packaged window).
 
 **Icons and installer (2026-12-04):** two icons from `apps/desktop/assets/` (made into `.ico` files by `scripts/make-icons.ps1`): the Task Manager picture is embedded in `HostBridge.exe` (`win.icon`), the app picture is used by the installer and, through `assets/installer.nsh`, the Start Menu shortcut. The window sets no icon of its own, because Task Manager shows the window's icon (a first version that set the app picture on the window showed it in Task Manager; fixed, and the running window's icon was read back as the Task Manager one). **The first NSIS installer was built** (`release/HostBridge Setup 0.0.0.exe`, 122 MB, unsigned, not committed); the exe icon and setup icon were read back from the built files. Opening the app again while it is hidden shows the running window (already built in M3; now proven by a real second-start E2E). **Not run:** a real install, so the Start Menu shortcut icon, the uninstall cleanup of the `hostbridge` registry key and the link from a browser are untested.
