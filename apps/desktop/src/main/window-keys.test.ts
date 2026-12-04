@@ -30,13 +30,22 @@ function setup(opts: { visible?: boolean; minimized?: boolean; taken?: string[] 
     }),
   };
   const onOpacity = vi.fn();
-  const keys = registerWindowKeys(win, registry, () => area, { ...DEFAULT_KEYMAP }, onOpacity);
+  const onClickThrough = vi.fn();
+  const keys = registerWindowKeys(
+    win,
+    registry,
+    () => area,
+    { ...DEFAULT_KEYMAP },
+    onOpacity,
+    onClickThrough,
+  );
   return {
     callbacks,
     registry,
     win,
     keys,
     onOpacity,
+    onClickThrough,
     get bounds() {
       return bounds;
     },
@@ -55,6 +64,7 @@ describe('window keys', () => {
       'nudgeDown',
       'opacityUp',
       'opacityDown',
+      'toggleClickThrough',
     ] as const) {
       expect(callbacks.has(DEFAULT_KEYMAP[key])).toBe(true);
     }
@@ -76,6 +86,20 @@ describe('window keys', () => {
     t.callbacks.get(DEFAULT_KEYMAP.opacityUp)?.();
     expect(t.win.setOpacity).toHaveBeenLastCalledWith(0.9);
     expect(t.onOpacity).toHaveBeenLastCalledWith(0.9);
+  });
+
+  it('the click-through key works in every state, so it can always be turned off', () => {
+    for (const opts of [{}, { visible: false }, { minimized: true }]) {
+      const t = setup(opts);
+      expect(t.keys.isBound('toggleClickThrough')).toBe(true);
+      t.callbacks.get(DEFAULT_KEYMAP.toggleClickThrough)?.();
+      expect(t.onClickThrough).toHaveBeenCalledOnce();
+    }
+  });
+
+  it('reports a click-through key that another app owns as not bound', () => {
+    const t = setup({ taken: [DEFAULT_KEYMAP.toggleClickThrough] });
+    expect(t.keys.isBound('toggleClickThrough')).toBe(false);
   });
 
   it('does nothing while the window is hidden or minimized', () => {

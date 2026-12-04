@@ -18,14 +18,12 @@ electronFuses:
   grantFileProtocolExtraPrivileges: false
 # Note: electron-builder's `protocols` option is documented as macOS only, so it is not used.
 # The hostbridge:// link is registered at runtime with app.setAsDefaultProtocolClient (ADR-0007).
-# Icons (built by scripts/make-icons.ps1 from the PNGs in assets/):
-# - win.icon is embedded in HostBridge.exe, so it is the picture Task Manager shows.
-# - app.ico is the app picture: the installer and the Start Menu shortcut (assets/installer.nsh
-#   switches the shortcut to it). The window has no icon of its own: Task Manager shows the
-#   window's icon, so it falls back to the exe's.
-extraResources:
-  - from: assets/app.ico
-    to: app.ico
+# Icons (built by scripts/make-icons.ps1 from the pictures in assets/):
+# - win.icon is embedded in HostBridge.exe. It is the only icon Windows shows for the program:
+#   Task Manager, the Start Menu shortcut (assets/installer.nsh keeps the shortcut on the exe's
+#   icon, because Task Manager borrows the shortcut's icon) and the installed-apps list.
+# - The app picture (assets/app.ico) is used by the installer itself, and inside the app (title bar and logo).
+# The window has no icon of its own, so Task Manager does not show a window icon either.
 win:
   icon: assets/taskmanager.ico
   target:

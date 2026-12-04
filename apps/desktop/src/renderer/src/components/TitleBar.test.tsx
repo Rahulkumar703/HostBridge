@@ -63,6 +63,14 @@ describe('title bar', () => {
     expect(screen.getByRole('button', { name: 'Maximize window' })).toBeTruthy();
   });
 
+  it('shows that clicks pass through, with the key that turns it off', () => {
+    setBridge();
+    const { rerender } = render(<TitleBar />);
+    expect(screen.queryByText(/Clicks pass through/)).toBeNull();
+    rerender(<TitleBar clickThroughKey="Ctrl + Alt + T" />);
+    expect(screen.getByText(/Clicks pass through · Ctrl \+ Alt \+ T to turn off/)).toBeTruthy();
+  });
+
   it('stops listening when it goes away', () => {
     setBridge();
     render(<TitleBar />).unmount();

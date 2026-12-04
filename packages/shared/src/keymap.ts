@@ -14,6 +14,7 @@ export const KEYMAP_ACTIONS = [
   'nudgeDown',
   'opacityUp',
   'opacityDown',
+  'toggleClickThrough',
 ] as const;
 export type KeymapAction = (typeof KEYMAP_ACTIONS)[number];
 
@@ -28,6 +29,7 @@ export const GLOBAL_KEYMAP_ACTIONS = [
   'nudgeDown',
   'opacityUp',
   'opacityDown',
+  'toggleClickThrough',
 ] as const satisfies readonly KeymapAction[];
 export type GlobalKeymapAction = (typeof GLOBAL_KEYMAP_ACTIONS)[number];
 
@@ -49,6 +51,7 @@ export const DEFAULT_KEYMAP: Readonly<Record<KeymapAction, string>> = {
   nudgeDown: 'Control+Alt+Down',
   opacityUp: 'Control+Alt+=',
   opacityDown: 'Control+Alt+-',
+  toggleClickThrough: 'Control+Alt+T',
 };
 
 export const keymapActionSchema = z.enum(KEYMAP_ACTIONS);

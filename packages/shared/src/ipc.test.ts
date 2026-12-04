@@ -42,6 +42,7 @@ describe('ipc contracts', () => {
       platform: 'win32',
       contentProtection: true,
       opacity: 1,
+      clickThrough: false,
     });
     expect(result.success).toBe(true);
   });

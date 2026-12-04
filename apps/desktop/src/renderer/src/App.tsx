@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   acceleratorFromKeyEvent,
+  formatAccelerator,
   DEFAULT_KEYMAP,
   normalizeAccelerator,
   type AppConfig,
@@ -80,6 +81,8 @@ export default function App({ session, auth, rooms }: AppProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('audio');
   const [roomLimit, setRoomLimit] = useState(false);
+  /** Turning click-through on was refused (its key is not available, or the window is hidden). */
+  const [clickThroughRefused, setClickThroughRefused] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -143,6 +146,15 @@ export default function App({ session, auth, rooms }: AppProps) {
     () =>
       window.hostbridge.onOpacityChange((opacity) =>
         setInfo((current) => (current ? { ...current, opacity } : current)),
+      ),
+    [],
+  );
+
+  // Click-through changed (key, Settings or a second start): the title bar indicator and Settings follow.
+  useEffect(
+    () =>
+      window.hostbridge.onClickThroughChange((on) =>
+        setInfo((current) => (current ? { ...current, clickThrough: on } : current)),
       ),
     [],
   );
@@ -255,6 +267,17 @@ export default function App({ session, auth, rooms }: AppProps) {
     }
   }
 
+  async function toggleClickThrough(on: boolean) {
+    try {
+      const applied = await window.hostbridge.setClickThrough(on);
+      setInfo((current) => (current ? { ...current, clickThrough: applied } : current));
+      setClickThroughRefused(on && !applied);
+      if (on && applied) setSettingsOpen(false); // the window ignores the mouse now
+    } catch {
+      setClickThroughRefused(on);
+    }
+  }
+
   async function leaveAndSignOut() {
     await session.leave();
     await auth.logout();
@@ -262,7 +285,9 @@ export default function App({ session, auth, rooms }: AppProps) {
 
   return (
     <>
-      <TitleBar />
+      <TitleBar
+        clickThroughKey={info?.clickThrough ? formatAccelerator(keymap.toggleClickThrough) : null}
+      />
       <div className="h-screen pt-9">
         <main
           className={
@@ -535,6 +560,9 @@ export default function App({ session, auth, rooms }: AppProps) {
               onToggleCamera={() => void session.toggleCamera()}
               onToggleContentProtection={() => void toggleContentProtection()}
               onChangeOpacity={(value) => void changeOpacity(value)}
+              onToggleClickThrough={(on) => void toggleClickThrough(on)}
+              clickThroughRefused={clickThroughRefused}
+              clickThroughKey={formatAccelerator(keymap.toggleClickThrough)}
               onSignOut={() => {
                 setSettingsOpen(false);
                 void leaveAndSignOut();

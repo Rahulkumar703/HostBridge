@@ -16,11 +16,13 @@ import {
   noPayloadSchema,
   opacityPayloadSchema,
   windowControlSchema,
+  clickThroughPayloadSchema,
   refreshTokenPayloadSchema,
   setShortcutPayloadSchema,
   type Schema,
 } from '@hostbridge/shared';
 import type { AppLinkService } from './app-links';
+import type { ClickThrough } from './click-through';
 import type { RuntimeConfig } from './config';
 import type { KeymapService } from './keymap-service';
 import type { SecureStore } from './secure-store';
@@ -165,6 +167,7 @@ export function registerIpcHandlers(
   keymap: KeymapService,
   windowSettings: WindowSettingsSink,
   appLinks: AppLinkService,
+  clickThrough: ClickThrough,
 ): void {
   handle(win, IPC.getAppInfo, noPayloadSchema, () => ({
     name: APP_NAME,
@@ -172,6 +175,7 @@ export function registerIpcHandlers(
     platform: process.platform,
     contentProtection: win.isContentProtected(),
     opacity: win.getOpacity(),
+    clickThrough: clickThrough.get(),
   }));
 
   handle(win, IPC.setContentProtection, contentProtectionPayloadSchema, (enabled) => {
@@ -201,6 +205,9 @@ export function registerIpcHandlers(
   win.on('unmaximize', sendWindowState);
 
   handle(win, IPC.takePendingLink, noPayloadSchema, () => appLinks.takePending());
+
+  // Click-through (D-29). Turning it on is refused unless its key works; the answer is the state now.
+  handle(win, IPC.setClickThrough, clickThroughPayloadSchema, (on) => clickThrough.set(on));
 
   handle(win, IPC.getConfig, noPayloadSchema, () => ({
     apiUrl: config.apiUrl,

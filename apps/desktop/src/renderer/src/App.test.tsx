@@ -107,6 +107,7 @@ function setBridge(overrides: Partial<HostBridgeApi> = {}): void {
       platform: 'win32',
       contentProtection: true,
       opacity: 1,
+      clickThrough: false,
     }),
     getConfig: async () => ({ apiUrl: 'http://127.0.0.1:8787', livekitUrl: 'ws://127.0.0.1:7880' }),
     saveRefreshToken: async () => true,
@@ -118,6 +119,8 @@ function setBridge(overrides: Partial<HostBridgeApi> = {}): void {
     setContentProtection: async (enabled: boolean) => enabled,
     setOpacity: async (value: number) => value,
     onOpacityChange: () => () => undefined,
+    setClickThrough: async (on: boolean) => on,
+    onClickThroughChange: () => () => undefined,
     controlWindow: async () => undefined,
     getWindowState: async () => ({ maximized: false }),
     onWindowState: () => () => undefined,
@@ -207,6 +210,45 @@ describe('App shell', () => {
     act(() => deliver('KMNPQRST23'));
     expect(codeInput().value).toBe('KMNPQRST23');
     expect(session.join).not.toHaveBeenCalled();
+  });
+
+  it('turns click-through on from Settings: the bridge is asked, Settings closes and the title bar says so', async () => {
+    let listener: (on: boolean) => void = () => undefined;
+    const setClickThrough = vi.fn(async (on: boolean) => on);
+    setBridge({
+      setClickThrough,
+      onClickThroughChange: (l) => {
+        listener = l;
+        return () => undefined;
+      },
+    });
+    renderApp();
+    await settle();
+    openSettings('Window');
+    const toggle = screen.getByRole('switch', { name: 'Click through the window' });
+    expect(toggle.getAttribute('aria-checked')).toBe('false'); // off by default
+    expect(screen.getByText('Ctrl + Alt + T')).toBeTruthy();
+
+    fireEvent.click(toggle);
+    await settle();
+    expect(setClickThrough).toHaveBeenCalledWith(true);
+    expect(screen.queryByRole('dialog')).toBeNull(); // the window ignores the mouse now
+    expect(screen.getByText(/Clicks pass through/)).toBeTruthy();
+
+    act(() => listener(false)); // the key (or a second start) turned it off
+    expect(screen.queryByText(/Clicks pass through/)).toBeNull();
+  });
+
+  it('says why when click-through is refused', async () => {
+    setBridge({ setClickThrough: async () => false });
+    renderApp();
+    await settle();
+    openSettings('Window');
+    fireEvent.click(screen.getByRole('switch', { name: 'Click through the window' }));
+    await settle();
+    expect(screen.getByRole('alert').textContent).toContain('Could not turn on click-through');
+    expect(screen.getByRole('dialog')).toBeTruthy(); // Settings stays open
+    expect(screen.queryByText(/Clicks pass through/)).toBeNull();
   });
 
   it('sets the window transparency with the slider and shows the value applied', async () => {

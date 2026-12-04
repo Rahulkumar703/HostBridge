@@ -49,6 +49,12 @@ interface SettingsDialogProps {
   onToggleContentProtection(): void;
   /** Window opacity, 0.3 to 1. Called on every slider move. */
   onChangeOpacity(opacity: number): void;
+  /** Click-through on or off (mouse clicks go to the window behind). */
+  onToggleClickThrough(on: boolean): void;
+  /** Turning it on was refused (its key is not available, or the window is hidden). */
+  clickThroughRefused: boolean;
+  /** Display text of the key that turns click-through off, for example "Ctrl + Alt + T". */
+  clickThroughKey: string;
   onSignOut(): void;
   onClose(): void;
 }
@@ -122,6 +128,9 @@ export function SettingsDialog({
   onToggleCamera,
   onToggleContentProtection,
   onChangeOpacity,
+  onToggleClickThrough,
+  clickThroughRefused,
+  clickThroughKey,
   onSignOut,
   onClose,
 }: SettingsDialogProps) {
@@ -267,33 +276,56 @@ export function SettingsDialog({
           )}
 
           {tab === 'window' && (
-            <div className="grid gap-3 rounded-field border border-line bg-bg p-4 shadow-inset">
-              <div className="flex items-center justify-between gap-6">
-                <label htmlFor="window-opacity" className="font-medium">
-                  Window transparency
-                </label>
-                <span className="text-muted tabular-nums">
-                  {Math.round((info?.opacity ?? 1) * 100)}% solid
-                </span>
+            <>
+              <div className="grid gap-3 rounded-field border border-line bg-bg p-4 shadow-inset">
+                <div className="flex items-center justify-between gap-6">
+                  <label htmlFor="window-opacity" className="font-medium">
+                    Window transparency
+                  </label>
+                  <span className="text-muted tabular-nums">
+                    {Math.round((info?.opacity ?? 1) * 100)}% solid
+                  </span>
+                </div>
+                <input
+                  id="window-opacity"
+                  type="range"
+                  min={30}
+                  max={100}
+                  step={5}
+                  value={Math.round((info?.opacity ?? 1) * 100)}
+                  disabled={!info}
+                  onChange={(event) => onChangeOpacity(Number(event.target.value) / 100)}
+                  className="w-full accent-accent"
+                />
+                <p className="text-sm text-muted">
+                  Lower it to see what is behind the window. It never goes below 30%, so the window
+                  always stays visible.
+                </p>
               </div>
-              <input
-                id="window-opacity"
-                type="range"
-                min={30}
-                max={100}
-                step={5}
-                value={Math.round((info?.opacity ?? 1) * 100)}
-                disabled={!info}
-                onChange={(event) => onChangeOpacity(Number(event.target.value) / 100)}
-                className="w-full accent-accent"
+              <Switch
+                label="Click through the window"
+                hint="Mouse clicks go to the window behind it. Always off when the app starts."
+                on={info?.clickThrough ?? false}
+                onChange={() => onToggleClickThrough(!(info?.clickThrough ?? false))}
               />
               <p className="text-sm text-muted">
-                Lower it to see what is behind the window. It never goes below 30%, so the window
-                always stays visible.
+                While it is on, this window ignores the mouse and Settings closes. Turn it off with{' '}
+                <kbd className="rounded-lg border border-line bg-surface-2 px-2 py-0.5 font-mono text-xs">
+                  {clickThroughKey}
+                </kbd>
+                , or start HostBridge again from the Start Menu.
               </p>
-            </div>
+              {clickThroughRefused && (
+                <p
+                  role="alert"
+                  className="rounded-field border border-danger/50 bg-danger/10 p-3 text-sm"
+                >
+                  Could not turn on click-through. Its key must be free ({clickThroughKey}); change
+                  it under Key mapping, and keep the window visible.
+                </p>
+              )}
+            </>
           )}
-
           {tab === 'privacy' && (
             <>
               <Switch

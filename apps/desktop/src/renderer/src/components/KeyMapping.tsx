@@ -21,6 +21,10 @@ const LABELS: Record<KeymapAction, { name: string; hint: string }> = {
   nudgeUp: { name: 'Move window up', hint: 'Works from any app.' },
   nudgeDown: { name: 'Move window down', hint: 'Works from any app.' },
   opacityUp: { name: 'Window more solid', hint: 'Steps of 10%. Works from any app.' },
+  toggleClickThrough: {
+    name: 'Click through the window on or off',
+    hint: 'Mouse clicks pass to the window behind. Works from any app.',
+  },
   opacityDown: {
     name: 'Window more transparent',
     hint: 'Steps of 10%, down to 30%. Works from any app.',

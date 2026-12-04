@@ -5,6 +5,7 @@ import {
   captureSourceIdSchema,
   contentProtectionPayloadSchema,
   opacityPayloadSchema,
+  clickThroughPayloadSchema,
   joinLinkCodeSchema,
   windowControlSchema,
   windowStateSchema,
@@ -45,6 +46,20 @@ const api: HostBridgeApi = {
     ipcRenderer.on(IPC.windowState, handler);
     return () => {
       ipcRenderer.removeListener(IPC.windowState, handler);
+    };
+  },
+  setClickThrough: async (on) =>
+    clickThroughPayloadSchema.parse(
+      await ipcRenderer.invoke(IPC.setClickThrough, clickThroughPayloadSchema.parse(on)),
+    ),
+  onClickThroughChange: (listener) => {
+    const handler = (_event: unknown, payload: unknown): void => {
+      const parsed = clickThroughPayloadSchema.safeParse(payload);
+      if (parsed.success) listener(parsed.data);
+    };
+    ipcRenderer.on(IPC.clickThroughChanged, handler);
+    return () => {
+      ipcRenderer.removeListener(IPC.clickThroughChanged, handler);
     };
   },
   onOpacityChange: (listener) => {

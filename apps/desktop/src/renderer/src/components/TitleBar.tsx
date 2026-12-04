@@ -12,7 +12,7 @@ const button =
  * the right. It stays above every dialog and the full-window video, so the window can always be
  * moved and closed.
  */
-export function TitleBar() {
+export function TitleBar({ clickThroughKey = null }: { clickThroughKey?: string | null }) {
   const [maximized, setMaximized] = useState(false);
 
   useEffect(() => {
@@ -39,6 +39,14 @@ export function TitleBar() {
       <div className="titlebar-drag flex min-w-0 flex-1 items-center gap-2 px-3">
         <img src={appIcon} alt="" width={20} height={20} className="h-5 w-5" draggable={false} />
         <span className="truncate text-sm font-medium text-muted">HostBridge</span>
+        {clickThroughKey && (
+          <span
+            aria-live="polite"
+            className="pill ml-2 shrink-0 gap-1.5 px-2.5 py-0 text-xs text-accent"
+          >
+            Clicks pass through · {clickThroughKey} to turn off
+          </span>
+        )}
       </div>
       <div className="flex items-stretch">
         <button

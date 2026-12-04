@@ -24,23 +24,25 @@ A reviewer (an independent security pass) pointed out that this set had never be
 | Window transparency, 30% to 100%, with keys | D-22, D-25 | The window can be made see-through, never invisible |
 | Own title bar, frameless | D-24 | Looks like a normal window but is drawn by the app |
 | Name labels and pin buttons hidden when the view is locked | D-25 | Only changes what the call screen shows to its own user |
-| Task Manager picture on `HostBridge.exe`, a plain window glyph; the app picture on the installer and Start Menu | 2026-12-04 | In Task Manager the program looks like a generic application |
+| Task Manager picture on `HostBridge.exe` and on the Start Menu shortcut, a plain window glyph; the app picture on the installer and inside the app only | 2026-12-04, shortcut changed 2026-12-05 (D-30) | In Task Manager and the Start Menu the program looks like a generic application |
+| Click-through window, off by default and always off at start; on from Settings or the key `Ctrl+Alt+T`; pill in the title bar while on | 2026-12-05 (D-29) | Clicks pass to the windows behind; the window cannot be clicked while it is on, so the key and a second start are the way out |
 
 ## Decision
 
 ### 1. What stays: the behavior above [D]
 All rows in the table stay. They serve the original goal of an unobtrusive app and each can be switched off or reached again by the user.
 
-### 2. Limits the app never crosses [D, written down now]
+### 2. Limits the app never crosses [D, written down now; click-through added 2026-12-05]
 1. **No hidden capture.** Camera, microphone and screen capture start only from an explicit action in the app, and screen capture only from a choice in the app's own picker, used once (SEC-04, PRIV-05).
 2. **Honest identity.** The program file, the process, the window title and the installer are all named **HostBridge**. No renaming to look like another program, no fake publisher or version text.
 3. **No copying of system or other people's artwork.** The program icon must not copy an icon of Windows or of another product, and must not be made to look like a system component. (See "What I need from you", item 1.)
 4. **No hiding from the operating system.** The process stays visible in Task Manager's process lists and in `tasklist`. No process tricks, no driver, no hooks to hide it.
 5. **No persistence without consent.** No auto-start, no scheduled task, no service. The only registry entry is the optional `hostbridge://` link, removed on uninstall.
 6. **Always recoverable (FR-10).** The window can be hidden only while the hide/show key works. After sleep or screen unlock the keys are registered again, and if the hide/show key cannot come back while the window is hidden, the window is shown. A minimized or hidden window also comes back through the Start Menu icon (the second start restores it).
-7. **Never invisible.** Opacity cannot go below 30% (checked in the IPC schema, in the key step and when loading saved settings).
-8. **State is visible while the window is visible (FR-11).** Microphone, camera and share state show with a stop control each. The "hidden from capture" state shows as a pill in the header and in Settings, and the switch is one click away.
-9. **Plain wording to the user.** Settings and About say what the capture setting does and what it is not for (PRIV-05).
+7. **Click-through always has a way out.** It is never saved, it can be turned on only while its key is registered and the window is visible, it is turned off by the key, by starting the app again, and when the key is lost after sleep.
+8. **Never invisible.** Opacity cannot go below 30% (checked in the IPC schema, in the key step and when loading saved settings).
+9. **State is visible while the window is visible (FR-11).** Microphone, camera and share state show with a stop control each. The "hidden from capture" state shows as a pill in the header and in Settings, and the switch is one click away.
+10. **Plain wording to the user.** Settings and About say what the capture setting does and what it is not for (PRIV-05).
 
 ### 3. What I need from you (the approval part)
 1. **The icon on `HostBridge.exe` (what Task Manager shows): DECIDED by you on 2026-12-04, option (a).** You chose to keep the Task Manager picture you supplied (`assets/hostbridge_taskmanager_icon.png`) and asked that I create no other icon for the app. I tried option (c) (a neutral glyph of our own, my recommendation) in an uncommitted build, then reverted it at your request; no drawn glyph is in the repository. The only icon files are conversions of the two pictures you gave me. **Recorded concern, for the project owner:** the supplied picture closely resembles the generic application icon Windows itself uses. If it is Microsoft's artwork, it is not ours to redistribute, and it can make the program look like a system component (limit 3). You are responsible for confirming you may use it; **revisit this before any public release or sharing of the installer.** The program stays named HostBridge everywhere, so limit 2 holds either way.

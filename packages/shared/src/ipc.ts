@@ -17,6 +17,8 @@ export const IPC = {
   setContentProtection: 'app:setContentProtection',
   setOpacity: 'app:setOpacity',
   opacityChanged: 'app:opacityChanged',
+  setClickThrough: 'window:setClickThrough',
+  clickThroughChanged: 'window:clickThroughChanged',
   takePendingLink: 'app:takePendingLink',
   joinLink: 'app:joinLink',
   windowControl: 'window:control',
@@ -48,6 +50,9 @@ export type WindowControl = z.infer<typeof windowControlSchema>;
 export const windowStateSchema = z.object({ maximized: z.boolean() });
 export type WindowState = z.infer<typeof windowStateSchema>;
 
+/** On or off for click-through (mouse clicks pass to the windows behind). Returns the state in effect. */
+export const clickThroughPayloadSchema = z.boolean();
+
 /** Anything with a `parse` method that throws on invalid input (a Zod schema fits). */
 export interface Schema<T> {
   parse(data: unknown): T;
@@ -64,6 +69,8 @@ export const appInfoSchema = z.object({
   contentProtection: z.boolean(),
   /** Window opacity now in effect, from MIN_WINDOW_OPACITY to 1. */
   opacity: opacityPayloadSchema,
+  /** Whether clicks pass through the window right now. Always off when the app starts. */
+  clickThrough: z.boolean(),
 });
 
 export type AppInfo = z.infer<typeof appInfoSchema>;
@@ -116,6 +123,13 @@ export interface HostBridgeApi {
   getWindowState(): Promise<WindowState>;
   /** Called when the window is maximized or restored. Returns an unsubscribe. */
   onWindowState(listener: (state: WindowState) => void): () => void;
+  /**
+   * Turns click-through on or off. Resolves the state now in effect: turning it on is refused (false)
+   * while the toggle key is not registered or the window is hidden, so the window can always be reached again.
+   */
+  setClickThrough(on: boolean): Promise<boolean>;
+  /** Called when click-through changes (key, Settings or a second start). Returns an unsubscribe. */
+  onClickThroughChange(listener: (on: boolean) => void): () => void;
   /** Called when a shortcut changes the window opacity, so the slider follows. Returns an unsubscribe. */
   onOpacityChange(listener: (opacity: number) => void): () => void;
   /** The link that started the app, if any (once). Fills in the join screen; never joins. */

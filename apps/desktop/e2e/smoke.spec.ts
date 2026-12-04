@@ -66,6 +66,8 @@ test('starts with secure defaults and shows app info', async () => {
     'controlWindow',
     'getWindowState',
     'onWindowState',
+    'setClickThrough',
+    'onClickThroughChange',
     'onOpacityChange',
     'takePendingJoinCode',
     'onJoinLink',
@@ -156,6 +158,51 @@ test('opening the app again shows the already running, hidden window instead of 
 
   await expect.poll(isVisible, { timeout: 10_000 }).toBe(true);
   expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
+});
+
+/** The extended window style bits of a window, read from Windows itself (not from Electron). */
+function extendedStyle(hwnd: number): number {
+  const script =
+    'Add-Type -MemberDefinition \'[DllImport("user32.dll", EntryPoint="GetWindowLongPtrW")] public static extern IntPtr GetWindowLongPtr(IntPtr h, int i);\' -Name Win -Namespace Native; ' +
+    `[int64][Native.Win]::GetWindowLongPtr([IntPtr]${hwnd}, -20)`;
+  const result = spawnSync('powershell', ['-NoProfile', '-Command', script], { encoding: 'utf8' });
+  return Number(result.stdout.trim());
+}
+const WS_EX_TRANSPARENT = 0x20;
+
+test('click-through is off at start, passes clicks through when on, and can always be turned off', async () => {
+  const page = await app.firstWindow();
+  const hwnd = await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.getNativeWindowHandle().readUInt32LE(0),
+  );
+  expect(hwnd).toBeTruthy();
+  const info = await page.evaluate(() => window.hostbridge.getAppInfo());
+  expect(info.clickThrough).toBe(false); // always off when the app starts
+  expect(extendedStyle(hwnd!) & WS_EX_TRANSPARENT).toBe(0);
+
+  // On: Windows now treats the window as transparent to the mouse.
+  expect(await page.evaluate(() => window.hostbridge.setClickThrough(true))).toBe(true);
+  expect(extendedStyle(hwnd!) & WS_EX_TRANSPARENT).toBe(WS_EX_TRANSPARENT);
+
+  // A second start from the Start Menu gives the window its clicks back.
+  const again = packagedExe
+    ? spawnSync(packagedExe, [profileArg()], { timeout: 30_000 })
+    : spawnSync(electronPath, [appDir, profileArg()], { timeout: 30_000 });
+  expect(again.status).toBe(0);
+  await expect
+    .poll(() => page.evaluate(() => window.hostbridge.getAppInfo().then((i) => i.clickThrough)))
+    .toBe(false);
+  expect(extendedStyle(hwnd!) & WS_EX_TRANSPARENT).toBe(0);
+
+  // It cannot be turned on while the window is hidden (the person could not find it again).
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.hide());
+  expect(await page.evaluate(() => window.hostbridge.setClickThrough(true))).toBe(false);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.show());
+
+  // On again, then off again: off always works.
+  expect(await page.evaluate(() => window.hostbridge.setClickThrough(true))).toBe(true);
+  expect(await page.evaluate(() => window.hostbridge.setClickThrough(false))).toBe(false);
+  expect(extendedStyle(hwnd!) & WS_EX_TRANSPARENT).toBe(0);
 });
 
 test('the window draws its own title bar: no system frame, working buttons, close ends the app', async () => {

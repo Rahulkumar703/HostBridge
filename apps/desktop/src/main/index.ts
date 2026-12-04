@@ -20,7 +20,8 @@ import { createWindowSettingsSink, loadOpacity } from './window-settings-store';
 import { applySecurity } from './security';
 import { registerToggleShortcut } from './shortcuts';
 import { createMainWindow, loadMainWindow } from './window';
-import { isWindowKeyAction, registerWindowKeys } from './window-keys';
+import { createClickThrough, type ClickThrough } from './click-through';
+import { isWindowKeyAction, registerWindowKeys, type WindowKeys } from './window-keys';
 
 // Must happen before the app is ready.
 registerAppScheme();
@@ -37,6 +38,7 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   let mainWindow: BrowserWindow | null = null;
   let appLinks: AppLinkService | null = null;
+  let clickThrough: ClickThrough | null = null;
   /** Command lines of a second start that arrived before the app was ready. */
   const earlyCommandLines: string[][] = [];
 
@@ -44,6 +46,7 @@ if (!app.requestSingleInstanceLock()) {
     // A hostbridge:// link only fills in the join screen. Before the app is ready it waits.
     if (appLinks) appLinks.handleArgv(commandLine);
     else earlyCommandLines.push(commandLine);
+    clickThrough?.set(false); // starting the app again always gives the window back its clicks
     if (!mainWindow) return;
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.show();
@@ -62,6 +65,13 @@ if (!app.requestSingleInstanceLock()) {
     // Hide/show key (D-03). Start Menu launch also brings the window back (single instance).
     const toggle = registerToggleShortcut(mainWindow, globalShortcut, initialKeymap.toggleWindow);
     app.on('will-quit', toggle.unregister);
+    // Click-through (D-29): off at every start; can only be switched on while its key works.
+    let registeredKeys: WindowKeys | null = null;
+    const clickThroughControl = createClickThrough(mainWindow, {
+      canEnable: () => registeredKeys?.isBound('toggleClickThrough') ?? false,
+      onChange: (on) => win.webContents.send(IPC.clickThroughChanged, on),
+    });
+    clickThrough = clickThroughControl;
     // Move and resize keys (D-21), global like the toggle.
     const windowKeys = registerWindowKeys(
       mainWindow,
@@ -72,13 +82,17 @@ if (!app.requestSingleInstanceLock()) {
         windowSettings.saveOpacity(opacity);
         win.webContents.send(IPC.opacityChanged, opacity); // the Settings slider follows
       },
+      () => clickThroughControl.toggle(),
     );
+    registeredKeys = windowKeys;
     app.on('will-quit', windowKeys.unregister);
     // After sleep or a screen lock Windows may have dropped global keys: register them again.
     // If the hide/show key cannot come back while the window is hidden, show the window (FR-10).
     const refreshShortcuts = (): void => {
       const toggleOk = toggle.reregister();
       windowKeys.reregister();
+      // Without its key, click-through could not be turned off: switch it off.
+      if (!windowKeys.isBound('toggleClickThrough')) clickThroughControl.set(false);
       if (!toggleOk && mainWindow && !mainWindow.isVisible()) mainWindow.show();
     };
     powerMonitor.on('resume', refreshShortcuts);
@@ -104,6 +118,7 @@ if (!app.requestSingleInstanceLock()) {
       keymap,
       windowSettings,
       appLinks,
+      clickThroughControl,
     ); // before the UI loads, so its first call has a handler
     loadMainWindow(mainWindow);
   });

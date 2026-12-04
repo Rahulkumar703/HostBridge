@@ -12,6 +12,7 @@ export const WINDOW_KEY_ACTIONS = [
   'nudgeDown',
   'opacityUp',
   'opacityDown',
+  'toggleClickThrough',
 ] as const;
 export type WindowKeyAction = (typeof WINDOW_KEY_ACTIONS)[number];
 
@@ -36,6 +37,8 @@ interface MovableWindow {
 export interface WindowKeys {
   /** Switches one action to another key; the old key is restored (and false returned) on failure. */
   rebind(action: WindowKeyAction, accelerator: string): boolean;
+  /** True while this action's key is registered. */
+  isBound(action: WindowKeyAction): boolean;
   /** Registers every window key again (after sleep or a screen lock). */
   reregister(): void;
   unregister(): void;
@@ -53,6 +56,7 @@ export function registerWindowKeys(
   workAreaOf: (bounds: Rect) => Rect,
   keymap: Keymap,
   onOpacityChange: (opacity: number) => void = () => undefined,
+  onToggleClickThrough: () => void = () => undefined,
 ): WindowKeys {
   const apply = (move: (bounds: Rect, area: Rect) => Rect) => (): void => {
     if (!win.isVisible() || win.isMinimized()) return;
@@ -66,6 +70,8 @@ export function registerWindowKeys(
     onOpacityChange(next);
   };
   const handlers: Record<WindowKeyAction, () => void> = {
+    // Works in every state: it must be able to turn click-through OFF while the window is hidden.
+    toggleClickThrough: () => onToggleClickThrough(),
     opacityUp: changeOpacity(1),
     opacityDown: changeOpacity(-1),
     moveToCorner: apply(nextCorner),
@@ -113,6 +119,7 @@ export function registerWindowKeys(
       if (previous !== undefined) tryRegister(action, previous);
       return false;
     },
+    isBound: (action) => bound.has(action),
     reregister() {
       unregisterAll();
       for (const [action, accelerator] of wanted) tryRegister(action, accelerator);
