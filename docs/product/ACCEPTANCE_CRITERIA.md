@@ -64,6 +64,26 @@ Proposed to make original requirements testable. They need your approval to beco
 | AC-18 | SEC-04 permissions | A permission request for anything other than mic, camera or display capture is denied. | U, E |
 | AC-19 | FR-16 API failures | A failing API shows a clear error, retries with backoff, and stops retrying after a limit. | U, I |
 
+## 2a. Results recorded 2026-12-04 (M3 and calls)
+
+What has actually been run, by real apps unless noted. "You" means checked by hand on real hardware.
+
+| Item | Result | Evidence |
+|---|---|---|
+| Single instance, reopen while hidden shows the running window (FR-07, F7) | Met, automated | Skeleton E2E starts the app a second time with the first hidden |
+| Hide/show key, remappable (D-03, FR-06, FR-10) | Met in the dev and packaged build, registration checked by E2E; hand check by you on 2026-12-03 | Skeleton E2E, `shortcuts.test.ts` |
+| Never in Alt+Tab or the taskbar (D-23) | Met | Style bits read back from the running packaged window |
+| Own title bar: minimize, maximize or restore, close ends the app (D-24, FR-09) | Met, automated | Skeleton E2E clicks each button in the real window |
+| Window keys, opacity keys, transparency slider (D-21, D-22, D-25) | Logic and registration checked; **not yet by you on a real desktop** | 21 unit tests, E2E registration, real-window opacity |
+| App link only fills the join screen (D-10) | Met, automated; **not yet from a browser with the installed app** | 26 hostile-input cases, real-app E2E |
+| Shortcuts registered again after sleep or unlock (FR-14 part) | Unit tests only; **not tried on real sleep** | `shortcuts.test.ts`, `window-keys.test.ts` |
+| Call between two apps, both ways, over UDP, leave stops every track (AC-01 local, AC-04, AC-17) | Met, automated and by you 2026-12-02 | Call E2E on real LiveKit |
+| Screen share up to 3 sharers, viewer chooses, 4th refused (D-11) | Met, automated; real screens by you still to do | Call E2E (4 instances) |
+| Pin any person, participants sidebar (D-26) | Met, automated | Call E2E with two real apps |
+| Owner removes a person, ends the room (D-09) | Met, automated | Call E2E on real LiveKit |
+
+Still open from section 2: AC-12 reconnect, AC-13 device unplug on real hardware, AC-14 sleep and resume of a call (M4), AC-15 throttled network, AC-16 crash recovery, AC-19 API failure retries.
+
 ## 3. Test scenarios to plan (from the setup brief)
 
 Multiple participants; multiple concurrent screen shares; camera and mic permissions; device switching; network interruption; reconnection; application restart; Windows sleep and resume; multiple monitors; media stream cleanup; high CPU and memory conditions. Each will be mapped to an AC above in the test plan (Phase G/H).

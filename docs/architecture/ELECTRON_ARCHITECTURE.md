@@ -49,12 +49,15 @@ Window settings (SEC-01, mandatory): `contextIsolation: true`, `nodeIntegration:
 4. **Closing the window quits the app** (FR-09). Hiding is a separate action (the toggle key).
 5. No `Tray` object is ever created (D-06). The window has `skipTaskbar: true` (FR-07).
 6. **Implemented 2026-12-03:** the window is always on top (D-19), there is no menu bar (`Menu.setApplicationMenu(null)`), and a right-click Cut/Copy/Paste menu exists for text fields (`context-menu.ts`). Copying a room code goes through the validated `clipboard:copyText` channel (write only).
+7. **Implemented 2026-12-04 (window as built):** frameless window (`frame: false`) with the app's own title bar (icon, name, minimize, maximize or restore, close; D-24) that stays above dialogs and the full-window video; `type: 'toolbar'`, a Windows tool window that never appears in Alt+Tab or the taskbar (D-23, read back from the packaged window: `WS_EX_TOOLWINDOW` set, `WS_EX_APPWINDOW` not); no window icon of its own, so Task Manager shows the exe's Task Manager icon while the installer and Start Menu shortcut use the app icon; window opacity 30% to 100% (D-22); three window-control IPC channels (`window:control`, `window:getState`, `window:state`). A minimized window has no taskbar button, so it comes back with the hide/show key or the Start Menu icon (the second start restores it).
 
 ## 4. Window visibility and shortcuts (D-03)
 
 **One toggle key** hides and shows the window; it is user-remappable. Default keys beyond the ones below are still open (Q-12).
 
 **Implemented (decision, remappable key map):** four actions (`toggleWindow`, `toggleMicrophone`, `toggleCamera`, `toggleLock`) with defaults `Ctrl+\`, `Ctrl+D`, `Ctrl+E`, `Ctrl+L` (`packages/shared/src/keymap.ts`). Accepted keys: 1-3 modifiers from Control, Alt, Shift (at least one Control or Alt, no Meta/Super) plus one key from A-Z, 0-9, F1-F12 or `\ / ; ' , . - = [ ] \``. IPC: `keymap:get` and `keymap:set` (`{action, accelerator | null}`, null resets to default; result `{ok:true, keymap}` or `{ok:false, reason:'invalid'|'duplicate'|'unavailable'}`). The map is stored in `userData/keymap.json` (`keymap-store.ts`; a missing or damaged file means defaults, invalid entries are ignored). Only `toggleWindow` is a global shortcut: `shortcuts.ts` re-registers it and restores the old key if the new one fails (result `unavailable`). The other three are in-app keys: main only stores them, the renderer handles the key presses. Re-registration after sleep resume is not implemented yet.
+
+**Window keys (D-21, D-25), all remappable and global:** next corner `Ctrl+Alt+C`, next preset size `Ctrl+Alt+S` (640x420, 960x640, 1280x800), nudge `Ctrl+Alt+Arrow keys`, window more solid `Ctrl+Alt+=`, more transparent `Ctrl+Alt+-`. They act only while the window is visible. All global keys are registered again after sleep and screen unlock (`powerMonitor`); if the hide/show key cannot come back while the window is hidden, the window is shown (FR-10).
 
 ```mermaid
 stateDiagram-v2
