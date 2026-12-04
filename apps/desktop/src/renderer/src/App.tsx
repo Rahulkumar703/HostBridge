@@ -54,6 +54,8 @@ export default function App({ session, auth, rooms }: AppProps) {
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [failed, setFailed] = useState(false);
   const [roomCode, setRoomCode] = useState('');
+  /** The room code from a hostbridge:// link, handed to the join form (D-10). */
+  const [linkedCode, setLinkedCode] = useState<{ code: string } | null>(null);
   /** The code of a room this person created and is in, which shows the owner controls. */
   const [ownedCode, setOwnedCode] = useState<string | null>(null);
   const [homeError, setHomeError] = useState<string | null>(null);
@@ -105,15 +107,37 @@ export default function App({ session, auth, rooms }: AppProps) {
     };
   }, [auth]);
 
+  const inCall = state.status === 'connected' || state.status === 'reconnecting';
+  const connecting = state.status === 'connecting';
+
+  // A hostbridge://join/<code> link only fills in the join screen. It never joins by itself (D-10).
+  useEffect(() => {
+    if (inCall || connecting) return;
+    const fillIn = (code: string) => {
+      setLinkedCode({ code });
+      setShowAuth(false);
+      setHomeError(null);
+    };
+    let cancelled = false;
+    window.hostbridge
+      .takePendingJoinCode()
+      .then((code) => {
+        if (!cancelled && code) fillIn(code);
+      })
+      .catch(() => undefined);
+    const unsubscribe = window.hostbridge.onJoinLink(fillIn);
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [inCall, connecting]);
+
   // Closing or reloading the window must always release camera and microphone.
   useEffect(() => {
     const leave = () => void session.leave();
     window.addEventListener('beforeunload', leave);
     return () => window.removeEventListener('beforeunload', leave);
   }, [session]);
-
-  const inCall = state.status === 'connected' || state.status === 'reconnecting';
-  const connecting = state.status === 'connecting';
 
   // In-app shortcuts (microphone, camera, lock). The hide/show key is global and lives in main.
   useEffect(() => {
@@ -407,6 +431,7 @@ export default function App({ session, auth, rooms }: AppProps) {
                     busy={connecting}
                     disabled={!config}
                     askName={false}
+                    prefill={linkedCode}
                     onJoin={(code, name) => void joinRoom(code, name)}
                   />
                 </div>
@@ -418,6 +443,7 @@ export default function App({ session, auth, rooms }: AppProps) {
                   <JoinForm
                     busy={connecting}
                     disabled={!config}
+                    prefill={linkedCode}
                     onJoin={(code, name) => void joinRoom(code, name)}
                   />
                   <button

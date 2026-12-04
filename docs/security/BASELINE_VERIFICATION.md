@@ -21,7 +21,7 @@ _2026-12-02. Scope: the Electron skeleton, API skeleton, shared package, local D
 | 2 | Low | `setWindowOpenHandler` opened `https:` links without a user action | **Fixed.** Handler only denies; no `shell.openExternal` anywhere; E2E proves `window.open` creates no window |
 | 3 | Low | Only `will-navigate` was guarded; also used the deprecated `(event, url)` form | **Fixed.** `will-navigate`, `will-frame-navigate`, `will-redirect` use `details.url` with `trust.ts` |
 | 4 | Low, unverified | `display-capture` allowed but no display-media handler exists | **Verified safe by test:** `getDisplayMedia` is not granted without a handler. Stays open until the one-time picker is built |
-| 5 | Info | App link scheme has no parser yet | **Open** (feature not built). Also found in Phase H: electron-builder `protocols` is macOS only, so the Windows scheme must be registered at runtime; docs and config corrected |
+| 5 | Info | App link scheme has no parser yet | **Parser built 2026-12-04** (strict, 26 hostile-input unit cases, real-app E2E; not yet independently reviewed; runtime registration still untested with a real install). Also found in Phase H: electron-builder `protocols` is macOS only, so the Windows scheme must be registered at runtime; docs and config corrected |
 | 6 | Info | IPC handlers were registered after the UI started loading (race) | **Fixed.** Handlers registered before `loadURL` |
 
 Reviewer also noted no test read the effective web preferences; **added** (E2E now asserts `contextIsolation`, `sandbox`, `nodeIntegration`, `webSecurity` as applied). That check uses a method that exists at runtime but is missing from Electron's typings; it is confined to the test with a note.

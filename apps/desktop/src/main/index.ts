@@ -1,5 +1,15 @@
 import { join } from 'node:path';
-import { app, globalShortcut, Menu, safeStorage, screen, type BrowserWindow } from 'electron';
+import {
+  app,
+  globalShortcut,
+  Menu,
+  powerMonitor,
+  safeStorage,
+  screen,
+  type BrowserWindow,
+} from 'electron';
+import { createAppLinkService, type AppLinkService } from './app-links';
+import { APP_LINK_SCHEME, IPC } from '@hostbridge/shared';
 import { registerAppProtocol, registerAppScheme } from './app-protocol';
 import { loadRuntimeConfig } from './config';
 import { registerIpcHandlers } from './ipc';
@@ -26,8 +36,10 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   let mainWindow: BrowserWindow | null = null;
+  let appLinks: AppLinkService | null = null;
 
-  app.on('second-instance', () => {
+  app.on('second-instance', (_event, commandLine) => {
+    appLinks?.handleArgv(commandLine); // a hostbridge:// link only fills in the join screen
     if (!mainWindow) return;
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.show();
@@ -53,6 +65,21 @@ if (!app.requestSingleInstanceLock()) {
       initialKeymap,
     );
     app.on('will-quit', windowKeys.unregister);
+    // After sleep or a screen lock Windows may have dropped global keys: register them again.
+    // If the hide/show key cannot come back while the window is hidden, show the window (FR-10).
+    const refreshShortcuts = (): void => {
+      const toggleOk = toggle.reregister();
+      windowKeys.reregister();
+      if (!toggleOk && mainWindow && !mainWindow.isVisible()) mainWindow.show();
+    };
+    powerMonitor.on('resume', refreshShortcuts);
+    powerMonitor.on('unlock-screen', refreshShortcuts);
+    // hostbridge://join/<code> links (D-10). Registered only in the installed app, so a dev run
+    // never takes over the link from the real one.
+    if (app.isPackaged) app.setAsDefaultProtocolClient(APP_LINK_SCHEME);
+    const win = mainWindow;
+    appLinks = createAppLinkService((code) => win.webContents.send(IPC.joinLink, code));
+    appLinks.handleArgv(process.argv); // the link that started the app, if any
     const keymap = createKeymapService(initialKeymap, {
       rebindGlobal: (action, accelerator) =>
         isWindowKeyAction(action)
@@ -66,6 +93,7 @@ if (!app.requestSingleInstanceLock()) {
       createSecureStore(join(app.getPath('userData'), 'session.bin'), safeStorage),
       keymap,
       createWindowSettingsSink(settingsFile),
+      appLinks,
     ); // before the UI loads, so its first call has a handler
     loadMainWindow(mainWindow);
   });

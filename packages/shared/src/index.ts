@@ -1,4 +1,5 @@
 export * from './api';
+export * from './app-link';
 export * from './auth';
 export * from './constants';
 export * from './ipc';

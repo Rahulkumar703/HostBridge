@@ -25,6 +25,11 @@ export interface ToggleShortcut {
    * false is returned.
    */
   rebind(accelerator: string): boolean;
+  /**
+   * Registers the key again (after sleep or a screen lock Windows may have dropped it, or another
+   * app released it). Returns whether the key is registered afterwards.
+   */
+  reregister(): boolean;
   /** Frees the key on quit. */
   unregister(): void;
 }
@@ -76,6 +81,11 @@ export function registerToggleShortcut(
       // Restore the old key so the window stays recoverable.
       registered = hadPrevious ? tryRegister(registry, previous, toggle) : false;
       return false;
+    },
+    reregister() {
+      if (registered) registry.unregister(current);
+      registered = tryRegister(registry, current, toggle);
+      return registered;
     },
     unregister() {
       if (registered) registry.unregister(current);

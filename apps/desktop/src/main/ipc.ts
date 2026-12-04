@@ -19,6 +19,7 @@ import {
   setShortcutPayloadSchema,
   type Schema,
 } from '@hostbridge/shared';
+import type { AppLinkService } from './app-links';
 import type { RuntimeConfig } from './config';
 import type { KeymapService } from './keymap-service';
 import type { SecureStore } from './secure-store';
@@ -100,6 +101,7 @@ export function registerIpcHandlers(
   store: SecureStore,
   keymap: KeymapService,
   windowSettings: WindowSettingsSink,
+  appLinks: AppLinkService,
 ): void {
   handle(win, IPC.getAppInfo, noPayloadSchema, () => ({
     name: APP_NAME,
@@ -119,6 +121,8 @@ export function registerIpcHandlers(
     windowSettings.saveOpacity(opacity); // saved shortly after the slider stops moving
     return win.getOpacity();
   });
+
+  handle(win, IPC.takePendingLink, noPayloadSchema, () => appLinks.takePending());
 
   handle(win, IPC.getConfig, noPayloadSchema, () => ({
     apiUrl: config.apiUrl,

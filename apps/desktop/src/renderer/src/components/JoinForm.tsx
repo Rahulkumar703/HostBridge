@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { displayNameSchema, roomCodeSchema } from '@hostbridge/shared';
 
 /** Turns what a person types or pastes into the canonical code: upper case, no spaces or dashes. */
@@ -11,13 +11,25 @@ interface JoinFormProps {
   disabled?: boolean;
   /** Guests give a name; signed-in people join as their account and are not asked. */
   askName?: boolean;
+  /** A code from a hostbridge:// link. A new object fills the field again; it never joins. */
+  prefill?: { code: string } | null;
   onJoin(code: string, displayName: string): void;
 }
 
-export function JoinForm({ busy, disabled = false, askName = true, onJoin }: JoinFormProps) {
+export function JoinForm({
+  busy,
+  disabled = false,
+  askName = true,
+  prefill = null,
+  onJoin,
+}: JoinFormProps) {
   const [name, setName] = useState('');
   const [rawCode, setRawCode] = useState('');
   const [touched, setTouched] = useState(false);
+
+  useEffect(() => {
+    if (prefill) setRawCode(prefill.code);
+  }, [prefill]);
 
   const code = normalizeCode(rawCode);
   const codeValid = roomCodeSchema.safeParse(code).success;

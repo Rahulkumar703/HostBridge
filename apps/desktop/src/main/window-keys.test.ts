@@ -82,6 +82,24 @@ describe('window keys', () => {
     expect(t.callbacks.has('Alt+J')).toBe(true); // old key restored
   });
 
+  it('registers keys again after sleep, including one that another app held before', () => {
+    const taken = ['Control+Alt+C'];
+    const t = setup({ taken });
+    expect(t.callbacks.has('Control+Alt+C')).toBe(false);
+    taken.length = 0; // the other app let go
+    t.keys.reregister();
+    expect(t.callbacks.has('Control+Alt+C')).toBe(true);
+    expect(t.callbacks.has(DEFAULT_KEYMAP.cycleSize)).toBe(true);
+  });
+
+  it('re-registers the key the user chose, not the default', () => {
+    const t = setup();
+    t.keys.rebind('nudgeLeft', 'Alt+J');
+    t.keys.reregister();
+    expect(t.callbacks.has('Alt+J')).toBe(true);
+    expect(t.callbacks.has(DEFAULT_KEYMAP.nudgeLeft)).toBe(false);
+  });
+
   it('frees all keys on unregister', () => {
     const t = setup();
     t.keys.unregister();

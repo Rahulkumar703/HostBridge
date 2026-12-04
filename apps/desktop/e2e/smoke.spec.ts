@@ -53,6 +53,8 @@ test('starts with secure defaults and shows app info', async () => {
     'getAppInfo',
     'getConfig',
     'setContentProtection',
+    'takePendingJoinCode',
+    'onJoinLink',
     'setOpacity',
     'saveRefreshToken',
     'loadRefreshToken',
@@ -90,6 +92,34 @@ test('opacity changes the real window, never below 30%, and the move keys are re
     ),
   );
   expect(registered).toEqual([true, true, true, true]);
+});
+
+test('a join link fills in the join screen at start and while running, and never joins', async () => {
+  await app.close(); // this test starts its own instance with a link on the command line
+  const code = 'ABCDEFGH23';
+  app = await electron.launch({
+    executablePath: electronPath,
+    args: [appDir, `hostbridge://join/${code}`],
+  });
+  const page = await app.firstWindow();
+  await expect(page.getByLabel('Room code')).toHaveValue(code);
+
+  // A link that arrives while the app runs (what a second launch delivers), including a hostile one.
+  await app.evaluate(({ app: electronApp }) => {
+    electronApp.emit('second-instance', {}, [
+      'HostBridge.exe',
+      'hostbridge://join/KMNPQRST23?autojoin=1',
+    ]);
+  });
+  await page.waitForTimeout(300);
+  await expect(page.getByLabel('Room code')).toHaveValue(code); // refused: query string
+  await app.evaluate(({ app: electronApp }) => {
+    electronApp.emit('second-instance', {}, ['HostBridge.exe', 'hostbridge://join/KMNPQRST23']);
+  });
+  await expect(page.getByLabel('Room code')).toHaveValue('KMNPQRST23');
+
+  // Still on the join screen: nothing joined by itself.
+  await expect(page.getByRole('button', { name: /^Join/ })).toBeVisible();
 });
 
 test('main process state: one window, secure web preferences, capture exclusion on', async () => {

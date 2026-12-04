@@ -117,6 +117,8 @@ function setBridge(overrides: Partial<HostBridgeApi> = {}): void {
     copyText: async () => undefined,
     setContentProtection: async (enabled: boolean) => enabled,
     setOpacity: async (value: number) => value,
+    takePendingJoinCode: async () => null,
+    onJoinLink: () => () => undefined,
     getKeymap: vi.fn(async () => ({ ...DEFAULT_KEYMAP })),
     setShortcut: vi.fn(async () => ({ ok: true as const, keymap: { ...DEFAULT_KEYMAP } })),
     ...overrides,
@@ -178,6 +180,29 @@ describe('App shell', () => {
     expect(screen.getByText('1.2.3')).toBeTruthy();
     expect(screen.getByText('win32')).toBeTruthy();
     expect(screen.getByText('On')).toBeTruthy();
+  });
+
+  it('fills in the room code from a link that started the app, without joining', async () => {
+    setBridge({ takePendingJoinCode: async () => 'ABCDEFGH23' });
+    renderApp();
+    await settle();
+    expect(codeInput().value).toBe('ABCDEFGH23');
+    expect(session.join).not.toHaveBeenCalled();
+  });
+
+  it('fills in the room code from a link opened while the app runs, without joining', async () => {
+    let deliver: (code: string) => void = () => undefined;
+    setBridge({
+      onJoinLink: (listener) => {
+        deliver = listener;
+        return () => undefined;
+      },
+    });
+    renderApp();
+    await settle();
+    act(() => deliver('KMNPQRST23'));
+    expect(codeInput().value).toBe('KMNPQRST23');
+    expect(session.join).not.toHaveBeenCalled();
   });
 
   it('sets the window transparency with the slider and shows the value applied', async () => {

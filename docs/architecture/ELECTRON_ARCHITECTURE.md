@@ -70,7 +70,7 @@ Rules that keep the window recoverable (FR-10, non-negotiable 8):
 - `globalShortcut.register()` returns `false` when another app already owns the key, and it fails silently otherwise (Electron docs). So the shortcut manager **checks the return value** and reports conflicts to the user.
 - **The window may only be hidden while the toggle key is currently registered.** If registration fails at start, the window stays visible and the settings screen shows the problem; if a remap fails, the previous key is restored.
 - Start Menu launch is always a fallback: the second instance focuses the existing window (section 3).
-- Shortcuts are re-registered after resume from sleep and when the setting changes. They are unregistered on quit.
+- Shortcuts are re-registered after resume from sleep and after the screen is unlocked (built 2026-12-04; if the hide/show key cannot come back while the window is hidden, the window is shown) and when the setting changes. They are unregistered on quit.
 - Per D-02, **no indicator is required while the window is hidden**. Hiding is allowed at any time, including during a call or share.
 - Hide uses `win.hide()` (the window leaves the screen), not minimize. On hide, main sends a `window:visibilityChanged` event so the renderer pauses video rendering and decoding while audio continues (NFR-04). On show, it resumes.
 
@@ -83,6 +83,8 @@ Rules that keep the window recoverable (FR-10, non-negotiable 8):
 - This feature is a privacy feature (requirement section 9). There is no secret capture and no process impersonation.
 
 ## 6. App links (D-10, ADR-0007)
+
+**Implemented 2026-12-04 (M3):** `parseJoinLink` (shared) accepts only `hostbridge://join/<CODE>` (no user info, port, query, fragment, extra path or escapes; at most 100 characters; code upper-cased and checked). Main finds the link in `process.argv` (cold start) and in `second-instance` (running app), holds it until the UI asks (`app:takePendingLink`) or sends it live (`app:joinLink`). The UI only fills the join form (`prefill`); a link is ignored while in a call. `setAsDefaultProtocolClient` runs only in the packaged app. **Not done:** the uninstall cleanup of the registry key (needs the NSIS installer, M5) and a test with a real install.
 
 - Registration: **at runtime**, the packaged app calls `app.setAsDefaultProtocolClient('hostbridge')`, which writes the current user's Windows registry entries (Electron docs). electron-builder's `protocols` option is documented as **macOS only** (checked in Phase H), so the NSIS installer does not do this. Open points, to test with a real install: a first launch is needed before links work; the uninstaller may leave the registry entry behind, which needs an NSIS uninstall macro (`customUnInstall`) or an explicit `app.removeAsDefaultProtocolClient` step; the dev build must not register the scheme.
 - Cold start: the link arrives in `process.argv`. Running app: it arrives in the `second-instance` command line (the Electron-documented Windows pattern).

@@ -125,7 +125,7 @@ Status 2026-12-02 (Phase H). `[x]` = evidenced by a test or scan that was run; `
 - [x] Permission handlers deny all but `media` and `display-capture` for the app origin (unit tests, E2E geolocation denied)
 - [ ] Screen capture granted only from a fresh one-time selection (not built; E2E confirms capture is **not** granted without it)
 - [ ] Refresh token stored with async `safeStorage` (not built)
-- [ ] App link parser tested with hostile inputs; never auto-acts (not built)
+- [x] App link parser tested with hostile inputs; never auto-acts (built 2026-12-04: `packages/shared/src/app-link.ts`, 26 unit cases, real-app E2E; independent review still to do)
 - [x] Electron fuses set and read back from the built exe; hardened exe launches; packaged smoke test passes
 
 **API**

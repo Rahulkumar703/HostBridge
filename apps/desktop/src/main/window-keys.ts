@@ -31,6 +31,8 @@ interface MovableWindow {
 export interface WindowKeys {
   /** Switches one action to another key; the old key is restored (and false returned) on failure. */
   rebind(action: WindowKeyAction, accelerator: string): boolean;
+  /** Registers every window key again (after sleep or a screen lock). */
+  reregister(): void;
   unregister(): void;
 }
 
@@ -60,6 +62,10 @@ export function registerWindowKeys(
     nudgeDown: apply((b, a) => nudge(b, a, 0, 1)),
   };
   const bound = new Map<WindowKeyAction, string>();
+  /** The key each action should have, even if registering it failed (another app may free it). */
+  const wanted = new Map<WindowKeyAction, string>(
+    WINDOW_KEY_ACTIONS.map((action) => [action, keymap[action]]),
+  );
 
   const tryRegister = (action: WindowKeyAction, accelerator: string): boolean => {
     try {
@@ -73,6 +79,11 @@ export function registerWindowKeys(
 
   for (const action of WINDOW_KEY_ACTIONS) tryRegister(action, keymap[action]);
 
+  const unregisterAll = (): void => {
+    for (const accelerator of bound.values()) registry.unregister(accelerator);
+    bound.clear();
+  };
+
   return {
     rebind(action, accelerator) {
       const previous = bound.get(action);
@@ -81,13 +92,17 @@ export function registerWindowKeys(
         registry.unregister(previous);
         bound.delete(action);
       }
-      if (tryRegister(action, accelerator)) return true;
+      if (tryRegister(action, accelerator)) {
+        wanted.set(action, accelerator);
+        return true;
+      }
       if (previous !== undefined) tryRegister(action, previous);
       return false;
     },
-    unregister() {
-      for (const accelerator of bound.values()) registry.unregister(accelerator);
-      bound.clear();
+    reregister() {
+      unregisterAll();
+      for (const [action, accelerator] of wanted) tryRegister(action, accelerator);
     },
+    unregister: unregisterAll,
   };
 }

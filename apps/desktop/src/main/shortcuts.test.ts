@@ -33,6 +33,19 @@ describe('registerToggleShortcut', () => {
     expect(win.focus).toHaveBeenCalledTimes(1);
   });
 
+  it('registers the key again after sleep, and reports when it cannot', () => {
+    const t = setup();
+    const toggle = registerToggleShortcut(t.win, t.registry);
+    expect(toggle.reregister()).toBe(true);
+    expect(t.registry.unregister).toHaveBeenCalledTimes(1);
+    expect(t.registry.register).toHaveBeenCalledTimes(2);
+
+    const blocked = setup(false);
+    const lost = registerToggleShortcut(blocked.win, blocked.registry);
+    expect(lost.registered).toBe(false);
+    expect(lost.reregister()).toBe(false); // still taken: the caller shows the window instead
+  });
+
   it('brings a minimized window back instead of hiding it', () => {
     const { registry, win, state, press } = setup();
     registerToggleShortcut(win, registry);

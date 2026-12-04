@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { roomCodeSchema } from './room-code';
 import type { Keymap, KeymapAction, SetShortcutResult } from './keymap';
 
 /** IPC channel names, `domain:action`. Every channel needs a schema here before it is used. */
@@ -15,6 +16,8 @@ export const IPC = {
   setShortcut: 'keymap:set',
   setContentProtection: 'app:setContentProtection',
   setOpacity: 'app:setOpacity',
+  takePendingLink: 'app:takePendingLink',
+  joinLink: 'app:joinLink',
 } as const;
 
 /** On or off for hiding the window from screen capture. Returns the state now in effect. */
@@ -26,6 +29,13 @@ export const contentProtectionPayloadSchema = z.boolean();
  */
 export const MIN_WINDOW_OPACITY = 0.3;
 export const opacityPayloadSchema = z.number().min(MIN_WINDOW_OPACITY).max(1);
+
+/**
+ * A room code from a `hostbridge://join/<code>` link. Main parses the link; the renderer only
+ * ever receives an already validated code, and only uses it to fill in the join screen.
+ */
+export const joinLinkCodeSchema = roomCodeSchema;
+export const pendingLinkResultSchema = roomCodeSchema.nullable();
 
 /** Anything with a `parse` method that throws on invalid input (a Zod schema fits). */
 export interface Schema<T> {
@@ -90,6 +100,10 @@ export interface HostBridgeApi {
   getConfig(): Promise<AppConfig>;
   /** Hides or shows this window in screen capture. Resolves the state now in effect. */
   setContentProtection(enabled: boolean): Promise<boolean>;
+  /** The link that started the app, if any (once). Fills in the join screen; never joins. */
+  takePendingJoinCode(): Promise<string | null>;
+  /** Called with the room code when a link is opened while the app runs. Returns an unsubscribe. */
+  onJoinLink(listener: (code: string) => void): () => void;
   /** Sets how see-through the whole window is (0.3 to 1). Resolves the value now in effect. */
   setOpacity(opacity: number): Promise<number>;
   saveRefreshToken(token: string): Promise<boolean>;
