@@ -7,8 +7,10 @@ interface SourcePickerProps {
   onClose(): void;
 }
 
-/** When some previews were missing, the list is asked for once more after this long (ms). */
-const PREVIEW_RETRY_MS = 6000;
+/** While some window previews are still loading, the list is asked for again this often (ms)... */
+const PREVIEW_RETRY_MS = 2000;
+/** ...at most this many times (about 6 seconds). After that the previews are not coming. */
+const MAX_PREVIEW_RETRIES = 3;
 
 type PickerTab = CaptureSource['kind'];
 
@@ -30,6 +32,8 @@ export function SourcePicker({ onChosen, onClose }: SourcePickerProps) {
   /** Pressing Refresh asks main for the list again (a window opened or restored since). */
   const [reload, setReload] = useState(0);
   const autoRetries = useRef(0);
+  /** No window preview could be taken, even after looking again. */
+  const [noPreviews, setNoPreviews] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -41,10 +45,17 @@ export function SourcePicker({ onChosen, onClose }: SourcePickerProps) {
           setSources(list);
           setFailed(false);
           // Window previews may still be loading in the background: look again once, shortly.
-          if (list.some((s) => s.thumbnail.length < 200) && autoRetries.current < 1) {
+          const windows = list.filter((s) => s.kind === 'window');
+          const blank = windows.filter((s) => s.thumbnail.length < 200);
+          if (blank.length > 0 && autoRetries.current < MAX_PREVIEW_RETRIES) {
             autoRetries.current += 1;
             retryTimer = setTimeout(() => setReload((n) => n + 1), PREVIEW_RETRY_MS);
           }
+          setNoPreviews(
+            windows.length > 0 &&
+              blank.length === windows.length &&
+              autoRetries.current >= MAX_PREVIEW_RETRIES,
+          );
         }
       })
       .catch(() => {
@@ -115,12 +126,23 @@ export function SourcePicker({ onChosen, onClose }: SourcePickerProps) {
           </div>
           <button
             type="button"
-            onClick={() => setReload((n) => n + 1)}
+            onClick={() => {
+              autoRetries.current = 0;
+              setNoPreviews(false);
+              setReload((n) => n + 1);
+            }}
             className="btn btn-secondary px-4 py-1.5"
           >
             Refresh
           </button>
         </div>
+        {tab === 'window' && noPreviews && shown.length > 0 && (
+          <p className="rounded-field border border-line bg-bg p-3 text-sm text-muted">
+            Window previews are not available right now, but you can still pick a window by its
+            name. If two HostBridge windows are open on this PC, turn off “Hide from screen capture”
+            in the other one (Settings, Privacy), then press Refresh.
+          </p>
+        )}
         {shown.length === 0 && sources !== null && (
           <p className="text-muted">{TABS.find((item) => item.id === tab)?.empty}</p>
         )}

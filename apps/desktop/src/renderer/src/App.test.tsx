@@ -434,6 +434,42 @@ describe('call screen', () => {
     expect(listCaptureSources).toHaveBeenCalledTimes(2);
   });
 
+  it('looks again for window previews a few times, then explains why they are missing', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const blank = 'data:image/png;base64,AA'; // too short to be a real preview
+      const listCaptureSources = vi.fn(async () => [
+        {
+          id: 'screen:1:0',
+          name: 'Screen 1',
+          kind: 'screen' as const,
+          thumbnail: 'data:image/png;base64,' + 'A'.repeat(300),
+        },
+        { id: 'window:7:0', name: 'Notes', kind: 'window' as const, thumbnail: blank },
+      ]);
+      setBridge({ listCaptureSources });
+      renderApp();
+      session.set(inCall());
+      fireEvent.click(screen.getByRole('button', { name: 'Share screen' }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      fireEvent.click(screen.getByRole('tab', { name: 'App windows' }));
+      expect(screen.queryByText(/Window previews are not available/)).toBeNull(); // still trying
+
+      for (let i = 0; i < 4; i++) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(2100);
+        });
+      }
+      expect(listCaptureSources).toHaveBeenCalledTimes(4); // the first look and three more
+      expect(screen.getByText(/Window previews are not available/)).toBeTruthy();
+      expect(screen.getByRole('button', { name: /Notes/ })).toBeTruthy(); // still pickable by name
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('says so when a share picker tab has nothing in it', async () => {
     setBridge({
       listCaptureSources: async () => [
@@ -488,32 +524,45 @@ describe('call screen', () => {
     expect(screen.queryByLabelText('Pinned person')).toBeNull();
   });
 
-  it('shows the participants icon when there is more than one person, with a People list to pin from', () => {
+  it('shows the participants icon with more than one person, and opens the same sidebar to pin from', () => {
     renderApp();
     session.set(inCall({ participants: [person('Rahul', true)] }));
     expect(screen.queryByRole('button', { name: /participants/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Pin / })).toBeNull(); // nobody to compare with
 
     act(() => session.set({ participants: [person('Rahul', true), person('Sam'), person('Mia')] }));
+    expect(screen.queryByLabelText('Participants')).toBeNull(); // closed until asked for
     fireEvent.click(screen.getByRole('button', { name: 'Show participants (3)' }));
-    const people = screen.getByLabelText('People');
-    expect(people.textContent).toContain('Mia');
-    expect(people.textContent).toContain('(you)');
 
-    fireEvent.click(within(people).getByRole('button', { name: 'Pin Mia' }));
-    expect(
-      screen.getByLabelText('Pinned person').querySelector('figure[aria-label="Video of Mia"]'),
-    ).toBeTruthy();
-    expect(screen.queryByLabelText('People')).toBeNull(); // the pinned layout has its own strip
+    // The same sidebar as in the pinned layout: small video tiles of everyone, each with Pin.
+    const sidebar = screen.getByLabelText('Participants');
+    for (const name of ['Rahul (you)', 'Sam', 'Mia']) {
+      expect(sidebar.querySelector(`figure[aria-label="Video of ${name}"]`)).toBeTruthy();
+    }
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'Pin Mia' }));
+
+    const stage = screen.getByLabelText('Pinned person');
+    expect(stage.querySelector('figure[aria-label="Video of Mia"]')).toBeTruthy();
+    const strip = screen.getByLabelText('Participants'); // still open, now without Mia
+    expect(strip.querySelector('figure[aria-label="Video of Mia"]')).toBeNull();
+    expect(strip.querySelector('figure[aria-label="Video of Sam"]')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hide participants' }));
+    expect(screen.queryByLabelText('Participants')).toBeNull();
   });
 
-  it('hides the People list and tile names while the view is locked', () => {
+  it('hides the Pin buttons while the view is locked, and the pin itself stays', () => {
     renderApp();
     session.set(inCall());
-    fireEvent.click(screen.getByRole('button', { name: 'Show participants (2)' }));
-    expect(screen.getByLabelText('People')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Pin Sam' }));
+    expect(screen.getByRole('button', { name: 'Unpin Sam' })).toBeTruthy();
+
     fireEvent.click(screen.getByRole('button', { name: 'Lock view' }));
-    expect(screen.queryByLabelText('People')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^(Un)?[Pp]in / })).toBeNull();
+    expect(screen.getByLabelText('Pinned person')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock view' }));
+    expect(screen.getByRole('button', { name: 'Unpin Sam' })).toBeTruthy();
   });
 
   it('pins a watched share, keeps people in a strip, and lets the strip collapse', () => {

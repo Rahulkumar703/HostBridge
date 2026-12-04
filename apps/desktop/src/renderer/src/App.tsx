@@ -71,11 +71,10 @@ export default function App({ session, auth, rooms }: AppProps) {
     }),
     [session],
   );
-  const [participantsOpen, setParticipantsOpen] = useState(true);
+  /** The participants sidebar: null follows the layout (open while something is pinned or shared). */
+  const [sidebarChoice, setSidebarChoice] = useState<boolean | null>(null);
   /** The person pinned to the big tile (video), or null. */
   const [pinnedId, setPinnedId] = useState<string | null>(null);
-  /** The People list (grid view) where anyone can be pinned. */
-  const [peopleOpen, setPeopleOpen] = useState(false);
   const [locked, setLocked] = useState(false);
   const [keymap, setKeymap] = useState<Keymap>({ ...DEFAULT_KEYMAP });
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -115,6 +114,7 @@ export default function App({ session, auth, rooms }: AppProps) {
   const inCall = state.status === 'connected' || state.status === 'reconnecting';
   const connecting = state.status === 'connecting';
   const staged = isStaged(state, pinnedId);
+  const participantsOpen = sidebarChoice ?? staged;
 
   // A hostbridge://join/<code> link only fills in the join screen. It never joins by itself (D-10).
   useEffect(() => {
@@ -158,7 +158,7 @@ export default function App({ session, auth, rooms }: AppProps) {
   useEffect(() => {
     if (!inCall) {
       setPinnedId(null);
-      setPeopleOpen(false);
+      setSidebarChoice(null);
     } else if (pinnedId !== null && !state.participants.some((p) => p.id === pinnedId)) {
       setPinnedId(null);
     }
@@ -296,21 +296,15 @@ export default function App({ session, auth, rooms }: AppProps) {
               {inCall && (staged || state.participants.length > 1) && (
                 <button
                   type="button"
-                  onClick={() =>
-                    staged ? setParticipantsOpen(!participantsOpen) : setPeopleOpen(!peopleOpen)
-                  }
-                  aria-expanded={staged ? participantsOpen : peopleOpen}
+                  onClick={() => setSidebarChoice(!participantsOpen)}
+                  aria-expanded={participantsOpen}
                   aria-label={
-                    (staged ? participantsOpen : peopleOpen)
+                    participantsOpen
                       ? 'Hide participants'
                       : `Show participants (${state.participants.length})`
                   }
-                  title={
-                    (staged ? participantsOpen : peopleOpen)
-                      ? 'Hide participants'
-                      : 'Show participants'
-                  }
-                  className={`ctl h-11 w-11 ${(staged ? participantsOpen : peopleOpen) ? 'ctl-on' : ''}`}
+                  title={participantsOpen ? 'Hide participants' : 'Show participants'}
+                  className={`ctl h-11 w-11 ${participantsOpen ? 'ctl-on' : ''}`}
                 >
                   <UsersIcon />
                 </button>
@@ -409,7 +403,6 @@ export default function App({ session, auth, rooms }: AppProps) {
               participantsOpen={participantsOpen}
               pinnedId={pinnedId}
               onPin={setPinnedId}
-              peopleOpen={peopleOpen}
               locked={locked}
               onToggleMicrophone={() => void session.toggleMicrophone()}
               onToggleCamera={() => void session.toggleCamera()}

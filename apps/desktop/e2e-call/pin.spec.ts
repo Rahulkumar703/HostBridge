@@ -13,7 +13,7 @@ test.describe('pinning people in the real app', () => {
     await Promise.allSettled([a.app.close(), b.app.close()]);
   });
 
-  test('with two people either can be pinned to the big tile, from the tile or from the People list', async () => {
+  test('with two people either can be pinned to the big tile, from the tile or from the participants sidebar', async () => {
     const code = await ownerCreatesRoom(a.page, 'Alice');
     // Alone: nobody to pin, no participants icon.
     await expect(a.page.getByRole('button', { name: /^Pin / })).toHaveCount(0);
@@ -33,18 +33,18 @@ test.describe('pinning people in the real app', () => {
     // The big tile is bigger than the strip tile.
     const big = await stage.getByLabel('Video of Bob').boundingBox();
     const small = await a.page
-      .getByLabel('Participants')
+      .getByRole('complementary', { name: 'Participants' })
       .getByLabel(/^Video of Alice/)
       .boundingBox();
     expect(big!.width).toBeGreaterThan(small!.width * 2);
 
-    // Unpin from the tile, then pin yourself from the People list.
+    // Unpin from the tile, then open the participants sidebar and pin yourself from it.
     await stage.getByLabel('Video of Bob').hover();
     await a.page.getByRole('button', { name: 'Unpin Bob' }).click();
     await expect(a.page.getByLabel('Pinned person')).toHaveCount(0);
 
     await a.page.getByRole('button', { name: 'Show participants (2)' }).click();
-    const people = a.page.getByLabel('People');
+    const people = a.page.getByRole('complementary', { name: 'Participants' });
     await expect(people).toContainText('Bob');
     await people.getByRole('button', { name: 'Pin Alice' }).click();
     await expect(a.page.getByLabel('Pinned person').getByLabel(/^Video of Alice/)).toBeVisible();
@@ -54,8 +54,11 @@ test.describe('pinning people in the real app', () => {
 
     // When the pinned person leaves, the pin ends and the view goes back to the grid.
     await a.page.getByRole('button', { name: 'Unpin Alice' }).click();
-    // The People list is still open in the grid view: pin Bob from it.
-    await a.page.getByLabel('People').getByRole('button', { name: 'Pin Bob' }).click();
+    // The sidebar is still open in the grid view: pin Bob from it.
+    await a.page
+      .getByRole('complementary', { name: 'Participants' })
+      .getByRole('button', { name: 'Pin Bob' })
+      .click();
     await expect(a.page.getByLabel('Pinned person')).toBeVisible();
     await b.page.getByRole('button', { name: 'Leave' }).click();
     await expect(a.page.getByLabel('Pinned person')).toHaveCount(0);

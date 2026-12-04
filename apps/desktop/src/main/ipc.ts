@@ -61,6 +61,9 @@ const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 /** Window previews by source id, kept between listings. */
 const previews = new Map<string, string>();
 let previewsLoading: Promise<void> | null = null;
+let previewsLoadedAt = 0;
+/** Cached previews older than this are loaded again (ms). */
+const PREVIEW_MAX_AGE_MS = 15_000;
 
 /** Loads window previews (one load at a time). Slow when a window is hidden from capture. */
 function loadWindowPreviews(): Promise<void> {
@@ -68,6 +71,7 @@ function loadWindowPreviews(): Promise<void> {
     .getSources({ types: ['window'], thumbnailSize: THUMBNAIL_SIZE })
     .then((list) => {
       for (const s of list) if (!s.thumbnail.isEmpty()) previews.set(s.id, s.thumbnail.toDataURL());
+      previewsLoadedAt = Date.now();
     })
     .catch(() => undefined) // no previews this time; the windows are still listed
     .finally(() => {
@@ -90,15 +94,19 @@ function registerCapture(win: BrowserWindow): void {
       desktopCapturer.getSources({ types: ['screen'], thumbnailSize: THUMBNAIL_SIZE }),
       desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 0, height: 0 } }),
     ]);
-    // Window previews can take 5 seconds or more (a window hidden from capture, such as a second
-    // HostBridge, stalls the preview step). Give them a short time, then answer with what is
-    // cached; they keep loading in the background and show on the next listing.
-    await Promise.race([loadWindowPreviews(), delay(PREVIEW_WAIT_MS)]);
-
     const windows = windowList.filter((s) => s.id !== own && s.name !== APP_NAME);
     for (const id of [...previews.keys()]) {
       if (!windows.some((s) => s.id === id)) previews.delete(id); // the window is gone
     }
+    // Window previews can take 5 seconds or more (a window hidden from capture, such as a second
+    // HostBridge, stalls the preview step). Give them a short time, then answer with what is
+    // cached; they keep loading in the background and show on the next listing. They are only
+    // loaded again when one is missing or the cache is old.
+    const needPreviews =
+      windows.some((s) => !previews.has(s.id)) ||
+      Date.now() - previewsLoadedAt > PREVIEW_MAX_AGE_MS;
+    if (needPreviews) await Promise.race([loadWindowPreviews(), delay(PREVIEW_WAIT_MS)]);
+
     const sources = [
       ...screens.map((s) => ({
         id: s.id,
