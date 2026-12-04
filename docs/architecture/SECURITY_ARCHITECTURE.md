@@ -47,7 +47,7 @@ The renderer is treated as untrusted (a compromised page must not reach privileg
 | T10 | Secret leak | Secrets in environment only, `.gitignore`, deny rules, safety hook, no secrets in the installer (SEC-12) |
 | T11 | Injection into the database | Drizzle parameterized queries, Zod on every route (SEC-11) |
 | T12 | Cross-site request issues | Bearer tokens in an `Authorization` header (no cookies), so classic CSRF does not apply; CORS locked to the app origin |
-| T13 | Covert capture or misuse of hide features | No hidden capture, explicit user action for every capture, visible in-app state while the window is visible, no process impersonation (PRIV-05, D-02) |
+| T13 | Covert capture or misuse of hide features | No hidden capture, explicit user action for every capture, visible in-app state while the window is visible, no process impersonation (PRIV-05, D-02). The whole low-profile set and its limits: ADR-0012 |
 | T14 | Log leaks | pino redaction, no tokens, passwords or call content in logs (NFR-09) |
 | T15 | API outage or abuse | Rate limits, small functions, calls continue without the API |
 

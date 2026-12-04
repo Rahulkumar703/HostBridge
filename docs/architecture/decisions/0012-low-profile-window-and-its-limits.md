@@ -1,0 +1,71 @@
+# ADR-0012: The low-profile window, and the limits that go with it
+
+Status: **Proposed, waiting for your approval** (the project rules ask for an ADR and your approval for anything that weakens a security rule; see "What I need from you" below)
+Date: 2026-12-04
+Requirements / decisions: FR-04, FR-06, FR-07, FR-09, FR-10, FR-11, PRIV-05, threat T13, D-02, D-03, D-04, D-06, D-19, D-22, D-23, D-24, D-25. Follows the independent security review of 2026-12-04 (finding 1). Builds on ADR-0006.
+
+Marks used below, as the documentation rules ask: **[O]** original requirement, **[D]** decision you made, **[R]** my recommendation.
+
+## Context
+
+HostBridge is meant to run quietly [O]: started from the Start Menu, hidden and shown with a key, no tray [O, D-06]. Since ADR-0006 the app has gained more low-profile behavior, each time at your request. Taken one at a time each is small. Taken together they make the app easy to miss for someone sitting at the PC. That is the exact worry the original threat list names (T13, "misuse of hide features") and that PRIV-05 answers: capture exclusion is a privacy feature, not a way to evade proctoring, monitoring or anti-cheat, and there is never hidden background capture.
+
+A reviewer (an independent security pass) pointed out that this set had never been written down as one decision, and that one part of it, the picture used as the program's icon in Task Manager, needs a closer look. This ADR writes the set down, fixes the limits, and lists what still needs your answer.
+
+## What the app does today (all [D], at your request)
+
+| Behavior | Since | What it means for someone at the PC |
+|---|---|---|
+| No taskbar button, no tray (`skipTaskbar`, no `Tray`) | ADR-0006, D-06 | The app is not in the taskbar or the tray |
+| Window is a Windows tool window (`type: 'toolbar'`) | D-23 | Never in Alt+Tab; Task Manager may list it under background processes |
+| One key hides and shows the window; remappable | D-03 | The window can vanish and return by key |
+| Hide from screen capture, **on by default**, with a visible switch and a status pill | D-04 | Screen shares and recordings of the desktop do not show the window |
+| Always on top | D-19 | The window stays above other windows while visible |
+| Window transparency, 30% to 100%, with keys | D-22, D-25 | The window can be made see-through, never invisible |
+| Own title bar, frameless | D-24 | Looks like a normal window but is drawn by the app |
+| Name labels and pin buttons hidden when the view is locked | D-25 | Only changes what the call screen shows to its own user |
+| Task Manager picture on `HostBridge.exe`, a plain window glyph; the app picture on the installer and Start Menu | 2026-12-04 | In Task Manager the program looks like a generic application |
+
+## Decision
+
+### 1. What stays: the behavior above [D]
+All rows in the table stay. They serve the original goal of an unobtrusive app and each can be switched off or reached again by the user.
+
+### 2. Limits the app never crosses [D, written down now]
+1. **No hidden capture.** Camera, microphone and screen capture start only from an explicit action in the app, and screen capture only from a choice in the app's own picker, used once (SEC-04, PRIV-05).
+2. **Honest identity.** The program file, the process, the window title and the installer are all named **HostBridge**. No renaming to look like another program, no fake publisher or version text.
+3. **No copying of system or other people's artwork.** The program icon must not copy an icon of Windows or of another product, and must not be made to look like a system component. (See "What I need from you", item 1.)
+4. **No hiding from the operating system.** The process stays visible in Task Manager's process lists and in `tasklist`. No process tricks, no driver, no hooks to hide it.
+5. **No persistence without consent.** No auto-start, no scheduled task, no service. The only registry entry is the optional `hostbridge://` link, removed on uninstall.
+6. **Always recoverable (FR-10).** The window can be hidden only while the hide/show key works. After sleep or screen unlock the keys are registered again, and if the hide/show key cannot come back while the window is hidden, the window is shown. A minimized or hidden window also comes back through the Start Menu icon (the second start restores it).
+7. **Never invisible.** Opacity cannot go below 30% (checked in the IPC schema, in the key step and when loading saved settings).
+8. **State is visible while the window is visible (FR-11).** Microphone, camera and share state show with a stop control each. The "hidden from capture" state shows as a pill in the header and in Settings, and the switch is one click away.
+9. **Plain wording to the user.** Settings and About say what the capture setting does and what it is not for (PRIV-05).
+
+### 3. What I need from you (the approval part)
+1. **The icon on `HostBridge.exe` (what Task Manager shows).** The picture currently used is a plain application-window glyph that closely resembles the generic application icon Windows itself uses. If it is a copy of Microsoft's artwork, we should not ship it (it is not ours to redistribute, and it makes the program look like a system component, which breaks limit 3). Choose one:
+   - **(a)** keep the current picture (only if you confirm it is yours or free to use, and you accept that it resembles the Windows default);
+   - **(b)** use the HostBridge app icon on the exe (clearest and most honest; Task Manager then shows the same icon as the Start Menu);
+   - **(c)** I draw a new, neutral glyph of our own that does not copy any Windows icon. **[R] my recommendation:** (c), because it keeps the plain look you want without borrowing Windows artwork.
+   Until you choose, the build keeps the current picture and nothing is shipped to anyone.
+2. **Capture exclusion on by default (D-04).** Reconfirm that it stays on by default for everyone, with the visible pill and the switch. **[R]** keep it on; it is the product's privacy feature.
+3. **Your sign-off on the table and limits above** as the written position of the project.
+
+## Alternatives considered
+- **Brand icon on the exe** (option b): simplest and most transparent; gives up the plain look in Task Manager.
+- **No tool window** (normal window type): the app would appear in Alt+Tab. Rejected by you (D-23).
+- **A small indicator or tray icon while hidden:** considered and dropped (D-01, D-02, D-06). Windows' own microphone, camera and screen-capture indicators remain the signal while hidden.
+- **Capture exclusion off by default:** my earlier recommendation; you chose on (D-04).
+
+## Consequences
+- Good: quiet, low-profile app as required [O]; every low-profile feature has a user-visible switch or a way back; the limits are written once and testable.
+- Bad: someone at the PC cannot easily see that a call app is running. The only signals are Windows' own camera, microphone and capture indicators and the process list. That risk is accepted by the product decisions above and limited by limits 1 to 9.
+- Risks: a crafted setup could use these features against another person's interests. Mitigation: no hidden capture, honest naming, state shown to the user, PRIV-05 wording. We cannot control how people use the app; we can only avoid making misuse easier than the original requirement already did.
+- Docs and UI text must keep saying what the features are for. Any new low-profile feature needs a row in this ADR.
+
+## Verify later
+- Task Manager on a real PC after the tool-window change: does the app appear under Apps or under Background processes, and what name and icon does it show (your earlier screenshot was from before the tool-window change).
+- That Windows shows its own microphone, camera and screen-capture indicators while the window is hidden (D-02 relies on it). Not yet checked on real hardware.
+- Capture exclusion with real third-party capture tools (AC-03, Q-18).
+- A minimized or hidden window coming back on a real desktop, multi-monitor included.
+- After uninstall nothing is left: no registry key, no shortcut, no running process.

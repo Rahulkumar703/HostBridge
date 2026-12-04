@@ -15,6 +15,7 @@ One file per significant decision. **Status values:** *Accepted* = follows a pro
 | [0009](0009-room-lifecycle-and-owner-controls.md) | Room lifecycle, owner controls and their limits | Accepted (D-09; code and expiry approved 2026-12-02) |
 | [0010](0010-api-hosting-location.md) | Where the API runs | Accepted (Vercel first, 2026-12-02) |
 | [0011](0011-local-development-with-docker.md) | Local development with Docker Compose | Accepted (D-12) |
+| [0012](0012-low-profile-window-and-its-limits.md) | The low-profile window, and the limits that go with it | Proposed (waiting for your approval; exe icon choice open) |
 
 ## Template
 
