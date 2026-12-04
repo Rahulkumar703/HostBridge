@@ -80,6 +80,7 @@ What has actually been run, by real apps unless noted. "You" means checked by ha
 | Call between two apps, both ways, over UDP, leave stops every track (AC-01 local, AC-04, AC-17) | Met, automated and by you 2026-12-02 | Call E2E on real LiveKit |
 | Screen share up to 3 sharers, viewer chooses, 4th refused (D-11) | Met, automated; real screens by you still to do | Call E2E (4 instances) |
 | Pin any person, participants sidebar (D-26) | Met, automated | Call E2E with two real apps |
+| Installed build 0.3.1: icons, link, keys, click-through | **You confirmed everything works (2026-12-05)**; per-item hand checks not listed one by one | Hand check on your PC |
 | Owner removes a person, ends the room (D-09) | Met, automated | Call E2E on real LiveKit |
 
 Still open from section 2: AC-12 reconnect, AC-13 device unplug on real hardware, AC-14 sleep and resume of a call (M4), AC-15 throttled network, AC-16 crash recovery, AC-19 API failure retries.

@@ -4,6 +4,8 @@ _Last updated: 2026-12-04_
 
 **Pin, sidebar and picker (2026-12-04, D-26, D-27):** any person can be pinned to the big tile; the header participants icon toggles one sidebar of small video tiles with Pin buttons (grid and pinned layouts); locking hides the Pin buttons. Window previews in the share picker are empty whenever a second HostBridge window (hidden from capture) is open on the same PC (measured); with one instance all previews arrive in under 1 s. The picker now lists windows at once, retries previews three times, then explains the workaround. Checked: 111 shared, 20 API, 268 desktop unit tests, skeleton E2E 10 of 10, call E2E 10 of 10 on real LiveKit, screenshots of the sidebar (grid and locked).
 
+**You confirmed on 2026-12-05 that the installed 0.3.1 works.** Next: M4. Open for you: ADR-0012 sign-off and the capture-default reconfirmation, `vercel.json`.
+
 **Version 0.3.1 (2026-12-05, D-29, D-30):** click-through window (off by default and at every start; Settings > Window toggle and key `Ctrl+Alt+T`; title bar pill while on; read back from the real window) and the Task Manager icon fix (the Start Menu shortcut now uses the exe's icon, because Task Manager shows the shortcut's icon). Checked: 111 shared, 20 API, 280 desktop unit tests; skeleton E2E 10 of 11 (the 11th checks global keys and fails only while an installed copy is running); call E2E 10 of 10. **Not checked:** the Task Manager icon after a real reinstall, click-through with a real mouse.
 
 **Version 0.3.0 (2026-12-05):** the app now has a real version instead of 0.0.0 (`apps/desktop/package.json`); installer `release/HostBridge Setup 0.3.0.exe`. Bump the last number for each test build.
