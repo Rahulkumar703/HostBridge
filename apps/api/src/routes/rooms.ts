@@ -3,7 +3,9 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { AccessToken, TrackSource } from 'livekit-server-sdk';
 import {
+  chatClosedRequestSchema,
   createRoomResponseSchema,
+  lockRoomRequestSchema,
   myRoomsResponseSchema,
   participantsResponseSchema,
   removeParticipantRequestSchema,
@@ -24,6 +26,7 @@ import type { Database } from '../db/client';
 import { roomParticipants, rooms } from '../db/schema';
 import type { LiveKitGateway } from '../livekit-gateway';
 import type { Logger } from '../logger';
+import { applyChatClosed } from '../room-controls';
 import { rateLimit, type RateRule } from '../rate-limit';
 import {
   createRoom,
@@ -140,7 +143,7 @@ export function roomsRoute(
   /**
    * POST /rooms/:code/token: a LiveKit token for an open, non-full room. With a valid access
    * token the person joins as their account (D-08: guests need no account and send a name).
-   * 15 minutes, room-scoped, microphone and camera, plus screen share while fewer than the maximum share, no data publishing (SEC-09).
+   * 15 minutes, room-scoped, microphone and camera, plus screen share while fewer than the maximum share, data publishing (chat) unless the owner closed the chat (SEC-09, ADR-0015). A locked room refuses everyone but the owner and people already in it (ADR-0009).
    */
   route.post(
     '/rooms/:code/token',
@@ -179,10 +182,14 @@ export function roomsRoute(
       // media server closed an empty room in the meantime.
       await livekit.createRoom(room.code);
       const present = await livekit.listParticipants(room.code);
-      if (
-        present.length >= ROOM_MAX_PARTICIPANTS &&
-        !present.some((participant) => participant.identity === identity)
-      ) {
+      // A locked room only lets the owner in; people already in it keep their place (a quick
+      // reconnect with a new token works). Checked before "full": a locked room says locked.
+      const isOwner = userId !== null && userId === room.ownerId;
+      const alreadyIn = present.some((participant) => participant.identity === identity);
+      if (room.locked && !isOwner && !alreadyIn) {
+        return c.json(errorBody('room_locked', 'This room is locked by the owner.'), 403);
+      }
+      if (present.length >= ROOM_MAX_PARTICIPANTS && !alreadyIn) {
         return c.json(errorBody('conflict', 'This room is full.'), 409);
       }
 
@@ -208,9 +215,18 @@ export function roomsRoute(
         room: room.code,
         canSubscribe: true,
         canPublish: true,
-        canPublishData: false,
+        // In-call chat uses the data channel (ADR-0015); receivers validate and rate limit.
+        // The owner can close the chat: then only the owner may publish data.
+        canPublishData: isOwner || !room.chatClosed,
         canPublishSources: shareAllowed
-          ? [TrackSource.MICROPHONE, TrackSource.CAMERA, TrackSource.SCREEN_SHARE]
+          ? [
+              TrackSource.MICROPHONE,
+              TrackSource.CAMERA,
+              TrackSource.SCREEN_SHARE,
+              // The computer sound that goes with a share. Without it LiveKit refuses to publish
+              // it, and the whole share fails after its video was already published.
+              TrackSource.SCREEN_SHARE_AUDIO,
+            ]
           : [TrackSource.MICROPHONE, TrackSource.CAMERA],
       });
       c.header('Cache-Control', 'no-store');
@@ -238,7 +254,13 @@ export function roomsRoute(
       if (!room) return c.json(notFound(), 404);
       const participants = await livekit.listParticipants(room.code);
       c.header('Cache-Control', 'no-store');
-      return c.json(participantsResponseSchema.parse({ participants }));
+      return c.json(
+        participantsResponseSchema.parse({
+          participants,
+          locked: room.locked,
+          chatClosed: room.chatClosed,
+        }),
+      );
     },
   );
 
@@ -272,6 +294,55 @@ export function roomsRoute(
       await livekit.removeParticipant(room.code, identity);
       await audit(db, logger, {
         event: 'participant_remove',
+        actorIdentity: `user:${userId}`,
+        roomId: room.id,
+        address: clientAddress(c, proxy),
+      });
+      return c.body(null, 204);
+    },
+  );
+
+  /** POST /rooms/:code/lock: while locked only the owner can get a token (ADR-0009). */
+  route.post(
+    '/rooms/:code/lock',
+    limitBody,
+    rateLimit(db, proxy, { rule: OWNER_PER_ADDRESS, by: 'address' }),
+    auth,
+    async (c) => {
+      const userId = c.get('userId');
+      const room = await ownedRoom(c.req.param('code'), userId);
+      if (!room) return c.json(notFound(), 404);
+      const request = lockRoomRequestSchema.safeParse(await readJson(c));
+      if (!request.success) return c.json(errorBody('invalid_request', 'Invalid request.'), 400);
+      await db.update(rooms).set({ locked: request.data.locked }).where(eq(rooms.id, room.id));
+      await audit(db, logger, {
+        event: request.data.locked ? 'room_lock' : 'room_unlock',
+        actorIdentity: `user:${userId}`,
+        roomId: room.id,
+        address: clientAddress(c, proxy),
+      });
+      return c.body(null, 204);
+    },
+  );
+
+  /** POST /rooms/:code/chat: close or reopen the chat for everyone but the owner (ADR-0015). */
+  route.post(
+    '/rooms/:code/chat',
+    limitBody,
+    rateLimit(db, proxy, { rule: OWNER_PER_ADDRESS, by: 'address' }),
+    auth,
+    async (c) => {
+      const userId = c.get('userId');
+      const room = await ownedRoom(c.req.param('code'), userId);
+      if (!room) return c.json(notFound(), 404);
+      const request = chatClosedRequestSchema.safeParse(await readJson(c));
+      if (!request.success) return c.json(errorBody('invalid_request', 'Invalid request.'), 400);
+      const { closed } = request.data;
+      // The database first (new tokens), then the people already in the call.
+      await db.update(rooms).set({ chatClosed: closed }).where(eq(rooms.id, room.id));
+      await applyChatClosed({ db, logger, livekit }, room, closed);
+      await audit(db, logger, {
+        event: closed ? 'room_chat_close' : 'room_chat_open',
         actorIdentity: `user:${userId}`,
         roomId: room.id,
         address: clientAddress(c, proxy),

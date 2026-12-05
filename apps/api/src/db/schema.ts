@@ -1,4 +1,5 @@
 import {
+  boolean,
   index,
   integer,
   pgTable,
@@ -63,6 +64,10 @@ export const rooms = pgTable(
     createdAt: time('created_at').notNull().defaultNow(),
     expiresAt: time('expires_at').notNull(),
     endedAt: time('ended_at'),
+    /** The owner locked the room: only the owner can get a token (ADR-0009). */
+    locked: boolean('locked').notNull().default(false),
+    /** The owner closed the chat: only the owner can publish data (ADR-0015). */
+    chatClosed: boolean('chat_closed').notNull().default(false),
   },
   (table) => [
     uniqueIndex('rooms_code_unique').on(table.code),

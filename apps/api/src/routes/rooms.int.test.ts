@@ -1,15 +1,19 @@
 import { createHash } from 'node:crypto';
 import { AccessToken, TokenVerifier } from 'livekit-server-sdk';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
 import {
   apiErrorSchema,
   ROOM_MAX_PARTICIPANTS,
   TOKEN_TTL_SECONDS,
+  parseMeetingMetadata,
   tokenResponseSchema,
 } from '@hostbridge/shared';
 import { createApp } from '../app';
 import { createDatabase } from '../db/client';
+import { applyChatClosed } from '../room-controls';
+import { findRoomByCode } from '../rooms';
+import { enforceShareLimit } from '../screen-share-limit';
 import { auditEvents, roomParticipants, rooms } from '../db/schema';
 import { createLogger } from '../logger';
 import { testDatabaseUrl } from '../test-db-setup';
@@ -191,8 +195,13 @@ describe('POST /rooms/:code/token', () => {
     const video = payload['video'] as Record<string, unknown>;
     expect(video['room']).toBe(code);
     expect(video['roomJoin']).toBe(true);
-    expect(video['canPublishData']).toBe(false);
-    expect(video['canPublishSources']).toEqual(['microphone', 'camera', 'screen_share']);
+    expect(video['canPublishData']).toBe(true); // in-call chat (ADR-0015)
+    expect(video['canPublishSources']).toEqual([
+      'microphone',
+      'camera',
+      'screen_share',
+      'screen_share_audio',
+    ]);
     for (const forbidden of ['roomAdmin', 'roomCreate', 'roomList', 'roomRecord']) {
       expect(video[forbidden] ?? false).toBe(false);
     }
@@ -218,6 +227,7 @@ describe('POST /rooms/:code/token', () => {
     const payload = payloadOf(tokenResponseSchema.parse(await res.json()).token);
     expect(payload['sub']).toBe(`user:${owner.userId}`);
     expect(payload['name']).toBe('Real Name');
+    expect((payload['video'] as Record<string, unknown>)['canPublishData']).toBe(true);
   });
 
   it('refuses a bad access token instead of treating the person as a guest', async () => {
@@ -339,7 +349,11 @@ describe('owner controls', () => {
   it('lists participants for the owner only', async () => {
     const { owner, code, identity } = await roomWithGuest();
     const res = await call('GET', `/rooms/${code}/participants`, undefined, owner.headers);
-    expect(await res.json()).toEqual({ participants: [{ identity, name: 'Guest' }] });
+    expect(await res.json()).toEqual({
+      participants: [{ identity, name: 'Guest' }],
+      locked: false,
+      chatClosed: false,
+    });
     const other = await signUp('x@example.com');
     expect(
       (await call('GET', `/rooms/${code}/participants`, undefined, other.headers)).status,
@@ -410,17 +424,19 @@ describe('owner controls', () => {
   });
 });
 
+async function signedEvent(event: Record<string, unknown>, tamper = false) {
+  const raw = JSON.stringify(event);
+  const jwt = new AccessToken(config.livekit.apiKey, TEST_SECRET);
+  jwt.sha256 = createHash('sha256').update(raw).digest('base64');
+  const authorization = await jwt.toJwt();
+  return call('POST', '/webhooks/livekit', tamper ? `${raw} ` : raw, {
+    authorization,
+    'content-type': 'application/webhook+json',
+  });
+}
+
 describe('POST /webhooks/livekit', () => {
-  async function signed(event: Record<string, unknown>, tamper = false) {
-    const raw = JSON.stringify(event);
-    const jwt = new AccessToken(config.livekit.apiKey, TEST_SECRET);
-    jwt.sha256 = createHash('sha256').update(raw).digest('base64');
-    const authorization = await jwt.toJwt();
-    return call('POST', '/webhooks/livekit', tamper ? `${raw} ` : raw, {
-      authorization,
-      'content-type': 'application/webhook+json',
-    });
-  }
+  const signed = signedEvent;
 
   it('refuses a missing, forged or tampered request', async () => {
     expect((await call('POST', '/webhooks/livekit', '{}')).status).toBe(401);
@@ -471,6 +487,49 @@ describe('POST /webhooks/livekit', () => {
       participant: { identity: 'guest:late' },
     });
     expect(livekit.removed.map((entry) => entry.identity)).toEqual(['guest:late']);
+  });
+
+  it('records who started the meeting once, from the first person who joins', async () => {
+    const code = await newRoom(await signUp('o@example.com'));
+    const join = (identity: string, name: string, joinedAtMs: number) => {
+      livekit.join(code, identity, name);
+      return signed({
+        event: 'participant_joined',
+        room: { name: code },
+        participant: { identity, name, joinedAtMs },
+      });
+    };
+    expect((await join('guest:a', '  Ann‮ ', 1_700_000_000_000)).status).toBe(204);
+    expect(parseMeetingMetadata(livekit.metadata.get(code))).toEqual({
+      startedBy: 'Ann',
+      startedAt: 1_700_000_000_000,
+      ownerIdentity: expect.stringMatching(/^user:/),
+    });
+    // A later joiner (the starter may even have left) never replaces it.
+    await join('guest:b', 'Bob', 1_700_000_100_000);
+    livekit.rooms.get(code)?.delete('guest:a');
+    await join('guest:c', 'Cy', 1_700_000_200_000);
+    expect(livekit.metadataWrites).toBe(1);
+    expect(parseMeetingMetadata(livekit.metadata.get(code))?.startedBy).toBe('Ann');
+  });
+
+  it('does not write the meeting start for an ended room or an unnamed person', async () => {
+    const owner = await signUp('o@example.com');
+    const code = await newRoom(owner);
+    livekit.join(code, 'guest:x', '');
+    await signed({
+      event: 'participant_joined',
+      room: { name: code },
+      participant: { identity: 'guest:x', name: '  ' },
+    });
+    expect(livekit.metadataWrites).toBe(0);
+    await call('POST', `/rooms/${code}/end`, undefined, owner.headers);
+    await signed({
+      event: 'participant_joined',
+      room: { name: code },
+      participant: { identity: 'guest:y', name: 'Yan' },
+    });
+    expect(livekit.metadataWrites).toBe(0);
   });
 
   describe('screen share limit', () => {
@@ -567,5 +626,254 @@ describe('POST /webhooks/livekit', () => {
     const hours = ((room?.expiresAt.getTime() ?? 0) - Date.now()) / 3_600_000;
     expect(hours).toBeLessThanOrEqual(2.01);
     expect(hours).toBeGreaterThan(1.9);
+  });
+
+  it('does not shrink the room when the server still lists someone, and restores it on join', async () => {
+    const owner = await signUp('o@example.com');
+    const code = await newRoom(owner);
+    const { body } = await guestToken(code, 'Guest');
+    const identity = payloadOf(body?.token ?? '')['sub'] as string;
+    livekit.join(code, 'guest:other');
+    await signed({
+      event: 'participant_left',
+      room: { name: code, numParticipants: 0 }, // a late event
+      participant: { identity },
+    });
+    const hoursLeft = async () => {
+      const [row] = await db.select().from(rooms).where(eq(rooms.code, code));
+      return ((row?.expiresAt.getTime() ?? 0) - Date.now()) / 3_600_000;
+    };
+    expect(await hoursLeft()).toBeGreaterThan(23);
+
+    // Shrunk by a real empty room, then someone joins again: the 24 hours come back.
+    livekit.rooms.get(code)?.clear();
+    await signed({
+      event: 'participant_left',
+      room: { name: code, numParticipants: 0 },
+      participant: { identity },
+    });
+    expect(await hoursLeft()).toBeLessThan(2.01);
+    await signed({
+      event: 'participant_joined',
+      room: { name: code },
+      participant: { identity },
+    });
+    expect(await hoursLeft()).toBeGreaterThan(23);
+  });
+
+  it('retries the share limit when the media server fails once', async () => {
+    const code = await newRoom(await signUp('o@example.com'));
+    for (let i = 0; i < 4; i++) livekit.join(code, `guest:${i}`);
+    for (let i = 0; i < 4; i++) livekit.startShare(code, `guest:${i}`);
+    const original = livekit.listShareStates.bind(livekit);
+    let failures = 1;
+    livekit.listShareStates = async (c: string) => {
+      if (failures-- > 0) throw new Error('media server unavailable');
+      return original(c);
+    };
+    const res = await signed({
+      event: 'track_published',
+      room: { name: code },
+      participant: { identity: 'guest:3' },
+      track: { source: 'SCREEN_SHARE' },
+    });
+    expect(res.status).toBe(204);
+    expect(livekit.sharing.size).toBe(3);
+  });
+});
+
+describe('room lock and closed chat', () => {
+  const grants = (token: string) => payloadOf(token)['video'] as Record<string, unknown>;
+  const ownerToken = async (owner: Session, code: string) =>
+    call('POST', `/rooms/${code}/token`, { displayName: 'x' }, owner.headers);
+
+  it('lets only the owner lock, and only a locked room refuses guests (403 room_locked)', async () => {
+    const owner = await signUp('o@example.com');
+    const other = await signUp('p@example.com');
+    const code = await newRoom(owner);
+    expect(
+      (await call('POST', `/rooms/${code}/lock`, { locked: true }, other.headers)).status,
+    ).toBe(404);
+    expect((await call('POST', `/rooms/${code}/lock`, { locked: true })).status).toBe(401);
+    expect(
+      (await call('POST', `/rooms/${code}/lock`, { locked: 'yes' }, owner.headers)).status,
+    ).toBe(400);
+    expect((await guestToken(code)).res.status).toBe(200);
+
+    expect(
+      (await call('POST', `/rooms/${code}/lock`, { locked: true }, owner.headers)).status,
+    ).toBe(204);
+    const refused = await guestToken(code);
+    expect(refused.res.status).toBe(403);
+    expect(await refused.res.json()).toEqual({
+      error: { code: 'room_locked', message: 'This room is locked by the owner.' },
+    });
+    // A signed-in person who is not the owner is refused too; the owner always gets in.
+    const second = await call('POST', `/rooms/${code}/token`, { displayName: 'x' }, other.headers);
+    expect(second.status).toBe(403);
+    expect((await ownerToken(owner, code)).status).toBe(200);
+    const list = await call('GET', `/rooms/${code}/participants`, undefined, owner.headers);
+    expect(await list.json()).toMatchObject({ locked: true, chatClosed: false });
+
+    // Someone already in the call can still get a fresh token to reconnect.
+    livekit.join(code, `user:${other.userId}`, 'P');
+    expect(
+      (await call('POST', `/rooms/${code}/token`, { displayName: 'x' }, other.headers)).status,
+    ).toBe(200);
+
+    expect(
+      (await call('POST', `/rooms/${code}/lock`, { locked: false }, owner.headers)).status,
+    ).toBe(204);
+    expect((await guestToken(code)).res.status).toBe(200);
+  });
+
+  it('closes the chat: tokens of non-owners lose data publishing, the owner keeps it', async () => {
+    const owner = await signUp('o@example.com');
+    const code = await newRoom(owner);
+    const stranger = await signUp('s@example.com');
+    livekit.join(code, 'guest:11111111-1111-1111-1111-111111111111', 'Ann');
+    livekit.join(code, `user:${owner.userId}`, 'Owner');
+    expect(
+      (await call('POST', `/rooms/${code}/chat`, { closed: true }, stranger.headers)).status,
+    ).toBe(404);
+    expect((await call('POST', `/rooms/${code}/chat`, { closed: 1 }, owner.headers)).status).toBe(
+      400,
+    );
+
+    expect(
+      (await call('POST', `/rooms/${code}/chat`, { closed: true }, owner.headers)).status,
+    ).toBe(204);
+    expect(grants((await guestToken(code)).body?.token ?? '')['canPublishData']).toBe(false);
+    const ownerRes = tokenResponseSchema.parse(await (await ownerToken(owner, code)).json());
+    expect(grants(ownerRes.token)['canPublishData']).toBe(true);
+    // People already in the call are updated at once; the owner is left alone.
+    expect(livekit.noData.has(`${code}/guest:11111111-1111-1111-1111-111111111111`)).toBe(true);
+    expect(livekit.noData.has(`${code}/user:${owner.userId}`)).toBe(false);
+    expect(parseMeetingMetadata(livekit.metadata.get(code))).toMatchObject({
+      chatClosed: true,
+      ownerIdentity: `user:${owner.userId}`,
+    });
+    const list = await call('GET', `/rooms/${code}/participants`, undefined, owner.headers);
+    expect(await list.json()).toMatchObject({ locked: false, chatClosed: true });
+
+    expect(
+      (await call('POST', `/rooms/${code}/chat`, { closed: false }, owner.headers)).status,
+    ).toBe(204);
+    expect(grants((await guestToken(code)).body?.token ?? '')['canPublishData']).toBe(true);
+    expect(livekit.noData.size).toBe(0);
+    expect(parseMeetingMetadata(livekit.metadata.get(code))?.chatClosed).toBeUndefined();
+  });
+
+  it('keeps who started the meeting when the chat is closed, and the closed flag when the meeting starts', async () => {
+    const owner = await signUp('o@example.com');
+    const code = await newRoom(owner);
+    const event = (identity: string, name: string) =>
+      signedEvent({
+        event: 'participant_joined',
+        room: { name: code },
+        participant: { identity, name, joinedAtMs: 1_700_000_000_000 },
+      });
+    livekit.join(code, 'guest:aaaaaaaa-1111-1111-1111-111111111111', 'Ann');
+    await event('guest:aaaaaaaa-1111-1111-1111-111111111111', 'Ann');
+    await call('POST', `/rooms/${code}/chat`, { closed: true }, owner.headers);
+    expect(parseMeetingMetadata(livekit.metadata.get(code))).toMatchObject({
+      startedBy: 'Ann',
+      chatClosed: true,
+    });
+
+    // The meeting starts after the chat was closed: the flag is kept next to the start.
+    const second = await newRoom(owner);
+    await call('POST', `/rooms/${second}/chat`, { closed: true }, owner.headers);
+    livekit.join(second, 'guest:bbbbbbbb-1111-1111-1111-111111111111', 'Bea');
+    await signedEvent({
+      event: 'participant_joined',
+      room: { name: second },
+      participant: {
+        identity: 'guest:bbbbbbbb-1111-1111-1111-111111111111',
+        name: 'Bea',
+        joinedAtMs: 1_700_000_000_000,
+      },
+    });
+    expect(parseMeetingMetadata(livekit.metadata.get(second))).toMatchObject({
+      startedBy: 'Bea',
+      chatClosed: true,
+    });
+  });
+
+  it('says locked (403) before full (409) when a locked room is also full', async () => {
+    const owner = await signUp('o@example.com');
+    const code = await newRoom(owner);
+    for (let i = 0; i < ROOM_MAX_PARTICIPANTS; i += 1) {
+      livekit.join(code, `guest:${String(i).padStart(8, '0')}-1111-1111-1111-111111111111`, 'G');
+    }
+    expect((await guestToken(code)).res.status).toBe(409);
+    await call('POST', `/rooms/${code}/lock`, { locked: true }, owner.headers);
+    expect((await guestToken(code)).res.status).toBe(403);
+  });
+
+  it('takes data rights from a non-owner who joins after the chat was closed, not from the owner', async () => {
+    const owner = await signUp('o@example.com');
+    const code = await newRoom(owner);
+    await call('POST', `/rooms/${code}/chat`, { closed: true }, owner.headers);
+    const guest = 'guest:cccccccc-1111-1111-1111-111111111111';
+    const ownerIdentity = `user:${owner.userId}`;
+    for (const [identity, name] of [
+      [guest, 'Cy'],
+      [ownerIdentity, 'Owner'],
+    ] as const) {
+      livekit.join(code, identity, name);
+      await signedEvent({
+        event: 'participant_joined',
+        room: { name: code },
+        participant: { identity, name, joinedAtMs: 1_700_000_000_000 },
+      });
+    }
+    expect(livekit.noData.has(`${code}/${guest}`)).toBe(true);
+    expect(livekit.noData.has(`${code}/${ownerIdentity}`)).toBe(false);
+  });
+
+  it('does not let a share-limit run overlapping a chat close give chat back (one permissions lock)', async () => {
+    class Gated extends FakeLiveKit {
+      gate: Promise<void> | null = null;
+      entered = false;
+      readonly ops: string[] = [];
+      override async listShareStates(code: string) {
+        this.entered = true;
+        if (this.gate) await this.gate;
+        return super.listShareStates(code);
+      }
+      override setScreenSharePermission(code: string, identity: string, allowed: boolean) {
+        this.ops.push('share');
+        return super.setScreenSharePermission(code, identity, allowed);
+      }
+      override setDataPublishPermission(code: string, identity: string, allowed: boolean) {
+        this.ops.push('data');
+        return super.setDataPublishPermission(code, identity, allowed);
+      }
+    }
+    const owner = await signUp('o@example.com');
+    const code = await newRoom(owner);
+    const row = await findRoomByCode(db, code);
+    if (!row) throw new Error('room missing');
+    const gated = new Gated();
+    const deps = { db, logger: createLogger('silent'), livekit: gated };
+    for (let i = 0; i < 4; i += 1) {
+      const identity = `guest:${String(i).padStart(8, '0')}-1111-1111-1111-111111111111`;
+      gated.join(code, identity, `G${i}`);
+      gated.startShare(code, identity); // four sharers: the limit run must revoke one
+    }
+    let release: () => void = () => undefined;
+    gated.gate = new Promise<void>((resolve) => (release = resolve));
+    const limit = enforceShareLimit(deps, row, undefined);
+    await vi.waitFor(() => expect(gated.entered).toBe(true));
+    const close = applyChatClosed(deps, row, true);
+    // The chat close must wait for the limit run: nothing was changed by it yet.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(gated.ops).toEqual([]);
+    release();
+    await Promise.all([limit, close]);
+    const firstData = gated.ops.indexOf('data');
+    expect(gated.ops.slice(0, firstData)).toContain('share');
+    expect(gated.ops.lastIndexOf('share')).toBeLessThan(firstData);
   });
 });

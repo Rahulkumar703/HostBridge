@@ -32,6 +32,33 @@ export function createApp(config: AppConfig, deps: AppDeps): Hono {
     }),
   );
 
+  // One line per request: route template (never the real path, which holds room codes), status,
+  // duration and, for failures, the error code the caller got. No bodies, headers or tokens.
+  app.use('*', async (c, next) => {
+    const started = Date.now();
+    const requestId = crypto.randomUUID().slice(0, 8);
+    c.header('x-request-id', requestId);
+    await next();
+    if (c.req.path === '/health' && c.res.status === 200) return; // keep the log readable
+    const fields: Record<string, unknown> = {
+      requestId,
+      method: c.req.method,
+      route: c.req.routePath,
+      status: c.res.status,
+      ms: Date.now() - started,
+    };
+    if (c.res.status >= 400) {
+      try {
+        const body = (await c.res.clone().json()) as { error?: { code?: unknown } };
+        if (typeof body.error?.code === 'string') fields['errorCode'] = body.error.code;
+      } catch {
+        // not a JSON error body
+      }
+    }
+    const level = c.res.status >= 500 ? 'error' : c.res.status >= 400 ? 'warn' : 'debug';
+    deps.logger[level](fields, 'request');
+  });
+
   app.get('/health', (c) => c.json(healthResponseSchema.parse({ status: 'ok' })));
   app.route('/', roomsRoute(config, deps.db, deps.logger, deps.livekit));
   app.route('/', webhookRoute(config, deps.db, deps.logger, deps.livekit));
@@ -43,7 +70,11 @@ export function createApp(config: AppConfig, deps: AppDeps): Hono {
     // Never log the message: database errors can carry the SQL and its parameters (emails, hashes).
     const code = (error.cause as { code?: unknown } | undefined)?.code;
     deps.logger.error(
-      { errName: error.name, dbCode: typeof code === 'string' ? code : undefined },
+      {
+        errName: error.name,
+        dbCode: typeof code === 'string' ? code : undefined,
+        route: c.req.routePath,
+      },
       'unhandled error',
     );
     return c.json(errorBody('server_error', 'Something went wrong.'), 500);

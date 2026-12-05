@@ -9,6 +9,7 @@ export const TEST_JWT_SECRET = 'unit-test-jwt-secret-not-real-0123456789abcdef';
 
 export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   return {
+    env: 'dev',
     livekit: { apiKey: 'test-key', apiSecret: TEST_SECRET, url: 'ws://127.0.0.1:7880' },
     databaseUrl: 'postgres://unused:unused@127.0.0.1:1/unused',
     jwtSecret: TEST_JWT_SECRET,
@@ -93,6 +94,27 @@ export class FakeLiveKit implements LiveKitGateway {
       this.noShare.add(`${code}/${identity}`);
       this.sharing.delete(`${code}/${identity}`);
     }
+    return Promise.resolve();
+  }
+
+  /** People whose data publishing was switched off, as `code/identity`. */
+  readonly noData = new Set<string>();
+  readonly metadata = new Map<string, string>();
+  metadataWrites = 0;
+
+  getRoomMetadata(code: string): Promise<string> {
+    return Promise.resolve(this.metadata.get(code) ?? '');
+  }
+
+  setRoomMetadata(code: string, metadata: string): Promise<void> {
+    this.metadataWrites += 1;
+    this.metadata.set(code, metadata);
+    return Promise.resolve();
+  }
+
+  setDataPublishPermission(code: string, identity: string, allowed: boolean): Promise<void> {
+    if (allowed) this.noData.delete(`${code}/${identity}`);
+    else this.noData.add(`${code}/${identity}`);
     return Promise.resolve();
   }
 

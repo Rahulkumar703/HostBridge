@@ -12,6 +12,15 @@ export interface AuditInput {
 
 /** Records who did what. A failure to record is logged but never breaks the request. */
 export async function audit(db: Database, logger: Logger, input: AuditInput): Promise<void> {
+  // Every audited action is also a log line (no names, emails or codes).
+  logger.info(
+    {
+      event: input.event,
+      actor: input.actorIdentity ?? undefined,
+      roomId: input.roomId ?? undefined,
+    },
+    'audit',
+  );
   try {
     await db.insert(auditEvents).values({
       event: input.event,

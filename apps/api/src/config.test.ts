@@ -98,4 +98,49 @@ describe('loadConfig', () => {
   it('rejects a LiveKit URL that is not ws or wss', () => {
     expect(() => loadConfig({ ...valid, LIVEKIT_URL: 'http://x' })).toThrow(/LIVEKIT_URL/);
   });
+
+  describe('HOSTBRIDGE_ENV', () => {
+    it('is dev by default and falls back to the local LiveKit server', () => {
+      const config = loadConfig({ ...valid, LIVEKIT_URL: undefined });
+      expect(config.env).toBe('dev');
+      expect(config.livekit.url).toBe('ws://127.0.0.1:7880');
+    });
+
+    it('preprod needs an explicit LiveKit address', () => {
+      expect(() => loadConfig({ ...valid, HOSTBRIDGE_ENV: 'preprod' })).toThrow(/LIVEKIT_URL/);
+      const config = loadConfig({
+        ...valid,
+        HOSTBRIDGE_ENV: 'preprod',
+        LIVEKIT_URL: 'ws://100.64.0.1:7880',
+      });
+      expect(config.env).toBe('preprod');
+    });
+
+    it('prod applies the production rules and needs wss', () => {
+      const prod = { ...valid, HOSTBRIDGE_ENV: 'prod', LIVEKIT_URL: 'wss://live.example.com' };
+      expect(() => loadConfig(prod)).toThrow(/ALLOWED_ORIGINS/);
+      expect(() => loadConfig({ ...prod, ALLOWED_ORIGINS: 'app://hostbridge' })).toThrow(
+        /TRUSTED_PROXY_HEADER/,
+      );
+      expect(() =>
+        loadConfig({
+          ...prod,
+          LIVEKIT_URL: 'ws://x',
+          ALLOWED_ORIGINS: 'a',
+          TRUSTED_PROXY_HEADER: 'x',
+        }),
+      ).toThrow(/wss/);
+      expect(
+        loadConfig({
+          ...prod,
+          ALLOWED_ORIGINS: 'app://hostbridge',
+          TRUSTED_PROXY_HEADER: 'x-real-ip',
+        }).env,
+      ).toBe('prod');
+    });
+
+    it('rejects an unknown environment name', () => {
+      expect(() => loadConfig({ ...valid, HOSTBRIDGE_ENV: 'staging' })).toThrow(/HOSTBRIDGE_ENV/);
+    });
+  });
 });

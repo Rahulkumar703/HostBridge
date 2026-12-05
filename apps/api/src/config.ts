@@ -1,15 +1,25 @@
 import { z } from 'zod';
+import { DEFAULT_HOSTBRIDGE_ENV, HOSTBRIDGE_ENVS, type HostBridgeEnv } from '@hostbridge/shared';
 
 const DEV_ORIGINS = 'app://hostbridge,http://localhost:5173';
 
 const envSchema = z.object({
+  // dev: local services and defaults. preprod: private test setup (LiveKit address required).
+  // prod: the deployed service (origins, proxy header and LiveKit address required).
+  HOSTBRIDGE_ENV: z.enum(HOSTBRIDGE_ENVS).default(DEFAULT_HOSTBRIDGE_ENV),
   LIVEKIT_API_KEY: z.string().min(1),
   // The secret signs every room token, so refuse short ones.
   LIVEKIT_API_SECRET: z.string().min(32),
   LIVEKIT_URL: z
     .string()
     .regex(/^wss?:\/\//, 'must start with ws:// or wss://')
-    .default('ws://127.0.0.1:7880'),
+    .optional(),
+  // Optional address the API itself uses to reach LiveKit (inside Docker: ws://livekit:7880).
+  // LIVEKIT_URL stays the address handed to apps in tokens.
+  LIVEKIT_INTERNAL_URL: z
+    .string()
+    .regex(/^wss?:\/\//, 'must start with ws:// or wss://')
+    .optional(),
   DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, 'must be a postgres:// URL'),
   // Signs the 15-minute access tokens (HS256). Must be long and random.
   JWT_SECRET: z.string().min(32),
@@ -27,7 +37,8 @@ const envSchema = z.object({
 });
 
 export interface AppConfig {
-  livekit: { apiKey: string; apiSecret: string; url: string };
+  env: HostBridgeEnv;
+  livekit: { apiKey: string; apiSecret: string; url: string; internalUrl?: string };
   databaseUrl: string;
   jwtSecret: string;
   allowedOrigins: string[];
@@ -58,22 +69,35 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     throw new ConfigError(`Invalid configuration (${problems})`);
   }
   const data = parsed.data;
+  const isProd = data.HOSTBRIDGE_ENV === 'prod' || data.NODE_ENV === 'production';
+
+  // Only dev may fall back to the local LiveKit server; elsewhere a missing address is a mistake.
+  if (data.LIVEKIT_URL === undefined && data.HOSTBRIDGE_ENV !== 'dev') {
+    throw new ConfigError(
+      `Invalid configuration (LIVEKIT_URL: required in ${data.HOSTBRIDGE_ENV})`,
+    );
+  }
+  if (isProd && data.LIVEKIT_URL !== undefined && !data.LIVEKIT_URL.startsWith('wss://')) {
+    throw new ConfigError('Invalid configuration (LIVEKIT_URL: must be wss:// in prod)');
+  }
 
   // The development origins are a default only outside production.
-  if (data.ALLOWED_ORIGINS === undefined && data.NODE_ENV === 'production') {
+  if (data.ALLOWED_ORIGINS === undefined && isProd) {
     throw new ConfigError('Invalid configuration (ALLOWED_ORIGINS: required in production)');
   }
   // Without it every caller shares one rate-limit bucket (one attacker could lock everyone out).
-  if (data.NODE_ENV === 'production' && !data.TRUSTED_PROXY_HEADER?.trim()) {
+  if (isProd && !data.TRUSTED_PROXY_HEADER?.trim()) {
     throw new ConfigError('Invalid configuration (TRUSTED_PROXY_HEADER: required in production)');
   }
   const origins = data.ALLOWED_ORIGINS ?? DEV_ORIGINS;
 
   return {
+    env: data.HOSTBRIDGE_ENV,
     livekit: {
       apiKey: data.LIVEKIT_API_KEY,
       apiSecret: data.LIVEKIT_API_SECRET,
-      url: data.LIVEKIT_URL,
+      url: data.LIVEKIT_URL ?? 'ws://127.0.0.1:7880',
+      ...(data.LIVEKIT_INTERNAL_URL ? { internalUrl: data.LIVEKIT_INTERNAL_URL } : {}),
     },
     databaseUrl: data.DATABASE_URL,
     jwtSecret: data.JWT_SECRET,

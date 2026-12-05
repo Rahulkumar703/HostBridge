@@ -28,6 +28,14 @@ export interface LiveKitGateway {
    * they are running (verified against LiveKit, REALTIME_ARCHITECTURE.md section 6).
    */
   setScreenSharePermission(code: string, identity: string, allowed: boolean): Promise<void>;
+  /** The room metadata text ('' when none, or when the room does not exist). */
+  /**
+   * Allow or forbid data publishing (chat) for one person, keeping every other permission
+   * (including the share sources) as it is. Used when the owner closes or reopens the chat.
+   */
+  setDataPublishPermission(code: string, identity: string, allowed: boolean): Promise<void>;
+  getRoomMetadata(code: string): Promise<string>;
+  setRoomMetadata(code: string, metadata: string): Promise<void>;
   removeParticipant(code: string, identity: string): Promise<void>;
   deleteRoom(code: string): Promise<void>;
 }
@@ -51,7 +59,7 @@ async function ignoreNotFound(action: () => Promise<unknown>): Promise<void> {
 
 export function createLiveKitGateway(config: AppConfig): LiveKitGateway {
   const client = new RoomServiceClient(
-    httpUrl(config.livekit.url),
+    httpUrl(config.livekit.internalUrl ?? config.livekit.url),
     config.livekit.apiKey,
     config.livekit.apiSecret,
   );
@@ -92,16 +100,42 @@ export function createLiveKitGateway(config: AppConfig): LiveKitGateway {
       }
     },
     setScreenSharePermission: (code, identity, allowed) =>
-      ignoreNotFound(() =>
-        client.updateParticipant(code, identity, undefined, {
+      ignoreNotFound(async () => {
+        const current = (await client.getParticipant(code, identity)).permission;
+        await client.updateParticipant(code, identity, undefined, {
           canSubscribe: true,
           canPublish: true,
-          canPublishData: false,
+          // updateParticipant replaces the whole permission: keep the data (chat) permission as
+          // it is now, because the owner can have closed the chat (ADR-0015).
+          // Unknown permission: no data rights (the safe side).
+          canPublishData: current?.canPublishData ?? false,
           canPublishSources: allowed
-            ? [TrackSource.MICROPHONE, TrackSource.CAMERA, TrackSource.SCREEN_SHARE]
+            ? [
+                TrackSource.MICROPHONE,
+                TrackSource.CAMERA,
+                TrackSource.SCREEN_SHARE,
+                TrackSource.SCREEN_SHARE_AUDIO,
+              ]
             : [TrackSource.MICROPHONE, TrackSource.CAMERA],
-        }),
-      ),
+        });
+      }),
+    setDataPublishPermission: (code, identity, allowed) =>
+      ignoreNotFound(async () => {
+        const current = (await client.getParticipant(code, identity)).permission;
+        await client.updateParticipant(code, identity, undefined, {
+          canSubscribe: true,
+          canPublish: true,
+          canPublishData: allowed,
+          // Keep the share sources exactly as they are (an empty list means all).
+          canPublishSources: current?.canPublishSources ?? [],
+        });
+      }),
+    async getRoomMetadata(code) {
+      const [room] = await client.listRooms([code]);
+      return room?.metadata ?? '';
+    },
+    setRoomMetadata: (code, metadata) =>
+      ignoreNotFound(() => client.updateRoomMetadata(code, metadata)),
     removeParticipant: (code, identity) =>
       ignoreNotFound(() => client.removeParticipant(code, identity)),
     deleteRoom: (code) => ignoreNotFound(() => client.deleteRoom(code)),

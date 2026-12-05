@@ -1,0 +1,11 @@
+**/node_modules
+**/out
+**/dist
+**/release*
+**/.env
+**/.env.*
+**/*.local
+.git
+docs
+apps/desktop/src
+apps/desktop/assets
