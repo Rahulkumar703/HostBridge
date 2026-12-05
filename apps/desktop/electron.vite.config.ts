@@ -1,4 +1,5 @@
 import { defineConfig, loadEnv } from 'electron-vite';
+import { resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
@@ -19,6 +20,14 @@ const config = {
     build: {
       // The shared package is TypeScript source, so it must be bundled, not required at runtime.
       externalizeDeps: { exclude: ['@hostbridge/shared'] },
+      // Second entry: the subtitle utility process (ADR-0016). sherpa-onnx-node is a native
+      // addon in `dependencies`, so it stays external (not bundled) and is loaded from node_modules.
+      rollupOptions: {
+        input: {
+          index: resolve(__dirname, 'src/main/index.ts'),
+          'subtitle-worker': resolve(__dirname, 'src/main/subtitles/worker.ts'),
+        },
+      },
     },
   },
   preload: {
@@ -33,6 +42,8 @@ const config = {
     build: {
       // Keep the renderer bundle small (resource budgets, NFR-01).
       minify: true,
+      // Never inline the PCM worklet as a data: URL: the CSP (script-src 'self') would block it.
+      assetsInlineLimit: (file: string) => (file.includes('pcmWorklet') ? false : undefined),
     },
   },
 };

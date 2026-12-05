@@ -1,4 +1,17 @@
-import { lazy, Suspense, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import { useSubtitleFeeder } from './hooks/useSubtitleFeeder';
+import { useBridgeAdapter, useSubtitles } from './hooks/useSubtitles';
+import { SubtitleBar, SubtitleToggle } from './components/SubtitleControls';
+import { sourceKind, sourceParticipantId } from './subtitles/types';
 import {
   acceleratorFromKeyEvent,
   formatAccelerator,
@@ -126,6 +139,37 @@ export default function App({ session, auth, rooms }: AppProps) {
   const connecting = state.status === 'connecting';
   const staged = isStaged(state, pinnedId);
   const participantsOpen = sidebarChoice ?? staged;
+
+  // Subtitles: names come only from the call's participant list, never from the engine's data.
+  const subtitleAdapter = useBridgeAdapter();
+  const participantsRef = useRef(state.participants);
+  participantsRef.current = state.participants;
+  const subtitleNameOf = useCallback((sourceId: string) => {
+    const person = participantsRef.current.find((p) => p.id === sourceParticipantId(sourceId));
+    const name = person?.name ?? 'Guest';
+    return sourceKind(sourceId) === 'share' ? `${name} (screen sound)` : name;
+  }, []);
+  const subtitles = useSubtitles({
+    adapter: subtitleAdapter,
+    copyText: (text) => window.hostbridge.copyText(text),
+    nameOf: subtitleNameOf,
+    inCall,
+  });
+  const feederInput = useMemo(
+    () => ({
+      participants: state.participants,
+      shareSound: subtitles.shareSound,
+      voices: subtitles.voices,
+      lines: subtitles.lines,
+    }),
+    [state.participants, subtitles.shareSound, subtitles.voices, subtitles.lines],
+  );
+  useSubtitleFeeder(
+    subtitles.enabled && subtitles.status.state === 'on',
+    feederInput,
+    subtitles.isIdle,
+    subtitles.pushPcm,
+  );
   /** An icon opens the sidebar on its tab, or closes it when that tab is already showing. */
   function toggleSidebarTab(tab: SidebarTab) {
     if (participantsOpen && sidebarTab === tab) {
@@ -360,6 +404,7 @@ export default function App({ session, auth, rooms }: AppProps) {
                   <LockIcon open={!locked} />
                 </button>
               )}
+              {inCall && <SubtitleToggle subtitles={subtitles} />}
               {inCall && (staged || state.participants.length > 1) && (
                 <button
                   type="button"
@@ -461,6 +506,13 @@ export default function App({ session, auth, rooms }: AppProps) {
               pinnedId={pinnedId}
               onPin={setPinnedId}
               locked={locked}
+              subtitleBar={
+                <SubtitleBar
+                  subtitles={subtitles}
+                  nameOf={subtitleNameOf}
+                  className={`absolute inset-x-2 z-30 bottom-[4.75rem] ${participantsOpen ? '' : 'max-[1000px]:bottom-[8.5rem]'}`}
+                />
+              }
               owner={
                 ownedCode !== null && ownedCode === roomCode && account.user
                   ? { code: ownedCode, rooms, getAccessToken: auth.getAccessToken }

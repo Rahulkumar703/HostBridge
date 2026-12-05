@@ -10,6 +10,9 @@ files:
   - out/**
   - package.json
 asar: true
+# Native speech engine (ADR-0016): the addon and its DLLs must be real files, not inside app.asar.
+asarUnpack:
+  - '**/node_modules/sherpa-onnx-*/**'
 publish: null
 # Electron fuses (hardening flipped in the packaged exe). Found missing by the security review.
 # runAsNode off also removes process.fork in main; use utility processes instead.

@@ -7,3 +7,4 @@ export * from './ipc';
 export * from './keymap';
 export * from './room-code';
 export * from './rooms';
+export * from './subtitles';

@@ -25,11 +25,76 @@ import {
   loginPayloadSchema,
   registerPayloadSchema,
   signInResultSchema,
+  subtitleStatusSchema,
+  subtitleTextSchema,
+  subtitlePcmMessageSchema,
   type HostBridgeApi,
+  type SubtitleStatus,
+  type SubtitleText,
 } from '@hostbridge/shared';
+
+// The audio port to the subtitle engine lives here and never reaches the page (ADR-0016).
+// (The preload runs with the browser's MessageChannel; the Node-only typings here do not know it.)
+interface WebPort {
+  onmessage: ((event: { data: unknown }) => void) | null;
+  postMessage(message: unknown): void;
+  close(): void;
+}
+let subtitlePort: WebPort | null = null;
+const textListeners = new Set<(text: SubtitleText) => void>();
+
+function closeSubtitlePort(): void {
+  subtitlePort?.close();
+  subtitlePort = null;
+}
+
+const subtitles: HostBridgeApi['subtitles'] = {
+  start: async () => {
+    closeSubtitlePort();
+    const { port1, port2 } = new MessageChannel() as unknown as { port1: WebPort; port2: never };
+    port1.onmessage = (event): void => {
+      const parsed = subtitleTextSchema.safeParse(event.data);
+      if (parsed.success) for (const listener of textListeners) listener(parsed.data);
+    };
+    subtitlePort = port1;
+    ipcRenderer.postMessage(IPC.subtitlesPort, null, [port2]);
+    await ipcRenderer.invoke(IPC.subtitlesStart);
+  },
+  stop: async () => {
+    closeSubtitlePort();
+    await ipcRenderer.invoke(IPC.subtitlesStop);
+  },
+  getStatus: async () =>
+    subtitleStatusSchema.parse(await ipcRenderer.invoke(IPC.subtitlesGetStatus)),
+  onStatus: (listener) => {
+    const handler = (_event: unknown, payload: unknown): void => {
+      const parsed = subtitleStatusSchema.safeParse(payload);
+      if (!parsed.success) return;
+      if (parsed.data.state === 'off' || parsed.data.state === 'error') closeSubtitlePort();
+      listener(parsed.data as SubtitleStatus);
+    };
+    ipcRenderer.on(IPC.subtitlesStatus, handler);
+    return () => {
+      ipcRenderer.removeListener(IPC.subtitlesStatus, handler);
+    };
+  },
+  pushPcm: (sourceId, pcm) => {
+    if (!subtitlePort) return;
+    const message = subtitlePcmMessageSchema.safeParse({ sourceId, pcm });
+    if (message.success)
+      subtitlePort.postMessage({ sourceId: message.data.sourceId, pcm: message.data.pcm });
+  },
+  onText: (listener) => {
+    textListeners.add(listener);
+    return () => {
+      textListeners.delete(listener);
+    };
+  },
+};
 
 // One method per IPC message. Never expose ipcRenderer itself.
 const api: HostBridgeApi = {
+  subtitles,
   openLogs: async () => openLogsResultSchema.parse(await ipcRenderer.invoke(IPC.openLogs)),
   log: async (entry) => {
     await ipcRenderer.invoke(IPC.log, logEntrySchema.parse(entry));

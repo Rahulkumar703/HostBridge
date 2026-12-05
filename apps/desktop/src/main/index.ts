@@ -15,6 +15,7 @@ import { APP_LINK_SCHEME, IPC } from '@hostbridge/shared';
 import { registerAppProtocol, registerAppScheme } from './app-protocol';
 import { loadRuntimeConfig } from './config';
 import { registerIpcHandlers } from './ipc';
+import { registerSubtitleIpc } from './subtitles/ipc';
 import { createKeymapService } from './keymap-service';
 import { loadKeymap, saveKeymap } from './keymap-store';
 import { createLogger } from './logger';
@@ -229,12 +230,16 @@ if (!app.requestSingleInstanceLock()) {
       log.error('app', 'renderer gone', { reason: d.reason, exitCode: d.exitCode });
       crashRecovery.onGone(d.reason);
     });
+    // Local subtitles (ADR-0016): nothing runs until the user switches them on.
+    const subtitles = registerSubtitleIpc(win, log);
+    win.webContents.on('did-start-loading', () => subtitles.stop()); // a reload drops the audio port
     // The page decodes video only while the window is really visible (hide() keeps the page "visible").
     const sendVisibility = (): void => {
       if (win.isDestroyed()) return;
       win.webContents.send(IPC.windowVisibility, {
         visible: win.isVisible() && !win.isMinimized(),
       });
+      subtitles.setWindowVisible(win.isVisible() && !win.isMinimized());
     };
     win.on('show', sendVisibility);
     win.on('hide', sendVisibility);

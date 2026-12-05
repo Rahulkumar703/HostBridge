@@ -19,6 +19,7 @@ vi.mock('livekit-client', () => {
       setScreenShareEnabled: vi.fn(async () => undefined),
     };
     remoteParticipants = new Map<string, unknown>();
+    activeSpeakers: { identity: string }[] = [];
     connect = vi.fn<(url: string, token: string, options: unknown) => Promise<void>>(
       async () => undefined,
     );
@@ -99,6 +100,7 @@ type MockRoomType = {
   listeners: Map<string, Set<() => void>>;
   localParticipant: Record<string, ReturnType<typeof vi.fn>> & Record<string, unknown>;
   remoteParticipants: Map<string, unknown>;
+  activeSpeakers: { identity: string }[];
   disconnect: ReturnType<typeof vi.fn>;
   switchActiveDevice: ReturnType<typeof vi.fn>;
   connect: ReturnType<typeof vi.fn>;

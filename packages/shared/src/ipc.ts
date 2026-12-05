@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { roomCodeSchema } from './room-code';
 import { authUserSchema, loginRequestSchema, registerRequestSchema } from './auth';
+import type { SubtitlesApi } from './subtitles';
 import type { Keymap, KeymapAction, SetShortcutResult } from './keymap';
 
 /** IPC channel names, `domain:action`. Every channel needs a schema here before it is used. */
@@ -31,6 +32,11 @@ export const IPC = {
   windowState: 'window:state',
   log: 'app:log',
   openLogs: 'app:openLogs',
+  subtitlesStart: 'subtitles:start',
+  subtitlesStop: 'subtitles:stop',
+  subtitlesGetStatus: 'subtitles:getStatus',
+  subtitlesStatus: 'subtitles:status',
+  subtitlesPort: 'subtitles:port',
 } as const;
 
 /**
@@ -178,6 +184,8 @@ export const selectCaptureSourceResultSchema = z.boolean();
 
 /** The only object the preload script exposes to the renderer (`window.hostbridge`). */
 export interface HostBridgeApi {
+  /** Local live subtitles (ADR-0016). */
+  subtitles: SubtitlesApi;
   getAppInfo(): Promise<AppInfo>;
   /** Adds one line to the app's log file. Never rejects the caller's flow; failures are ignored. */
   log(entry: LogEntry): Promise<void>;

@@ -137,6 +137,16 @@ export function ChatIcon() {
   );
 }
 
+/** A captions badge: the subtitles toggle. */
+export function CaptionsIcon() {
+  return (
+    <Svg>
+      <rect x="3" y="5" width="18" height="14" rx="3" />
+      <path d="M7.5 10.5h3M7.5 14h2M13.5 10.5h3M12.5 14h4" />
+    </Svg>
+  );
+}
+
 /** A paper plane: send a chat message. */
 export function SendIcon() {
   return (

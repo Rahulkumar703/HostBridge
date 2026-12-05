@@ -145,6 +145,14 @@ function renderApp() {
 
 function setBridge(overrides: Partial<HostBridgeApi> = {}): void {
   const api: HostBridgeApi = {
+    subtitles: {
+      start: async () => undefined,
+      stop: async () => undefined,
+      getStatus: async () => ({ state: 'off' as const }),
+      onStatus: () => () => undefined,
+      pushPcm: () => undefined,
+      onText: () => () => undefined,
+    },
     log: async () => undefined,
     openLogs: async () => true,
     getAppInfo: async () => ({

@@ -42,7 +42,7 @@ import { getDevUrl, isTrustedSender, isTrustedUrl } from './trust';
  * Registers one IPC channel. Every call is checked: the sender must be the main frame of the
  * app window with a trusted origin, and the payload must pass its schema (SEC-02).
  */
-function handle<I, O>(
+export function handle<I, O>(
   win: BrowserWindow,
   channel: string,
   inputSchema: Schema<I>,

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useStableCallback } from '../hooks/useStableCallback';
 import { buildJoinLink, formatRoomCode } from '@hostbridge/shared';
 import type { RoomsApi } from '../api/roomsClient';
@@ -31,6 +31,8 @@ interface CallViewProps {
   onPin(participantId: string | null): void;
   /** Locked view: hovering never brings the buttons, code or share messages back. */
   locked: boolean;
+  /** The subtitle bar, positioned by its own classes over the video area. */
+  subtitleBar?: ReactNode;
   /** Set only for the room's owner: the room switches and the Remove buttons. */
   owner: { code: string; rooms: RoomsApi; getAccessToken(): Promise<string | null> } | null;
   onToggleMicrophone(): void;
@@ -67,6 +69,7 @@ export function CallView({
   pinnedId,
   onPin,
   locked,
+  subtitleBar,
   owner,
   onToggleMicrophone,
   onToggleCamera,
@@ -392,6 +395,7 @@ export function CallView({
           {sidebar}
         </div>
       )}
+      {subtitleBar}
       {remote.map((participant) => (
         <RemoteAudio key={participant.id} participant={participant} />
       ))}

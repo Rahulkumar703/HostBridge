@@ -79,6 +79,8 @@ export interface ParticipantView {
   shareAudioTrack: AttachableTrack | null;
   /** Someone else whose connection dropped (the server sees them as lost): shown blurred. */
   connectionLost?: boolean;
+  /** Position in LiveKit's active speakers list (0 = loudest); absent when not speaking. */
+  speakingRank?: number;
 }
 
 /** Most shares one person can watch at once, and most people who can share at once. */

@@ -20,6 +20,9 @@
     "pack:prod": "pnpm pack:win:prod",
     "pack:win:test": "electron-vite build --mode dev && electron-builder --win --dir -c.directories.output=release-test -c.electronFuses.enableNodeCliInspectArguments=true"
   },
+  "dependencies": {
+    "sherpa-onnx-node": "2.0.3"
+  },
   "devDependencies": {
     "@hostbridge/shared": "workspace:*",
     "@tailwindcss/vite": "4.3.5",

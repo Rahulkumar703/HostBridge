@@ -36,6 +36,8 @@ const CHANGE_EVENTS = [
   RoomEvent.LocalTrackPublished,
   RoomEvent.LocalTrackUnpublished,
   RoomEvent.ConnectionQualityChanged,
+  // Picks which voices get subtitles (the loudest speakers).
+  RoomEvent.ActiveSpeakersChanged,
 ] as const;
 
 /** Why the server disconnected us decides what the person is told. */
@@ -373,10 +375,17 @@ export function createLiveKitRoom(): RoomLike {
       guardDevice(`camera ${enabled ? 'on' : 'off'}`, () =>
         room.localParticipant.setCameraEnabled(enabled),
       ),
-    snapshotParticipants: () => [
-      toView(room.localParticipant, true),
-      ...[...room.remoteParticipants.values()].map((participant) => toView(participant, false)),
-    ],
+    snapshotParticipants: () => {
+      const speakers = room.activeSpeakers.map((speaker) => speaker.identity);
+      return [
+        toView(room.localParticipant, true),
+        ...[...room.remoteParticipants.values()].map((participant) => {
+          const rank = speakers.indexOf(participant.identity);
+          const view = toView(participant, false);
+          return rank >= 0 ? { ...view, speakingRank: rank } : view;
+        }),
+      ];
+    },
     onChange: (listener) => listen(CHANGE_EVENTS, listener),
     onStatus: (listener) => {
       const reconnecting = () => listener('reconnecting');
