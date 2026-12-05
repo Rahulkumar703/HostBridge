@@ -12,6 +12,7 @@ import {
   APP_NAME,
   captureSourceIdSchema,
   contentProtectionPayloadSchema,
+  copySubtitleTextSchema,
   copyTextSchema,
   IPC,
   logEntrySchema,
@@ -260,6 +261,7 @@ export function registerIpcHandlers(
     return failed === '';
   });
   handle(win, IPC.copyText, copyTextSchema, (text) => clipboard.writeText(text));
+  handle(win, IPC.copySubtitleText, copySubtitleTextSchema, (text) => clipboard.writeText(text));
 
   handle(win, IPC.getKeymap, noPayloadSchema, () => keymap.get());
   handle(win, IPC.setShortcut, setShortcutPayloadSchema, ({ action, accelerator }) =>

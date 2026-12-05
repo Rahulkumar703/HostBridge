@@ -22,9 +22,13 @@ export interface Client {
 }
 
 /** Starts one app instance with its own user-data folder and fake camera and microphone. */
-export async function launchClient(): Promise<Client> {
+export async function launchClient(
+  options: { extraArgs?: string[]; prepareUserData?: (userData: string) => void } = {},
+): Promise<Client> {
   const userData = mkdtempSync(join(tmpdir(), 'hostbridge-e2e-'));
+  options.prepareUserData?.(userData);
   const switches = [
+    ...(options.extraArgs ?? []),
     `--user-data-dir=${userData}`,
     '--use-fake-device-for-media-stream', // synthetic camera and microphone
     '--use-fake-ui-for-media-stream',

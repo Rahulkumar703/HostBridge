@@ -151,7 +151,7 @@ export default function App({ session, auth, rooms }: AppProps) {
   }, []);
   const subtitles = useSubtitles({
     adapter: subtitleAdapter,
-    copyText: (text) => window.hostbridge.copyText(text),
+    copyText: (text) => window.hostbridge.copySubtitleText(text),
     nameOf: subtitleNameOf,
     inCall,
   });
@@ -170,6 +170,11 @@ export default function App({ session, auth, rooms }: AppProps) {
     subtitles.isIdle,
     subtitles.pushPcm,
   );
+  // Tell the others (a tiny notice over the chat data channel) while your subtitles are on.
+  const subtitlesEnabled = subtitles.enabled;
+  useEffect(() => {
+    session.chat.setSubtitlesOn(inCall && subtitlesEnabled);
+  }, [session, inCall, subtitlesEnabled]);
   /** An icon opens the sidebar on its tab, or closes it when that tab is already showing. */
   function toggleSidebarTab(tab: SidebarTab) {
     if (participantsOpen && sidebarTab === tab) {

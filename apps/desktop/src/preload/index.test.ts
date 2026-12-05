@@ -18,6 +18,9 @@ vi.mock('electron', () => ({
       h.invoked.push(c);
       return Promise.resolve(undefined);
     },
+    postMessage: (c: string) => {
+      h.invoked.push(c);
+    },
     on: (c: string) => h.listened.push(c),
     removeListener: (c: string) => h.removed.push(c),
   },
@@ -35,7 +38,13 @@ describe('preload bridge', () => {
 
   it('exposes only functions and never ipcRenderer, send or invoke', () => {
     for (const [name, value] of Object.entries(api)) {
-      expect(typeof value, name).toBe('function');
+      if (name === 'subtitles') {
+        for (const [inner, fn] of Object.entries(value as object)) {
+          expect(typeof fn, `subtitles.${inner}`).toBe('function');
+        }
+      } else {
+        expect(typeof value, name).toBe('function');
+      }
     }
     for (const bad of ['ipcRenderer', 'send', 'invoke', 'on', 'removeListener']) {
       expect(api).not.toHaveProperty(bad);
@@ -53,6 +62,7 @@ describe('preload bridge', () => {
       login: ['o@example.com', 'a-password'],
       register: ['o@example.com', 'a-long-password', 'Olly'],
       copyText: ['ABC'],
+      copySubtitleText: ['hello'],
       setShortcut: ['toggleClickThrough', null],
       selectCaptureSource: ['screen:1:0'],
     };
@@ -62,8 +72,18 @@ describe('preload bridge', () => {
       'onOpacityChange',
       'onJoinLink',
       'onWindowVisibility',
+      'subtitles.onStatus',
+      'subtitles.onText',
     ];
-    for (const [name, fn] of Object.entries(api)) {
+    const flat: [string, (...a: unknown[]) => unknown][] = [];
+    for (const [name, value] of Object.entries(api)) {
+      if (name === 'subtitles') {
+        for (const [inner, fn] of Object.entries(value as object)) {
+          flat.push([`subtitles.${inner}`, fn as (...a: unknown[]) => unknown]);
+        }
+      } else flat.push([name, value as (...a: unknown[]) => unknown]);
+    }
+    for (const [name, fn] of flat) {
       if (subscribers.includes(name)) {
         const off = fn(() => undefined) as () => void;
         off();
@@ -81,6 +101,8 @@ describe('preload bridge', () => {
     await expect(api['setOpacity']?.('x')).rejects.toThrow();
     await expect(api['controlWindow']?.('explode')).rejects.toThrow();
     await expect(api['copyText']?.('')).rejects.toThrow();
+    await expect(api['copyText']?.('a'.repeat(65))).rejects.toThrow();
+    await expect(api['copySubtitleText']?.('a'.repeat(4001))).rejects.toThrow();
     await expect(api['login']?.('not-an-email', 'x')).rejects.toThrow();
     await expect(api['register']?.('o@example.com', 'short', 'Olly')).rejects.toThrow();
     expect(h.invoked.length).toBe(before);

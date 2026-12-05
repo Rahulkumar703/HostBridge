@@ -15,6 +15,7 @@ export const IPC = {
   listCaptureSources: 'capture:listSources',
   selectCaptureSource: 'capture:selectSource',
   copyText: 'clipboard:copyText',
+  copySubtitleText: 'clipboard:copySubtitleText',
   getKeymap: 'keymap:get',
   setShortcut: 'keymap:set',
   setContentProtection: 'app:setContentProtection',
@@ -180,6 +181,21 @@ export const captureSourceIdSchema = z.string().min(1).max(200);
 /** Short text the UI may put on the clipboard (a room code). Write only; the UI can never read it. */
 export const copyTextSchema = z.string().min(1).max(64);
 
+/** Longest subtitle text (a line or the whole transcript) the UI may copy. */
+export const COPY_SUBTITLE_TEXT_MAX = 4000;
+/** Subtitle text for the clipboard: plain string, newline allowed, no other control characters. Write only. */
+export const copySubtitleTextSchema = z
+  .string()
+  .min(1)
+  .max(COPY_SUBTITLE_TEXT_MAX)
+  .refine((s) => {
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      if ((c < 32 && c !== 10) || c === 127) return false;
+    }
+    return true;
+  }, 'control characters are not allowed');
+
 export const selectCaptureSourceResultSchema = z.boolean();
 
 /** The only object the preload script exposes to the renderer (`window.hostbridge`). */
@@ -233,6 +249,8 @@ export interface HostBridgeApi {
   selectCaptureSource(id: string): Promise<boolean>;
   /** Copies short text (a room code) to the clipboard. */
   copyText(text: string): Promise<void>;
+  /** Copies subtitle text (up to 4000 characters, newlines allowed) to the clipboard. */
+  copySubtitleText(text: string): Promise<void>;
   /** The current key map (defaults merged with the user's choices). */
   getKeymap(): Promise<Keymap>;
   /** Remaps one action; `null` resets it to its default. */

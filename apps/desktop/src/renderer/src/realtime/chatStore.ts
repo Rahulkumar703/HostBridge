@@ -1,8 +1,11 @@
 import {
   CHAT_TOPIC,
+  SUBTITLE_NOTICE_TOPIC,
   cleanChatText,
   decodeChatMessage,
+  decodeSubtitleNotice,
   encodeChatMessage,
+  encodeSubtitleNotice,
   parseMeetingMetadata,
 } from '@hostbridge/shared';
 import { log } from '../log';
@@ -50,7 +53,11 @@ export class ChatStore implements CallChat {
     chatClosed: false,
     ownerIdentity: null,
     meetingStartedAt: null,
+    subtitlesOn: [],
   };
+  /** Other people whose subtitles are on, and whether yours are (memory only). */
+  private subtitlesOn: readonly string[] = [];
+  private localSubtitles = false;
   private readonly listeners = new Set<() => void>();
   private room: ChatRoom | null = null;
   private detachers: Array<() => void> = [];
@@ -102,8 +109,12 @@ export class ChatStore implements CallChat {
         this.updateFallback(room);
         const at = event.kind === 'joined' ? (event.joinedAt ?? this.now()) : this.now();
         this.add({ id: this.id(), kind: event.kind, name: event.name, at });
+        if (event.kind === 'left') this.setRemoteSubtitles(event.id, false);
+        // A newcomer cannot know that yours are already on: tell them.
+        else if (this.localSubtitles) this.announceSubtitles();
       }),
     );
+    if (this.localSubtitles) this.announceSubtitles();
     this.publish();
   }
 
@@ -125,7 +136,31 @@ export class ChatStore implements CallChat {
     this.ownerIdentity = null;
     this.recent.clear();
     this.dropped = 0;
+    this.subtitlesOn = [];
+    this.localSubtitles = false;
     this.publish();
+  }
+
+  setSubtitlesOn = (on: boolean): void => {
+    if (this.localSubtitles === on) return;
+    this.localSubtitles = on;
+    this.announceSubtitles();
+  };
+
+  private announceSubtitles(): void {
+    const room = this.room;
+    if (!room) return;
+    // Best effort: the owner may have closed data publishing, which only hides the notice.
+    room.sendData(SUBTITLE_NOTICE_TOPIC, encodeSubtitleNotice(this.localSubtitles)).catch(() => {
+      log.debug('chat', 'subtitle notice not sent');
+    });
+  }
+
+  private setRemoteSubtitles(id: string, on: boolean, name?: string): void {
+    if (this.subtitlesOn.includes(id) === on) return;
+    this.subtitlesOn = on ? [...this.subtitlesOn, id] : this.subtitlesOn.filter((x) => x !== id);
+    if (name === undefined) this.publish();
+    else this.add({ id: this.id(), kind: 'subtitles', name, on, at: this.now() }); // publishes
   }
 
   send = async (text: string): Promise<void> => {
@@ -164,6 +199,12 @@ export class ChatStore implements CallChat {
     bytes: Uint8Array,
     sender: { id: string; name: string },
   ): void {
+    if (topic === SUBTITLE_NOTICE_TOPIC) {
+      if (!this.allow(`subtitles:${sender.id}`)) return;
+      const on = decodeSubtitleNotice(bytes);
+      if (on !== null) this.setRemoteSubtitles(sender.id, on, sender.name || 'Guest');
+      return;
+    }
     if (topic !== CHAT_TOPIC) return;
     // Defence in depth: while the owner has the chat closed, only the owner's messages count.
     if (this.chatClosed === true && sender.id !== this.ownerIdentity) return;
@@ -274,6 +315,7 @@ export class ChatStore implements CallChat {
       chatClosed: this.chatClosed === true,
       ownerIdentity: this.ownerIdentity,
       meetingStartedAt: started?.at ?? this.start,
+      subtitlesOn: this.subtitlesOn,
     };
     for (const listener of [...this.listeners]) listener();
   }

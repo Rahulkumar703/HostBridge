@@ -60,6 +60,7 @@ test('starts with secure defaults and shows app info', async () => {
   expect(exposure.process).toBe('undefined');
   expect(exposure.ipcRenderer).toBe('undefined');
   expect(exposure.bridgeKeys).toEqual([
+    'subtitles', // grouped subtitle methods (port handoff, start, stop, status)
     'openLogs', // opens the fixed log folder; takes nothing from the page
     'log', // one-way log line to the main process (schema-checked)
     'getAppInfo',
@@ -83,6 +84,7 @@ test('starts with secure defaults and shows app info', async () => {
     'clearRefreshToken',
     'listCaptureSources',
     'copyText',
+    'copySubtitleText',
     'getKeymap',
     'setShortcut',
     'selectCaptureSource',

@@ -42,10 +42,12 @@ class FakeChat implements CallChat {
     meetingStartedAt: null,
     chatClosed: false,
     ownerIdentity: null,
+    subtitlesOn: [],
   };
   private listeners = new Set<() => void>();
   send = vi.fn(async (text: string) => void text);
   setOpen = vi.fn();
+  setSubtitlesOn = vi.fn();
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
     return () => {
@@ -174,6 +176,7 @@ function setBridge(overrides: Partial<HostBridgeApi> = {}): void {
     listCaptureSources: async () => [],
     selectCaptureSource: async () => true,
     copyText: async () => undefined,
+    copySubtitleText: async () => undefined,
     setContentProtection: async (enabled: boolean) => enabled,
     setOpacity: async (value: number) => value,
     onOpacityChange: () => () => undefined,

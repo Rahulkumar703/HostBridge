@@ -69,6 +69,7 @@ const validPayloads: Record<string, unknown> = {
   [IPC.selectCaptureSource]: 'screen:1:0',
   [IPC.log]: { level: 'info', scope: 'ui', message: 'hi' },
   [IPC.copyText]: 'ABC',
+  [IPC.copySubtitleText]: 'hello there',
   [IPC.setShortcut]: { action: 'toggleClickThrough', accelerator: null },
   [IPC.login]: { email: 'o@example.com', password: 'a-password' },
   [IPC.register]: { email: 'o@example.com', password: 'a-long-password', displayName: 'Olly' },
@@ -83,6 +84,7 @@ const badPayloads: Record<string, unknown[]> = {
   [IPC.selectCaptureSource]: [123, '', 'x'.repeat(201), undefined],
   [IPC.log]: [{}, { level: 'trace', scope: 's', message: 'm' }, 'text', undefined],
   [IPC.copyText]: [123, '', 'x'.repeat(65), undefined],
+  [IPC.copySubtitleText]: [123, '', undefined],
   [IPC.setShortcut]: [{}, { action: 'nope', accelerator: null }, 'x', undefined],
   [IPC.login]: [
     {},
@@ -144,6 +146,13 @@ describe('IPC handlers', () => {
       IPC.joinLink,
       IPC.windowState,
       IPC.windowVisibility,
+      // Subtitle channels are registered by registerSubtitleIpc (subtitles/ipc.ts), not here.
+      // subtitlesStatus is an event main sends; subtitlesPort is a one-way ipcMain.on message.
+      IPC.subtitlesStatus,
+      IPC.subtitlesPort,
+      IPC.subtitlesStart,
+      IPC.subtitlesStop,
+      IPC.subtitlesGetStatus,
     ];
     const expected = Object.values(IPC).filter((c) => !events.includes(c as never));
     expect([...h.handlers.keys()].sort()).toEqual([...expected].sort());

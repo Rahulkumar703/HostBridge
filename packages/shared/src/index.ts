@@ -2,6 +2,7 @@ export * from './api';
 export * from './app-link';
 export * from './auth';
 export * from './chat';
+export * from './subtitleNotice';
 export * from './constants';
 export * from './ipc';
 export * from './keymap';

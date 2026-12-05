@@ -45,6 +45,25 @@ describe('model manager', () => {
     expect(await m.isReady()).toBe(false);
   });
 
+  it('rejects a truncated body and leaves no file or temp file', async () => {
+    const m = createModelManager({
+      dir,
+      files,
+      fetchFn: async () => respond(body.subarray(0, body.length - 3)),
+    });
+    await expect(m.ensure(() => undefined)).rejects.toThrow(/integrity/);
+    expect(await readdir(dir)).toEqual([]);
+    expect(await m.isReady()).toBe(false);
+  });
+
+  it('treats a truncated file on disk as not ready and replaces it', async () => {
+    await writeFile(join(dir, 'a.onnx'), body.subarray(0, 4));
+    const m = createModelManager({ dir, files, fetchFn: async () => respond(body) });
+    expect(await m.isReady()).toBe(false);
+    await m.ensure(() => undefined);
+    expect(await readFile(join(dir, 'a.onnx'))).toEqual(body);
+  });
+
   it('rejects a body larger than expected', async () => {
     const m = createModelManager({
       dir,

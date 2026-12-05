@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { CHAT_TOPIC, encodeChatMessage } from '@hostbridge/shared';
+import { CHAT_TOPIC, SUBTITLE_NOTICE_TOPIC, encodeChatMessage } from '@hostbridge/shared';
 import { CHAT_MAX_ITEMS, ChatStore, type ChatRoom } from './chatStore';
 import type { ParticipantView, PresenceEvent } from './types';
 
@@ -219,6 +219,7 @@ describe('ChatStore', () => {
       chatClosed: false,
       ownerIdentity: null,
       meetingStartedAt: null,
+      subtitlesOn: [],
     });
     expect(listener).toHaveBeenCalled();
   });
@@ -355,5 +356,56 @@ describe('ChatStore', () => {
       receive('from the owner', OWNER, 'Olly');
       expect(store.getSnapshot().items.at(-1)).toMatchObject({ kind: 'message', senderId: OWNER });
     });
+  });
+});
+
+describe('ChatStore subtitle notices', () => {
+  const notice = (on: boolean, extra: Record<string, unknown> = {}) =>
+    new TextEncoder().encode(JSON.stringify({ type: 'subtitles', on, ...extra }));
+
+  it('shows the sender LiveKit reports, adds one system line per change, and forgets on leave', () => {
+    const { store, room, state } = setup();
+    store.attach(room);
+    state.data?.(SUBTITLE_NOTICE_TOPIC, notice(true), { id: 'a', name: 'Ann' });
+    state.data?.(SUBTITLE_NOTICE_TOPIC, notice(true), { id: 'a', name: 'Ann' }); // re-announce on join
+    expect(store.getSnapshot().subtitlesOn).toEqual(['a']);
+    const lines = store.getSnapshot().items.filter((i) => i.kind === 'subtitles');
+    expect(lines).toEqual([
+      { id: expect.any(String), kind: 'subtitles', name: 'Ann', on: true, at: 100_000 },
+    ]);
+    state.data?.(SUBTITLE_NOTICE_TOPIC, notice(false), { id: 'a', name: 'Ann' });
+    expect(store.getSnapshot().subtitlesOn).toEqual([]);
+    expect(store.getSnapshot().items.at(-1)).toMatchObject({ kind: 'subtitles', on: false });
+    state.data?.(SUBTITLE_NOTICE_TOPIC, notice(true), { id: 'a', name: 'Ann' });
+    state.presence?.({ kind: 'left', id: 'a', name: 'Ann', joinedAt: null });
+    expect(store.getSnapshot().subtitlesOn).toEqual([]);
+  });
+
+  it('ignores a name in the payload, bad packets and floods', () => {
+    const { store, room, state } = setup();
+    store.attach(room);
+    state.data?.(SUBTITLE_NOTICE_TOPIC, notice(true, { name: 'Eve' }), { id: 'a', name: 'Ann' });
+    state.data?.(SUBTITLE_NOTICE_TOPIC, new Uint8Array(500), { id: 'a', name: 'Ann' });
+    expect(store.getSnapshot().subtitlesOn).toEqual([]);
+    for (let i = 0; i < 20; i++) {
+      state.data?.(SUBTITLE_NOTICE_TOPIC, notice(i % 2 === 0), { id: 'a', name: 'Ann' });
+    }
+    expect(
+      store.getSnapshot().items.filter((i) => i.kind === 'subtitles').length,
+    ).toBeLessThanOrEqual(5);
+  });
+
+  it('publishes your own state on change, and again for a newcomer and after attach', () => {
+    const { store, room, state } = setup();
+    store.setSubtitlesOn(true); // before attach: sent when attached
+    store.attach(room);
+    expect(room.sendData).toHaveBeenCalledTimes(1);
+    expect(room.sendData).toHaveBeenLastCalledWith(SUBTITLE_NOTICE_TOPIC, expect.any(Uint8Array));
+    state.presence?.({ kind: 'joined', id: 'b', name: 'Bob', joinedAt: 1 });
+    expect(room.sendData).toHaveBeenCalledTimes(2);
+    store.setSubtitlesOn(false);
+    expect(room.sendData).toHaveBeenCalledTimes(3);
+    store.setSubtitlesOn(false); // no change, nothing sent
+    expect(room.sendData).toHaveBeenCalledTimes(3);
   });
 });

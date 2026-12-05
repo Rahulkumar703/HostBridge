@@ -159,7 +159,9 @@ export type ChatItem =
   /** "Meeting started by <name> at <time>". Always the first item, at most one. */
   | { id: string; kind: 'started'; name: string; at: number }
   /** Someone who was already in the call when you joined ("X is in the call", no time). */
-  | { id: string; kind: 'present'; name: string };
+  | { id: string; kind: 'present'; name: string }
+  /** Someone turned their subtitles on or off ("<name> turned subtitles on"). */
+  | { id: string; kind: 'subtitles'; name: string; on: boolean; at: number };
 
 export interface ChatSnapshot {
   items: readonly ChatItem[];
@@ -171,6 +173,8 @@ export interface ChatSnapshot {
   ownerIdentity: string | null;
   /** Epoch ms the meeting started (room metadata, else the earliest join seen); null before connecting. */
   meetingStartedAt: number | null;
+  /** Ids of the other people whose subtitles are on. The array is replaced only when it changes. */
+  subtitlesOn: readonly string[];
 }
 
 /** Reached as `session.chat`. Read it with useSyncExternalStore(subscribe, getSnapshot). */
@@ -182,6 +186,8 @@ export interface CallChat {
   send(text: string): Promise<void>;
   /** Tell the store whether the chat panel is open: opening clears `unread`. */
   setOpen(open: boolean): void;
+  /** Tells the others that your subtitles are on or off (a tiny data message; never throws). */
+  setSubtitlesOn(on: boolean): void;
 }
 
 export interface PresenceEvent {

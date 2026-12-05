@@ -1,4 +1,12 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import { useStableCallback } from '../hooks/useStableCallback';
 import { buildJoinLink, formatRoomCode } from '@hostbridge/shared';
 import type { RoomsApi } from '../api/roomsClient';
@@ -80,6 +88,8 @@ export function CallView({
   onLeave,
 }: CallViewProps) {
   const remote = state.participants.filter((participant) => !participant.isLocal);
+  // Only the list of people with subtitles on: a chat message does not re-render the call.
+  const subtitleIds = useSyncExternalStore(chat.subscribe, () => chat.getSnapshot().subtitlesOn);
   const [picking, setPicking] = useState(false);
   /** Which tile fills the whole window: `cam:<id>` or `share:<id>`. */
   const [maxKey, setMaxKey] = useState<string | null>(null);
@@ -174,7 +184,9 @@ export function CallView({
   const codePill = (extra: string) => (
     <p className={`pill relative ${extra}`}>
       <span className="contents">
-        <span className="label">Room code</span>
+        {/* Narrow window: the word is kept for screen readers only, so the pill stays short and
+            never covers a tile's name label. */}
+        <span className="label max-[1000px]:sr-only">Room code</span>
         <span className="font-mono tracking-widest text-accent select-all">
           {formatRoomCode(roomCode)}
         </span>
@@ -240,6 +252,7 @@ export function CallView({
                   pinned={participant.id === pinned?.id}
                   onPin={pinStable}
                   hideLabel={locked}
+                  subtitlesOn={subtitleIds.includes(participant.id)}
                   onRemove={owner && !locked ? removeStable : undefined}
                 />
               ))
@@ -349,6 +362,7 @@ export function CallView({
                   pinned
                   onPin={pinStable}
                   hideLabel={locked}
+                  subtitlesOn={subtitleIds.includes(pinned.id)}
                 />
               </FitCell>
             )}
@@ -388,6 +402,7 @@ export function CallView({
                   pinned={participant.id === pinned?.id}
                   onPin={pinStable}
                   hideLabel={locked}
+                  subtitlesOn={subtitleIds.includes(participant.id)}
                 />
               </FitCell>
             ))}

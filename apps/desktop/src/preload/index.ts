@@ -12,6 +12,7 @@ import {
   alwaysOnTopPayloadSchema,
   windowVisibilitySchema,
   pendingLinkResultSchema,
+  copySubtitleTextSchema,
   copyTextSchema,
   captureSourcesResultSchema,
   selectCaptureSourceResultSchema,
@@ -198,6 +199,9 @@ const api: HostBridgeApi = {
     captureSourcesResultSchema.parse(await ipcRenderer.invoke(IPC.listCaptureSources)),
   copyText: async (text) => {
     await ipcRenderer.invoke(IPC.copyText, copyTextSchema.parse(text));
+  },
+  copySubtitleText: async (text) => {
+    await ipcRenderer.invoke(IPC.copySubtitleText, copySubtitleTextSchema.parse(text));
   },
   getKeymap: async () => keymapSchema.parse(await ipcRenderer.invoke(IPC.getKeymap)),
   setShortcut: async (action, accelerator) =>

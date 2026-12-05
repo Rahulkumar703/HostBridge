@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { useOnScreen, useTrackAttach } from '../hooks/useTrackAttach';
 import type { ParticipantView } from '../realtime/types';
-import { ExpandIcon, PinIcon, ScreenIcon } from './Icons';
+import { CaptionsIcon, ExpandIcon, PinIcon, ScreenIcon } from './Icons';
 
 /** The owner's Remove button on a tile, with a confirmation before anything happens. */
 function RemoveControl({ name, onRemove }: { name: string; onRemove(): void }) {
@@ -109,6 +109,8 @@ interface VideoTileProps {
   onToggleShare?: (participant: ParticipantView) => void;
   /** Owner only: shows a Remove button (hover and focus) that asks first. Must be stable. */
   onRemove?: (participantId: string) => void;
+  /** This person has subtitles on: a small captions icon next to the name. */
+  subtitlesOn?: boolean;
 }
 
 /** Only what a tile draws decides a re-render; a new participant object with the same content does not. */
@@ -132,7 +134,8 @@ function sameProps(a: VideoTileProps, b: VideoTileProps): boolean {
     a.compact === b.compact &&
     a.canShare === b.canShare &&
     a.onToggleShare === b.onToggleShare &&
-    a.onRemove === b.onRemove
+    a.onRemove === b.onRemove &&
+    a.subtitlesOn === b.subtitlesOn
   );
 }
 
@@ -148,6 +151,7 @@ function VideoTileView({
   pinned = false,
   onPin,
   onRemove,
+  subtitlesOn = false,
 }: VideoTileProps) {
   const figureRef = useRef<HTMLElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -234,6 +238,16 @@ function VideoTileView({
           {participant.name}
           {/* "(you)" is its own styled element, so another person cannot fake it with their name. */}
           {participant.isLocal && <span className="ml-1 text-muted">(you)</span>}
+          {subtitlesOn && !participant.isLocal && (
+            <span
+              role="img"
+              aria-label={`${participant.name} has subtitles on`}
+              title={`${participant.name} has subtitles on`}
+              className="ml-1.5 inline-block align-middle text-accent [&_svg]:h-4 [&_svg]:w-4"
+            >
+              <CaptionsIcon />
+            </span>
+          )}
         </figcaption>
       )}
     </figure>

@@ -41,3 +41,7 @@ Requested by you. Decisions:
 - Room metadata gains optional `chatClosed` and `ownerIdentity` (`user:<uuid>`, written by the API from the database). The schema stays strict, and `startedBy` and `startedAt` still go together. All writers of the metadata (meeting start, chat closed or open) merge into the existing text under one Postgres advisory lock per room, so none overwrites another. LiveKit drops the metadata when a room empties and closes, so the meeting-start writer also restores `chatClosed` and the owner from the database.
 - Clients show the flag (`ChatSnapshot.chatClosed`), add a "chat closed" or "chat opened" line when it changes after it was first known (not on first connect), and turn a send by a non-owner into a failed item. Defence in depth: receivers drop packets from anyone but the owner while the chat is closed. The owner is recognised by `ownerIdentity` in the metadata (only the API can write it, tokens carry no room-admin rights); if it is missing, nobody counts as the owner and every packet is dropped while closed.
 - `GET /rooms/:code/participants` also returns `{ locked, chatClosed }`.
+
+## Addendum (2026-12-06): subtitle notice shares the chat data channel
+
+- The subtitle notice (data-channel topic `hb.subtitles.v1`, see ADR-0016) travels on the same LiveKit data channel as chat. It therefore needs the same `canPublishData` permission: when the owner closes chat, non-owners cannot publish it, and receivers drop it from anyone but the owner while the chat is closed (the same rule as chat packets).
