@@ -1,13 +1,15 @@
 import { z } from 'zod';
 import { roomCodeSchema } from './room-code';
+import { authUserSchema, loginRequestSchema, registerRequestSchema } from './auth';
 import type { Keymap, KeymapAction, SetShortcutResult } from './keymap';
 
 /** IPC channel names, `domain:action`. Every channel needs a schema here before it is used. */
 export const IPC = {
   getAppInfo: 'app:getInfo',
   getConfig: 'app:getConfig',
-  saveRefreshToken: 'auth:saveRefreshToken',
-  loadRefreshToken: 'auth:loadRefreshToken',
+  login: 'auth:login',
+  register: 'auth:register',
+  refreshSession: 'auth:refreshSession',
   clearRefreshToken: 'auth:clear',
   listCaptureSources: 'capture:listSources',
   selectCaptureSource: 'capture:selectSource',
@@ -19,12 +21,33 @@ export const IPC = {
   opacityChanged: 'app:opacityChanged',
   setClickThrough: 'window:setClickThrough',
   clickThroughChanged: 'window:clickThroughChanged',
+  getAlwaysOnTop: 'window:getAlwaysOnTop',
+  setAlwaysOnTop: 'window:setAlwaysOnTop',
+  windowVisibility: 'window:visibility',
   takePendingLink: 'app:takePendingLink',
   joinLink: 'app:joinLink',
   windowControl: 'window:control',
   getWindowState: 'window:getState',
   windowState: 'window:state',
+  log: 'app:log',
+  openLogs: 'app:openLogs',
 } as const;
+
+/**
+ * One line for the app's log file (written by the main process). Only short facts: event names,
+ * ids, error names and counts. Never tokens, passwords, room codes or message bodies.
+ */
+export const logEntrySchema = z.object({
+  level: z.enum(['debug', 'info', 'warn', 'error']),
+  scope: z.string().min(1).max(40),
+  message: z.string().min(1).max(300),
+  data: z
+    .record(z.string().max(40), z.union([z.string().max(300), z.number(), z.boolean(), z.null()]))
+    .optional(),
+});
+/** True if the log folder was opened. */
+export const openLogsResultSchema = z.boolean();
+export type LogEntry = z.infer<typeof logEntrySchema>;
 
 /** On or off for hiding the window from screen capture. Returns the state now in effect. */
 export const contentProtectionPayloadSchema = z.boolean();
@@ -49,6 +72,16 @@ export type WindowControl = z.infer<typeof windowControlSchema>;
 /** Whether the window is maximized (the title bar shows Maximize or Restore). */
 export const windowStateSchema = z.object({ maximized: z.boolean() });
 export type WindowState = z.infer<typeof windowStateSchema>;
+
+/** On or off for keeping the window above other windows. Returns the state in effect. */
+export const alwaysOnTopPayloadSchema = z.boolean();
+
+/**
+ * Sent by main when the window is hidden, shown, minimized or restored. `visible` is false while
+ * the window is hidden or minimized, so the page can stop decoding video (audio goes on; NFR-05).
+ */
+export const windowVisibilitySchema = z.object({ visible: z.boolean() });
+export type WindowVisibility = z.infer<typeof windowVisibilitySchema>;
 
 /** On or off for click-through (mouse clicks pass to the windows behind). Returns the state in effect. */
 export const clickThroughPayloadSchema = z.boolean();
@@ -90,9 +123,40 @@ export type AppConfig = z.infer<typeof appConfigSchema>;
  * safeStorage). The renderer never sees any key; it only hands over and asks for the token.
  */
 export const refreshTokenPayloadSchema = z.string().min(20).max(200);
-/** True if the token was stored. False if encryption is not available on this PC. */
-export const saveRefreshTokenResultSchema = z.boolean();
-export const loadRefreshTokenResultSchema = z.string().min(20).max(200).nullable();
+
+/** Sign-in and registration are done by main, so the refresh token never reaches the page. */
+export const loginPayloadSchema = loginRequestSchema;
+export const registerPayloadSchema = registerRequestSchema;
+export const signInResultSchema = z.discriminatedUnion('status', [
+  z.object({
+    status: z.literal('ok'),
+    accessToken: z.string().min(1).max(4000),
+    expiresAt: z.number().int().positive(),
+    user: authUserSchema,
+  }),
+  /** The API refused or could not be reached. `httpStatus` is 0 when it was not reached. */
+  z.object({ status: z.literal('failed'), httpStatus: z.number().int().min(0).max(599) }),
+]);
+export type SignInResult = z.infer<typeof signInResultSchema>;
+
+/**
+ * Answer of a session refresh done by the main process (audit decision C). The refresh token never
+ * leaves main after sign-in: the page only gets the short-lived access token, when it ends (epoch
+ * milliseconds) and who is signed in.
+ */
+export const refreshSessionResultSchema = z.discriminatedUnion('status', [
+  z.object({
+    status: z.literal('ok'),
+    accessToken: z.string().min(1).max(4000),
+    expiresAt: z.number().int().positive(),
+    user: authUserSchema,
+  }),
+  /** No saved sign-in, or the server ended it (the saved token is already removed). */
+  z.object({ status: z.literal('signed_out') }),
+  /** The service could not be reached; the saved sign-in is kept. */
+  z.object({ status: z.literal('unreachable') }),
+]);
+export type RefreshSessionResult = z.infer<typeof refreshSessionResultSchema>;
 
 /** A screen or window the user can share. The thumbnail is a small `data:image/` URL. */
 export const captureSourceSchema = z.object({
@@ -115,6 +179,10 @@ export const selectCaptureSourceResultSchema = z.boolean();
 /** The only object the preload script exposes to the renderer (`window.hostbridge`). */
 export interface HostBridgeApi {
   getAppInfo(): Promise<AppInfo>;
+  /** Adds one line to the app's log file. Never rejects the caller's flow; failures are ignored. */
+  log(entry: LogEntry): Promise<void>;
+  /** Opens the folder with the log files and crash reports in Explorer. True if it opened. */
+  openLogs(): Promise<boolean>;
   getConfig(): Promise<AppConfig>;
   /** Hides or shows this window in screen capture. Resolves the state now in effect. */
   setContentProtection(enabled: boolean): Promise<boolean>;
@@ -128,6 +196,12 @@ export interface HostBridgeApi {
    * while the toggle key is not registered or the window is hidden, so the window can always be reached again.
    */
   setClickThrough(on: boolean): Promise<boolean>;
+  /** Whether the window stays above other windows (on by default). */
+  getAlwaysOnTop(): Promise<boolean>;
+  /** Turns always-on-top on or off at once and remembers it. Resolves the state now in effect. */
+  setAlwaysOnTop(on: boolean): Promise<boolean>;
+  /** Called when the window is hidden, shown, minimized or restored. Returns an unsubscribe. */
+  onWindowVisibility(listener: (state: WindowVisibility) => void): () => void;
   /** Called when click-through changes (key, Settings or a second start). Returns an unsubscribe. */
   onClickThroughChange(listener: (on: boolean) => void): () => void;
   /** Called when a shortcut changes the window opacity, so the slider follows. Returns an unsubscribe. */
@@ -138,8 +212,13 @@ export interface HostBridgeApi {
   onJoinLink(listener: (code: string) => void): () => void;
   /** Sets how see-through the whole window is (0.3 to 1). Resolves the value now in effect. */
   setOpacity(opacity: number): Promise<number>;
-  saveRefreshToken(token: string): Promise<boolean>;
-  loadRefreshToken(): Promise<string | null>;
+  /** Main signs in with the API and saves the refresh token itself; returns no refresh token. */
+  login(email: string, password: string): Promise<SignInResult>;
+  /** Main registers with the API and saves the refresh token itself; returns no refresh token. */
+  register(email: string, password: string, displayName: string): Promise<SignInResult>;
+  /** Main refreshes the saved sign-in with the API and returns only the access token. */
+  refreshSession(): Promise<RefreshSessionResult>;
+  /** Signs out: main tells the API, then deletes the saved refresh token. */
   clearRefreshToken(): Promise<void>;
   listCaptureSources(): Promise<CaptureSource[]>;
   /** Resolves true if stored. The next getDisplayMedia call within ~10 s gets this source. */

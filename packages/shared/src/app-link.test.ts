@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { generateRoomCode } from './room-code';
-import { parseJoinLink } from './app-link';
+import { buildJoinLink, parseJoinLink } from './app-link';
 
 const code = generateRoomCode();
 
@@ -39,5 +39,20 @@ describe('parseJoinLink', () => {
 
   it.each([undefined, null, 42, {}, [], ['hostbridge://join/x']])('refuses non-string %j', (v) => {
     expect(parseJoinLink(v)).toBeNull();
+  });
+});
+
+describe('buildJoinLink', () => {
+  it('builds a link the strict parser accepts, for the same code', () => {
+    const link = buildJoinLink(code);
+    expect(link).toBe(`hostbridge://join/${code}`);
+    expect(parseJoinLink(link)).toBe(code);
+  });
+
+  it('accepts a lower-cased code and refuses anything that is not a room code', () => {
+    expect(buildJoinLink(code.toLowerCase())).toBe(`hostbridge://join/${code}`);
+    for (const bad of ['', 'abc', `${code}A`, `${code.slice(1)}`, `../${code}`, `${code}/x`]) {
+      expect(buildJoinLink(bad)).toBeNull();
+    }
   });
 });

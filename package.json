@@ -20,10 +20,16 @@
     "test:e2e": "pnpm --filter @hostbridge/desktop build && playwright test -c apps/desktop/playwright.config.ts",
     "test:e2e:call": "pnpm --filter @hostbridge/desktop build && playwright test -c apps/desktop/playwright.call.config.ts",
     "audit:deps": "pnpm audit --audit-level=high",
-    "services:up": "docker compose --env-file infrastructure/.env -f infrastructure/docker-compose.yml up -d",
-    "services:stop": "docker compose --env-file infrastructure/.env -f infrastructure/docker-compose.yml stop",
-    "services:status": "docker compose --env-file infrastructure/.env -f infrastructure/docker-compose.yml ps",
-    "services:logs": "docker compose --env-file infrastructure/.env -f infrastructure/docker-compose.yml logs --tail 100"
+    "services:up": "node scripts/services.mjs up",
+    "services:stop": "node scripts/services.mjs stop",
+    "services:down": "node scripts/services.mjs down",
+    "services:status": "node scripts/services.mjs status",
+    "services:logs": "node scripts/services.mjs logs",
+    "services:up:preprod": "node scripts/services.mjs up preprod",
+    "services:stop:preprod": "node scripts/services.mjs stop preprod",
+    "services:status:preprod": "node scripts/services.mjs status preprod",
+    "services:logs:preprod": "node scripts/services.mjs logs preprod",
+    "pack:preprod": "pnpm --filter @hostbridge/desktop pack:preprod"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",

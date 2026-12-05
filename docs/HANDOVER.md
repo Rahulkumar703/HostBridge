@@ -212,3 +212,8 @@ pnpm audit:deps         # fails on high/critical
 ```
 
 More: [`development/SETUP.md`](development/SETUP.md), [`../README.md`](../README.md), [`../CLAUDE.md`](../CLAUDE.md).
+
+
+## Update 2026-12-05
+
+This file was last fully written on 2026-12-02. Current progress is in `PROJECT_STATUS.md` and `planning/PROGRESS_2026-12-04.md`. Since then: M2 (accounts, rooms, screen share) and M3 (window keys, opacity, click-through, app links, own title bar) are built; version 0.3.2. Newer commands: `pnpm services:up|stop|down|status|logs` (and `:preprod`), `pnpm test:e2e` (skeleton), `pnpm test:e2e:call` (two or more app instances on real LiveKit, needs Docker). Environments: `HOSTBRIDGE_ENV` dev, preprod, prod (see `apps/api/env.example`). Desktop logs to a rotating redacted file. Next: M4.

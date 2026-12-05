@@ -1,6 +1,6 @@
 # HostBridge: Data Architecture
 
-_Written 2026-12-02 (Phase D). **PROPOSED design, nothing is implemented.** Postgres on Neon with Drizzle (`TECHNOLOGY_SELECTION.md`). Migrations are created and run only with your approval. No call content is ever stored (requirement §3.4, PRIV-01)._
+_Written 2026-12-02 (Phase D). **Design; the accounts, rooms, sessions and rate-limit tables are implemented (M2a, applied to local Postgres); the hosting on Neon is not built (deferred, ADR-0010).** Postgres on Neon with Drizzle (`TECHNOLOGY_SELECTION.md`). Migrations are created and run only with your approval. No call content is ever stored (requirement §3.4, PRIV-01)._
 
 ## 1. Why Postgres
 

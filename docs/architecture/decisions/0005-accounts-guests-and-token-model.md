@@ -1,6 +1,6 @@
 # ADR-0005: Accounts, guests and token model
 
-Status: Proposed (guests accepted via D-08)
+Status: Accepted (implemented; guests via D-08). Guests have the same call permissions as signed-in users, see ADR-0013
 Date: 2026-12-02
 Requirements / decisions: FR-08, SEC-08 to SEC-10, PRIV-03, D-08
 

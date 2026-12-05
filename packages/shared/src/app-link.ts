@@ -41,3 +41,12 @@ export function parseJoinLink(raw: unknown): string | null {
   const code = roomCodeSchema.safeParse(match[1].toUpperCase());
   return code.success ? code.data : null;
 }
+
+/**
+ * The invite link for a room: `hostbridge://join/<CODE>`. The code must be a valid room code (the
+ * same check `parseJoinLink` uses), so the result always round-trips through the parser.
+ */
+export function buildJoinLink(code: string): string | null {
+  const parsed = roomCodeSchema.safeParse(code.toUpperCase());
+  return parsed.success ? `${APP_LINK_SCHEME}://join/${parsed.data}` : null;
+}

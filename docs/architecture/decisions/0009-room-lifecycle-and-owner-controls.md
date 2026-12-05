@@ -25,3 +25,7 @@ The room owner can remove participants and end the room (D-09). Guests are allow
 
 ## Verify later
 Webhook delivery and signature verification; `auto_create`; behavior of `deleteRoom` with connected clients.
+
+## Addendum (2026-12-05): lock room (user request)
+
+The owner can lock a room: `POST /rooms/:code/lock` with `{ locked: boolean }` (owner only, same checks as remove and end; audit events `room_lock` and `room_unlock`). It is stored in the database (`rooms.locked`, migration `0001_room_lock_chat_closed.sql`, default false so older rows and servers keep working). While locked, `POST /rooms/:code/token` refuses everyone except the owner with 403 and the error code `room_locked` ("This room is locked by the owner."). People already in the call stay, and someone already in the call can get a fresh token to reconnect; unlocking restores joining. This gives the owner real join control and replaces the declined remedy for risk R-08 (a removed guest rejoining with a new identity): lock the room after everyone has arrived. The 24-hour life and the empty-room grace period are unchanged.

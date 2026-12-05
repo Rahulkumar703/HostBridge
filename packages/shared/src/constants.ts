@@ -21,3 +21,17 @@ export const DISPLAY_NAME_MAX_LENGTH = 40;
 export const DEFAULT_SETTINGS = {
   contentProtection: true,
 } as const;
+
+/**
+ * Which environment the app or the API runs in (HOSTBRIDGE_ENV).
+ * - dev: everything on this PC (loopback addresses, local Docker services).
+ * - preprod: a private test setup over Tailscale; addresses must be given explicitly.
+ * - prod: the deployed service; addresses must be given explicitly and be https/wss.
+ */
+export const HOSTBRIDGE_ENVS = ['dev', 'preprod', 'prod'] as const;
+export type HostBridgeEnv = (typeof HOSTBRIDGE_ENVS)[number];
+export const DEFAULT_HOSTBRIDGE_ENV: HostBridgeEnv = 'dev';
+
+export function isHostBridgeEnv(value: unknown): value is HostBridgeEnv {
+  return typeof value === 'string' && (HOSTBRIDGE_ENVS as readonly string[]).includes(value);
+}

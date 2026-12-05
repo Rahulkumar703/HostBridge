@@ -44,6 +44,10 @@ pnpm services:status
 
 Stop with `pnpm services:stop` (data is kept). Deleting the data volume (`docker compose ... down -v`) wipes the database; do it only on purpose.
 
+### Preprod (Tailscale test setup) secrets
+
+`pnpm services:up:preprod` needs `infrastructure/.env.preprod` (copy `infrastructure/env.preprod.example`) and its own secrets file `apps/api/.env.preprod.docker` (git-ignored; example: `apps/api/env.preprod.docker.example`). If that file is missing, the script creates it with random `JWT_SECRET`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` and `ALLOWED_ORIGINS=app://hostbridge`. It refuses to start if a secret is short or equals the dev value (`apps/api/.env.local`, `infrastructure/.env`). The preprod API container loads only this file, and the LiveKit container gets the same key and secret from it, so preprod never shares dev secrets. The database password still comes from `infrastructure/.env` (shared Postgres). Outside dev (preprod and prod) the API requires `ALLOWED_ORIGINS`; it has no default there. Preprod apps must be built with the preprod key (`pack:win:preprod`); a dev-built app cannot get tokens from preprod. Decision record: recommendation, implemented in code; not yet run against a real preprod stack unless noted in `docs/PROJECT_STATUS.md`.
+
 Docker uses memory. Stop the services when measuring the app's own CPU and memory (resource budgets).
 
 ## 4. Everyday checks
@@ -61,7 +65,7 @@ Run them before every commit. `pnpm format` fixes formatting.
 
 ## 5. Packaging
 
-`pnpm --filter @hostbridge/desktop pack:win` builds an unpacked Windows app with electron-builder. It downloads installer tooling on first run. An installer build, signing and updates are later work (see `docs/product/OPEN_QUESTIONS.md`, Q-10 and Q-11).
+`pnpm --filter @hostbridge/desktop pack:win:preprod` (or `pack:win:prod`) builds the Windows installer with electron-builder; plain `pack:win` refuses to run so a dev build (addresses 127.0.0.1) is never packaged by accident, and `pack:win:dev` makes an unpacked local-only build. It downloads installer tooling on first run. An installer build, signing and updates are later work (see `docs/product/OPEN_QUESTIONS.md`, Q-10 and Q-11).
 
 `pack:win` builds the real, hardened app: Electron fuses are set (no run-as-node, no Node env or inspect switches, asar integrity and only-load-from-asar on). Because Playwright attaches through the inspector, which that hardening blocks, the end-to-end test runs against a separate test build with only inspect enabled:
 

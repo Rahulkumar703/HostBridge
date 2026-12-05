@@ -1,6 +1,6 @@
 # ADR-0010: Where the API runs
 
-Status: Accepted (option A, Vercel first, chosen by you on 2026-12-02; the API stays portable so option B remains cheap)
+Status: Accepted, hosting deferred 2026-12-05 (for now everything runs on the owner's PC and others join over Tailscale; later API on Vercel, database on Neon, LiveKit on AWS maybe; the LiveKit-on-a-VM assumption is to be revisited then) (option A, Vercel first, chosen by you on 2026-12-02; the API stays portable so option B remains cheap)
 Date: 2026-12-02
 Requirements / decisions: CON-01, CON-02, D-07, Q-13
 

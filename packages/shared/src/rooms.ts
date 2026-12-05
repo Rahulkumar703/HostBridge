@@ -40,8 +40,20 @@ export type Participant = z.infer<typeof participantSchema>;
 /** Response of GET /rooms/:code/participants (owner only). */
 export const participantsResponseSchema = z.object({
   participants: z.array(participantSchema),
+  /** The owner locked the room: nobody but the owner can join (ADR-0009). */
+  locked: z.boolean(),
+  /** The owner closed the chat: only the owner can send messages (ADR-0015). */
+  chatClosed: z.boolean(),
 });
 export type ParticipantsResponse = z.infer<typeof participantsResponseSchema>;
+
+/** Body of POST /rooms/:code/lock (owner only). */
+export const lockRoomRequestSchema = z.strictObject({ locked: z.boolean() });
+export type LockRoomRequest = z.infer<typeof lockRoomRequestSchema>;
+
+/** Body of POST /rooms/:code/chat (owner only). */
+export const chatClosedRequestSchema = z.strictObject({ closed: z.boolean() });
+export type ChatClosedRequest = z.infer<typeof chatClosedRequestSchema>;
 
 /** Body of POST /rooms/:code/remove (owner only). */
 export const removeParticipantRequestSchema = z.object({ identity: identitySchema });

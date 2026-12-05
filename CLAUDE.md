@@ -6,7 +6,7 @@ Windows-first desktop app for voice calls, video calls and multi-person screen s
 
 ## Status
 
-Foundation built (setup Phase F). Stack and exact versions: `docs/architecture/TECHNOLOGY_SELECTION.md`; design: `docs/architecture/`; decisions: ADRs. Code so far is only the secure Electron skeleton, a health-only API and the shared package; calls, rooms, accounts and screen share are **not built**. Commands: `pnpm typecheck | lint | format:check | test | test:e2e | build`, local services `pnpm services:up|stop|status`. Setup: `docs/development/SETUP.md`. Package manager: pnpm (decision D-05; not installed yet). Local services (Postgres, LiveKit) run in Docker Compose (decision D-12, `infrastructure/`); the app and API run on the host.
+Foundation built (setup Phase F). Stack and exact versions: `docs/architecture/TECHNOLOGY_SELECTION.md`; design: `docs/architecture/`; decisions: ADRs. Built through M3 (version 0.3.2): calls, rooms, accounts, owner controls, multi-person screen share (up to 3 sharers), window keys, opacity, click-through, app links. Not built: M4 efficiency pass and soak, M5 signing and updates, internet deployment. Current progress: `docs/PROJECT_STATUS.md`. Commands: `pnpm typecheck | lint | format:check | test | test:e2e | build`, local services `pnpm services:up|stop|status`. Setup: `docs/development/SETUP.md`. Package manager: pnpm (decision D-05; not installed yet). Local services (Postgres, LiveKit) run in Docker Compose (decision D-12, `infrastructure/`); the app runs on the host, the API on the host or, for the preprod test setup, in Docker (environments: `HOSTBRIDGE_ENV` dev, preprod, prod; ADR-0013 and ADR-0014).
 
 ## Architecture boundaries
 

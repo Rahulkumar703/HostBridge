@@ -49,6 +49,71 @@ jobs:
       - name: Dependency audit
         run: pnpm audit:deps
 
-  # Planned: an "integration" job on ubuntu-latest that starts infrastructure/docker-compose.yml
-  # (Postgres + LiveKit) and runs integration tests. Windows runners cannot run Linux containers.
-  # Add it when the first integration tests exist.
+  # API integration tests on Linux: Windows runners cannot run Linux service containers.
+  # The key, secret and password below are throwaway values that exist only inside this job's
+  # own containers; no repository secret is used and nothing is deployed or published.
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18.6-trixie
+        env:
+          POSTGRES_USER: hostbridge
+          POSTGRES_PASSWORD: ci-throwaway-password
+          POSTGRES_DB: hostbridge
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hostbridge -d hostbridge"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+      livekit:
+        image: livekit/livekit-server:v1.13.11
+        env:
+          LIVEKIT_KEYS: 'ci-throwaway-key: ci-throwaway-secret-0123456789abcdef'
+          LIVEKIT_CONFIG: |
+            port: 7880
+            log_level: info
+            rtc:
+              tcp_port: 7881
+              udp_port: 7882
+              use_external_ip: false
+              node_ip: 127.0.0.1
+            room:
+              auto_create: false
+        ports:
+          - 7880:7880
+          - 7881:7881
+    env:
+      HOSTBRIDGE_ENV: dev
+      DATABASE_URL: postgres://hostbridge:ci-throwaway-password@127.0.0.1:5432/hostbridge
+      LIVEKIT_API_KEY: ci-throwaway-key
+      LIVEKIT_API_SECRET: ci-throwaway-secret-0123456789abcdef
+      LIVEKIT_URL: ws://127.0.0.1:7880
+      JWT_SECRET: ci-throwaway-jwt-secret-0123456789abcdef0123456789
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Install pnpm
+        run: npm install -g --allow-scripts=pnpm pnpm@12.23.0
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Wait for LiveKit
+        run: |
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:7880/ >/dev/null && exit 0
+            sleep 2
+          done
+          echo "LiveKit did not start" >&2
+          exit 1
+
+      # Not the `test:int` script: it loads apps/api/.env.local, which does not exist in CI.
+      - name: API integration tests
+        working-directory: apps/api
+        run: pnpm exec vitest run --config vitest.int.config.ts

@@ -45,6 +45,8 @@ export const apiErrorSchema = z.object({
       'unauthorized',
       'forbidden',
       'conflict',
+      /** The owner locked the room: only the owner can still get a token (ADR-0009). */
+      'room_locked',
     ]),
     message: z.string(),
   }),

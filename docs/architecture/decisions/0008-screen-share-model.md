@@ -1,6 +1,6 @@
 # ADR-0008: Screen share model
 
-Status: Proposed
+Status: Accepted (implemented: up to 3 sharers, viewers watch up to 2; confirmed 2026-12-05 audit)
 Date: 2026-12-02
 Requirements / decisions: FR-03, NFR-01, NFR-02, D-11, Q-08, Q-17
 

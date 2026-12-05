@@ -13,7 +13,7 @@ Design: `docs/architecture/SYSTEM_ARCHITECTURE.md`, `SECURITY_ARCHITECTURE.md`, 
 - **Authorization on the server:** owner-only actions (remove, end) are checked in the API, never trusted from the client.
 - **Rate limits** on login, register, join and token routes, backed by Postgres (functions share no memory).
 - **Database:** Drizzle only, parameterized queries. **Never run or create a migration without the user's approval.** No call content is stored.
-- **LiveKit tokens:** room-scoped, 15 min, minimal grants, `canPublishData` off; key and secret only from the environment.
+- **LiveKit tokens:** room-scoped, 15 min, minimal grants, `canPublishData` on only for in-call chat (ADR-0015; receivers validate, size-limit and rate-limit every packet); key and secret only from the environment.
 - **Secrets and config:** read environment variables in one config module, validate with Zod, fail fast. Never log tokens, passwords or secrets (redact).
 - **CORS:** only the app origin and the dev origin.
 - Add an audit event for sign-in, register, room create, join, leave, remove and end.

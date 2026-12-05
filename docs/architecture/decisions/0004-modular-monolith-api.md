@@ -1,6 +1,6 @@
 # ADR-0004: Modular monolith API on Hono, no signaling service
 
-Status: Proposed
+Status: Accepted (implemented in apps/api: Hono modular monolith; confirmed 2026-12-05 audit)
 Date: 2026-12-02
 Requirements / decisions: CON-01, CON-02, SEC-08 to SEC-13, SEC-14
 
