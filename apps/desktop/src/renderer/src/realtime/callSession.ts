@@ -3,6 +3,7 @@ import {
   MAX_SHARERS,
   MAX_WATCHED_SHARES,
   MediaFailureError,
+  RoomFullError,
   type CallError,
   type CallErrorKind,
   type CallState,
@@ -11,12 +12,20 @@ import {
   type DeviceOption,
   type VideoResolution,
   DEFAULT_VIDEO_RESOLUTION,
+  type CallChat,
   type MediaDevice,
   type RoomLike,
 } from './types';
+import { ChatStore } from './chatStore';
+import { errorData, log } from '../log';
 import { TokenError } from './tokenClient';
 
+/** Waits before each new attempt after the connection was lost (3 tries). */
+export const REJOIN_DELAYS_MS = [400, 800, 1600] as const;
+
 export interface CallSessionDeps {
+  /** Test hook: replaces REJOIN_DELAYS_MS. */
+  rejoinDelaysMs?: readonly number[];
   createRoom(): RoomLike;
   fetchToken(args: {
     apiUrl: string;
@@ -48,7 +57,7 @@ export interface CallSessionApi {
   toggleMicrophone(): Promise<void>;
   toggleCamera(): Promise<void>;
   /** Starts sharing your screen. Refused with error 'too_many_sharers' when three already share. */
-  startShare(): Promise<void>;
+  startShare(withAudio?: boolean): Promise<void>;
   stopShare(): Promise<void>;
   /** Starts watching a remote share. A third at once is refused with error 'watch_limit'. */
   watchShare(participantId: string): void;
@@ -59,6 +68,8 @@ export interface CallSessionApi {
   setDevice(kind: DeviceKind, deviceId: string): Promise<void>;
   /** Camera quality. Restarts the camera live when it is on. Default 720p. */
   setVideoResolution(resolution: VideoResolution): Promise<void>;
+  /** In-call chat: items, unread count, send. Cleared on join and leave. */
+  readonly chat: CallChat;
 }
 
 const INITIAL: CallState = {
@@ -96,7 +107,8 @@ function tokenFailure(error: unknown): CallErrorKind {
     case 401:
       return 'signed_out';
     case 403:
-      return 'removed';
+      // A locked room is not a removal, and trying again does not help until it is unlocked.
+      return error.code === 'room_locked' ? 'room_locked' : 'removed';
     case 409:
       return 'room_full';
     case 429:
@@ -132,6 +144,14 @@ export class CallSession implements CallSessionApi {
   private stoppingShare = false;
   /** The first share is watched without asking, once per run of shares. */
   private autoWatched = false;
+  /** The last join request, kept to ask for a fresh token when the connection is lost. */
+  private params: JoinParams | null = null;
+
+  private readonly chatStore = new ChatStore();
+  /** In-call chat (ADR-0015): read it with useSyncExternalStore. Kept out of CallState. */
+  readonly chat: CallChat = this.chatStore;
+  /** True while reconnecting after a lost connection, so the chat is kept. */
+  private rejoining = false;
 
   constructor(private readonly deps: CallSessionDeps) {}
 
@@ -150,9 +170,37 @@ export class CallSession implements CallSessionApi {
       return; // already in a call or joining
     }
     const generation = ++this.generation;
+    log.info('call', 'joining');
+    this.params = params;
+    this.rejoining = false;
+    this.chatStore.reset();
+    this.set(this.fresh({ status: 'connecting' }));
+    const result = await this.establish(params, generation);
+    if (result === 'aborted') return;
+    if (result !== 'ok') {
+      this.fail(result.kind);
+      return;
+    }
+    await this.startMedia(generation, true, true);
+  }
+
+  /** Audio first: the microphone is enabled before the camera. A device that cannot be used
+   * leaves the call running (you can still hear and see others) and shows a clear message. */
+  private async startMedia(generation: number, mic: boolean, camera: boolean): Promise<void> {
+    if (mic) await this.setMedia('microphone', true);
+    if (camera && generation === this.generation) await this.setMedia('camera', true);
+  }
+
+  /**
+   * Gets a token and connects a new room. Returns 'aborted' when the call was left meanwhile,
+   * or the error to show. On success the state is "connected" and choices are applied.
+   */
+  private async establish(
+    params: JoinParams,
+    generation: number,
+  ): Promise<'ok' | 'aborted' | { kind: CallErrorKind; retry: boolean }> {
     const abort = new AbortController();
     this.abort = abort;
-    this.set(this.fresh({ status: 'connecting' }));
 
     let token: TokenResponse;
     try {
@@ -164,16 +212,17 @@ export class CallSession implements CallSessionApi {
         signal: abort.signal,
       });
     } catch (error) {
-      if (generation !== this.generation) return;
-      this.fail(tokenFailure(error));
-      return;
+      if (generation !== this.generation) return 'aborted';
+      log.error('call', 'token request failed', errorData(error));
+      const kind = tokenFailure(error);
+      return { kind, retry: kind === 'token_unreachable' };
     }
-    if (generation !== this.generation) return;
+    if (generation !== this.generation) return 'aborted';
 
     // Only connect to the call server this app is configured for, whatever the API says.
     if (!sameOrigin(token.url, params.livekitUrl)) {
-      this.fail('connect_failed');
-      return;
+      log.error('call', 'token points to a different call server than the app is set up for');
+      return { kind: 'connect_failed', retry: false };
     }
 
     const room = this.deps.createRoom();
@@ -196,34 +245,37 @@ export class CallSession implements CallSessionApi {
 
     try {
       await room.connect(token.url, token.token);
-    } catch {
+    } catch (error) {
       if (generation !== this.generation) {
         await room.disconnect().catch(() => undefined);
-        return;
+        return 'aborted';
       }
-      this.fail('connect_failed');
-      return;
+      log.error('call', 'connect failed', errorData(error));
+      return error instanceof RoomFullError
+        ? { kind: 'room_full', retry: false }
+        : { kind: 'connect_failed', retry: true };
     }
     if (generation !== this.generation) {
       await room.disconnect().catch(() => undefined);
-      return;
+      return 'aborted';
     }
 
-    this.set({ status: 'connected' });
+    this.set({ status: 'connected', error: null });
+    this.chatStore.attach(room, !this.rejoining);
     this.refresh(room);
     await this.applyChoices(room, generation);
-    if (generation !== this.generation) return;
-    // Audio first: the microphone is enabled before the camera. A device that cannot be used
-    // leaves the call running (you can still hear and see others) and shows a clear message.
-    await this.setMedia('microphone', true);
-    if (generation === this.generation) await this.setMedia('camera', true);
+    return generation === this.generation ? 'ok' : 'aborted';
   }
 
   async leave(): Promise<void> {
+    log.info('call', 'leaving');
     this.generation++;
     this.abort?.abort();
     this.abort = null;
+    this.params = null;
+    this.rejoining = false;
     await this.teardown();
+    this.chatStore.reset();
     this.set(this.fresh());
   }
 
@@ -320,7 +372,8 @@ export class CallSession implements CallSessionApi {
     return { ...INITIAL, selectedDevices, videoResolution, ...partial };
   }
 
-  async startShare(): Promise<void> {
+  /** `withAudio` shares the computer's sound too; on by default, the person can turn it off. */
+  async startShare(withAudio = true): Promise<void> {
     const room = this.room;
     if (!room || this.state.sharing || this.state.status !== 'connected') return;
     if (this.state.participants.filter((p) => p.shareAvailable).length >= MAX_SHARERS) {
@@ -328,7 +381,7 @@ export class CallSession implements CallSessionApi {
       return;
     }
     try {
-      await room.setScreenShareEnabled(true);
+      await room.setScreenShareEnabled(true, withAudio);
     } catch (error) {
       if (this.room !== room) {
         await room.disconnect().catch(() => undefined);
@@ -336,6 +389,7 @@ export class CallSession implements CallSessionApi {
       }
       // Cancelling the picker looks like a denied permission: that is not an error to show.
       const cancelled = error instanceof MediaFailureError && error.kind === 'permission_denied';
+      log.warn('share', cancelled ? 'cancelled or denied' : 'failed', errorData(error));
       this.set({ sharing: false, error: cancelled ? this.state.error : { kind: 'share_failed' } });
       return;
     }
@@ -343,6 +397,7 @@ export class CallSession implements CallSessionApi {
       await room.disconnect().catch(() => undefined);
       return;
     }
+    log.info('share', 'sharing');
     this.set({ sharing: true, error: null });
     this.refresh(room);
   }
@@ -417,6 +472,7 @@ export class CallSession implements CallSessionApi {
 
   private shareEnded(room: RoomLike): void {
     if (this.room !== room || this.stoppingShare || !this.state.sharing) return;
+    log.warn('share', 'ended by itself (the system or the shared window ended it)');
     this.set({ sharing: false, error: { kind: 'share_ended' } });
     this.refresh(room);
   }
@@ -454,6 +510,7 @@ export class CallSession implements CallSessionApi {
   /** A device that was sending stopped by itself: unplugged, or another app took it (Q-20). */
   private deviceEnded(room: RoomLike, device: MediaDevice): void {
     if (this.room !== room || this.switchingOff.has(device)) return;
+    log.warn('media', 'device ended by itself', { device });
     const flag = device === 'microphone' ? 'micEnabled' : 'cameraEnabled';
     if (!this.state[flag]) return;
     this.set({ [flag]: false, error: { kind: 'device_lost', device } });
@@ -462,8 +519,46 @@ export class CallSession implements CallSessionApi {
 
   private async connectionLost(room: RoomLike, kind: CallErrorKind): Promise<void> {
     if (this.room !== room) return;
+    log.warn('call', 'connection lost', { kind });
+    const { micEnabled, cameraEnabled } = this.state;
+    const params = this.params;
+    const generation = this.generation;
     await this.teardown();
-    this.set(this.fresh({ status: 'disconnected', error: { kind } }));
+    if (generation !== this.generation) return; // left meanwhile
+    if (kind !== 'connection_lost' || !params) {
+      this.set(this.fresh({ status: 'disconnected', error: { kind } }));
+      return;
+    }
+    await this.rejoin(params, micEnabled, cameraEnabled);
+  }
+
+  /**
+   * The client's own reconnect gave up: ask for a fresh token and connect again, at most
+   * REJOIN_DELAYS_MS.length times with growing waits. Signed-in people keep their identity; a
+   * guest gets a new one (the old one has already left the server, so no second seat is held).
+   */
+  private async rejoin(params: JoinParams, mic: boolean, camera: boolean): Promise<void> {
+    const generation = ++this.generation;
+    this.rejoining = true;
+    this.set(this.fresh({ status: 'reconnecting' }));
+    for (const delay of this.deps.rejoinDelaysMs ?? REJOIN_DELAYS_MS) {
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      if (generation !== this.generation) return;
+      log.info('call', 'rejoining', { delay });
+      const result = await this.establish(params, generation);
+      if (result === 'aborted') return;
+      if (result === 'ok') {
+        await this.startMedia(generation, mic, camera);
+        return;
+      }
+      await this.teardown();
+      if (generation !== this.generation) return;
+      if (!result.retry) {
+        this.set(this.fresh({ status: 'disconnected', error: { kind: result.kind } }));
+        return;
+      }
+    }
+    this.set(this.fresh({ status: 'disconnected', error: { kind: 'connection_lost' } }));
   }
 
   private fail(kind: CallErrorKind): void {
@@ -475,6 +570,7 @@ export class CallSession implements CallSessionApi {
   private async teardown(): Promise<void> {
     for (const unsubscribe of this.unsubscribers) unsubscribe();
     this.unsubscribers = [];
+    this.chatStore.detach();
     const room = this.room;
     this.room = null;
     if (room) await room.disconnect().catch(() => undefined);

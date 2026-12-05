@@ -15,6 +15,15 @@ export interface RoomsApi {
   listParticipants(code: string, accessToken: string): Promise<Participant[]>;
   removeParticipant(code: string, identity: string, accessToken: string): Promise<void>;
   endRoom(code: string, accessToken: string): Promise<void>;
+  /** Whether new people may join, and whether only the owner may chat (owner only). */
+  getRoomState(code: string, accessToken: string): Promise<RoomState>;
+  setRoomLocked(code: string, locked: boolean, accessToken: string): Promise<void>;
+  setChatClosed(code: string, closed: boolean, accessToken: string): Promise<void>;
+}
+
+export interface RoomState {
+  locked: boolean;
+  chatClosed: boolean;
 }
 
 export function createRoomsApi(getApiUrl: () => Promise<string>): RoomsApi {
@@ -58,6 +67,34 @@ export function createRoomsApi(getApiUrl: () => Promise<string>): RoomsApi {
         apiUrl: await getApiUrl(),
         path: `/rooms/${encodeURIComponent(code)}/end`,
         method: 'POST',
+        accessToken,
+      });
+    },
+    async getRoomState(code, accessToken) {
+      const data = await apiRequest({
+        apiUrl: await getApiUrl(),
+        path: `/rooms/${encodeURIComponent(code)}/participants`,
+        accessToken,
+      });
+      const record =
+        typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : {};
+      return { locked: record['locked'] === true, chatClosed: record['chatClosed'] === true };
+    },
+    async setRoomLocked(code, locked, accessToken) {
+      await apiRequest({
+        apiUrl: await getApiUrl(),
+        path: `/rooms/${encodeURIComponent(code)}/lock`,
+        method: 'POST',
+        body: { locked },
+        accessToken,
+      });
+    },
+    async setChatClosed(code, closed, accessToken) {
+      await apiRequest({
+        apiUrl: await getApiUrl(),
+        path: `/rooms/${encodeURIComponent(code)}/chat`,
+        method: 'POST',
+        body: { closed },
         accessToken,
       });
     },

@@ -1,4 +1,5 @@
 import { apiErrorSchema } from '@hostbridge/shared';
+import { errorData, log } from '../log';
 
 /** A failed API call. `status` is 0 when the service could not be reached at all. */
 export class ApiError extends Error {
@@ -31,6 +32,9 @@ export interface RequestArgs {
 export async function apiRequest(args: RequestArgs): Promise<unknown> {
   const { apiUrl, path, method = 'GET', body, accessToken, signal, timeoutMs = 8000 } = args;
   const fetchFn = args.fetchFn ?? fetch;
+  const started = Date.now();
+  // Room codes are not logged: /rooms/ABC... becomes /rooms/:code
+  const route = path.replace(/\/rooms\/[^/?]+/, '/rooms/:code').split('?')[0] ?? path;
   const timeout = new AbortController();
   const timer = setTimeout(() => timeout.abort(), timeoutMs);
   const onAbort = () => timeout.abort();
@@ -47,9 +51,21 @@ export async function apiRequest(args: RequestArgs): Promise<unknown> {
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: timeout.signal,
       });
-    } catch {
+    } catch (error) {
+      log.error('api', 'unreachable', {
+        method,
+        route,
+        ms: Date.now() - started,
+        ...errorData(error),
+      });
       throw new ApiError(0, null);
     }
+    log.debug('api', 'response', {
+      method,
+      route,
+      status: response.status,
+      ms: Date.now() - started,
+    });
     if (!response.ok) {
       let code: string | null = null;
       try {

@@ -248,6 +248,28 @@ describe('createLiveKitRoom', () => {
     expect(mic.handlers.size).toBe(0);
   });
 
+  it('detaches the ended handler when the local track is unpublished', () => {
+    const room = createLiveKitRoom();
+    room.onDeviceEnded(() => undefined);
+    const handlers = new Set<() => void>();
+    const track = {
+      on: (_e: string, h: () => void) => handlers.add(h),
+      off: (_e: string, h: () => void) => handlers.delete(h),
+    };
+    const publication = { source: 'microphone', track };
+    mockRoom().emit('localTrackPublished', publication);
+    expect(handlers.size).toBe(1);
+    mockRoom().emit('localTrackUnpublished', publication);
+    expect(handlers.size).toBe(0);
+  });
+
+  it('recognises the media server refusing a full room', async () => {
+    const { isRoomFull } = await import('./livekitRoom');
+    expect(isRoomFull({ status: 503 })).toBe(true);
+    expect(isRoomFull({ message: 'room has exceeded its max participants' })).toBe(true);
+    expect(isRoomFull(new Error('network'))).toBe(false);
+  });
+
   it('builds views: you first, video only when it is on, audio only for others', () => {
     const room = createLiveKitRoom();
     const localVideo = track();
@@ -276,7 +298,13 @@ describe('createLiveKitRoom', () => {
       participant('kim', undefined, { camera: { track: track(), isMuted: true } }),
     );
 
+    Object.assign(mockRoom().remoteParticipants.get('kim') as object, {
+      connectionQuality: 'lost',
+    });
     const [me, sam, kim] = room.snapshotParticipants();
+    expect(kim).toMatchObject({ connectionLost: true });
+    expect(sam).toMatchObject({ connectionLost: false });
+    expect(me).toMatchObject({ connectionLost: false });
     expect(me).toMatchObject({ id: 'me', name: 'Rahul', isLocal: true, audioTrack: null });
     expect(me?.videoTrack).toBe(localVideo);
     expect(sam).toMatchObject({ id: 'sam', name: 'Sam', isLocal: false });
@@ -311,13 +339,13 @@ describe('createLiveKitRoom', () => {
     expect(later.setSubscribed).not.toHaveBeenCalled();
   });
 
-  it('shares the screen at detail quality, 15 fps, 1080p, 1.5 Mbps and without audio', async () => {
+  it('shares the screen at detail quality, 15 fps, 1080p, 1.5 Mbps with computer sound by default', async () => {
     const room = createLiveKitRoom();
     await room.setScreenShareEnabled(true);
     expect(mockRoom().localParticipant['setScreenShareEnabled']).toHaveBeenCalledWith(
       true,
       {
-        audio: false,
+        audio: { restrictOwnAudio: true },
         contentHint: 'detail',
         resolution: { width: 1920, height: 1080, frameRate: 15 },
       },
@@ -325,6 +353,16 @@ describe('createLiveKitRoom', () => {
     );
     await room.setScreenShareEnabled(false);
     expect(mockRoom().localParticipant['setScreenShareEnabled']).toHaveBeenLastCalledWith(false);
+  });
+
+  it('shares without computer sound when the person switched it off', async () => {
+    const room = createLiveKitRoom();
+    await room.setScreenShareEnabled(true, false);
+    expect(mockRoom().localParticipant['setScreenShareEnabled']).toHaveBeenCalledWith(
+      true,
+      expect.objectContaining({ audio: false }),
+      expect.anything(),
+    );
   });
 
   it('subscribes to and drops one remote share, and shows tracks only for remote shares', () => {
@@ -354,6 +392,24 @@ describe('createLiveKitRoom', () => {
     expect(me).toMatchObject({ shareAvailable: true, shareTrack: null });
     expect(sam?.shareTrack).toBe(shareTrack);
     expect(kim).toMatchObject({ shareAvailable: true, shareTrack: null });
+  });
+
+  it('subscribes to a share sound that appears after the viewer started watching, only for that person', async () => {
+    const room = createLiveKitRoom();
+    await room.connect('ws://x', 'jwt');
+    room.setShareSubscribed('sam', true);
+
+    const watchedSound = { source: 'screen_share_audio', setSubscribed: vi.fn() };
+    const otherSound = { source: 'screen_share_audio', setSubscribed: vi.fn() };
+    mockRoom().emit('trackPublished', watchedSound, { identity: 'sam' });
+    mockRoom().emit('trackPublished', otherSound, { identity: 'kim' });
+    expect(watchedSound.setSubscribed).toHaveBeenCalledWith(true);
+    expect(otherSound.setSubscribed).not.toHaveBeenCalled();
+
+    room.setShareSubscribed('sam', false);
+    const afterStop = { source: 'screen_share_audio', setSubscribed: vi.fn() };
+    mockRoom().emit('trackPublished', afterStop, { identity: 'sam' });
+    expect(afterStop.setSubscribed).not.toHaveBeenCalled();
   });
 
   it('reports your own share ending by itself, and stops listening on unsubscribe', () => {

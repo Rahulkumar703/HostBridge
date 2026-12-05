@@ -14,6 +14,8 @@ export type CallErrorKind =
   /** The room owner removed this person. */
   | 'removed'
   | 'room_full'
+  /** The owner locked the room: only the owner can join until it is unlocked. */
+  | 'room_locked'
   | 'rate_limited'
   /** The owner ended the room while this person was in it. */
   | 'room_ended'
@@ -37,6 +39,14 @@ export interface CallError {
   kind: CallErrorKind;
   /** Set for device errors, so the message can name the microphone or the camera. */
   device?: MediaDevice;
+}
+
+/** The media server refused the join because the room is full. */
+export class RoomFullError extends Error {
+  constructor() {
+    super('Room is full');
+    this.name = 'RoomFullError';
+  }
 }
 
 export class MediaFailureError extends Error {
@@ -65,6 +75,10 @@ export interface ParticipantView {
   shareAvailable: boolean;
   /** The share video, only for a remote share that is being watched (subscribed). Never your own. */
   shareTrack: AttachableTrack | null;
+  /** The computer sound that goes with a watched remote share. Never your own. */
+  shareAudioTrack: AttachableTrack | null;
+  /** Someone else whose connection dropped (the server sees them as lost): shown blurred. */
+  connectionLost?: boolean;
 }
 
 /** Most shares one person can watch at once, and most people who can share at once. */
@@ -117,6 +131,65 @@ export type RoomStatusEvent =
   /** The room was closed (owner ended it). */
   | 'ended';
 
+/** One line in the chat panel. Kept in memory only (ADR-0015). */
+export type ChatItem =
+  | {
+      id: string;
+      kind: 'message';
+      senderId: string;
+      senderName: string;
+      isLocal: boolean;
+      text: string;
+      /** Epoch milliseconds when it was received. Show with formatClockIST. */
+      at: number;
+      /** Your own message that could not be sent. */
+      failed?: boolean;
+    }
+  | {
+      id: string;
+      kind: 'joined' | 'left';
+      name: string;
+      /** Epoch milliseconds of the join or leave. Show with formatClockIST. */
+      at: number;
+    }
+  /** The owner closed or reopened the chat (shown to everyone). */
+  | { id: string; kind: 'chat-closed' | 'chat-opened'; at: number }
+  /** "Meeting started by <name> at <time>". Always the first item, at most one. */
+  | { id: string; kind: 'started'; name: string; at: number }
+  /** Someone who was already in the call when you joined ("X is in the call", no time). */
+  | { id: string; kind: 'present'; name: string };
+
+export interface ChatSnapshot {
+  items: readonly ChatItem[];
+  /** Messages from others that arrived while the chat was closed. */
+  unread: number;
+  /** The owner closed the chat: only the owner can send. From the room metadata, live. */
+  chatClosed: boolean;
+  /** Identity of the room owner (from the room metadata, written only by the API); null until known. */
+  ownerIdentity: string | null;
+  /** Epoch ms the meeting started (room metadata, else the earliest join seen); null before connecting. */
+  meetingStartedAt: number | null;
+}
+
+/** Reached as `session.chat`. Read it with useSyncExternalStore(subscribe, getSnapshot). */
+export interface CallChat {
+  subscribe(listener: () => void): () => void;
+  /** The same object is returned until something changes. */
+  getSnapshot(): ChatSnapshot;
+  /** Resolves when done; a failed send adds your message with `failed: true` (never rejects). */
+  send(text: string): Promise<void>;
+  /** Tell the store whether the chat panel is open: opening clears `unread`. */
+  setOpen(open: boolean): void;
+}
+
+export interface PresenceEvent {
+  kind: 'joined' | 'left';
+  id: string;
+  name: string;
+  /** Epoch ms from the server; null when unknown. */
+  joinedAt: number | null;
+}
+
 /**
  * The small part of a LiveKit room that the call session needs. A thin adapter implements it
  * with the real SDK; tests implement it with a fake.
@@ -128,8 +201,11 @@ export interface RoomLike {
   /** Throws MediaFailureError when the device cannot be used. */
   setMicrophoneEnabled(enabled: boolean): Promise<void>;
   setCameraEnabled(enabled: boolean): Promise<void>;
-  /** Starts or stops your screen share (no audio). Throws MediaFailureError on failure. */
-  setScreenShareEnabled(enabled: boolean): Promise<void>;
+  /**
+   * Starts or stops your screen share. `withAudio` adds the computer's sound (default true).
+   * Throws MediaFailureError on failure.
+   */
+  setScreenShareEnabled(enabled: boolean, withAudio?: boolean): Promise<void>;
   /** Subscribes to or drops one remote participant's screen share. */
   setShareSubscribed(participantId: string, subscribed: boolean): void;
   /** Called when your own share track ends by itself (the OS or the shared window ended it). */
@@ -147,4 +223,24 @@ export interface RoomLike {
   onStatus(listener: (event: RoomStatusEvent) => void): () => void;
   /** Called when a local device track ends by itself (unplugged, or taken by another app). */
   onDeviceEnded(listener: (device: MediaDevice) => void): () => void;
+  /** Sends bytes to everyone on a data topic (reliable). Rejects when it could not be sent. */
+  sendData(topic: string, bytes: Uint8Array): Promise<void>;
+  /** Data from others. Packets with no known sender are never delivered. */
+  onData(
+    listener: (
+      topic: string | undefined,
+      bytes: Uint8Array,
+      sender: { id: string; name: string },
+    ) => void,
+  ): () => void;
+  /** Someone else joined or left. */
+  onPresence(listener: (event: PresenceEvent) => void): () => void;
+  /** Epoch ms join times of the people present, you included (those that are known). */
+  joinTimes(): number[];
+  /** The same people with their names, for the fallback "started by" line. */
+  joiners(): Array<{ name: string; joinedAt: number }>;
+  /** The room metadata text as the server has it now ('' when none). */
+  metadata(): string;
+  /** The room metadata changed (it can arrive after you connected). */
+  onMetadata(listener: (metadata: string) => void): () => void;
 }

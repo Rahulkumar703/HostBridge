@@ -44,3 +44,37 @@ describe('listMyRooms', () => {
     await expect(api.listMyRooms('t')).rejects.toMatchObject({ status: 401 });
   });
 });
+
+describe('room switches', () => {
+  it('posts the lock and chat switches with a JSON body and the token', async () => {
+    const fetchFn = vi.fn(async () => json({}));
+    vi.stubGlobal('fetch', fetchFn);
+    await api.setRoomLocked('ABCDEFGHJK', true, 'jwt');
+    await api.setChatClosed('ABCDEFGHJK', false, 'jwt');
+    const calls = fetchFn.mock.calls as unknown as [string, RequestInit][];
+    expect(calls[0]?.[0]).toBe('http://127.0.0.1:8787/rooms/ABCDEFGHJK/lock');
+    expect(calls[0]?.[1].body).toBe(JSON.stringify({ locked: true }));
+    expect(calls[1]?.[0]).toBe('http://127.0.0.1:8787/rooms/ABCDEFGHJK/chat');
+    expect(calls[1]?.[1].body).toBe(JSON.stringify({ closed: false }));
+    expect((calls[0]?.[1].headers as Record<string, string>)['authorization']).toBe('Bearer jwt');
+  });
+
+  it('reads locked and chatClosed from the participants answer, Off when absent', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => json({ participants: [], locked: true, chatClosed: true })),
+    );
+    await expect(api.getRoomState('ABCDEFGHJK', 't')).resolves.toEqual({
+      locked: true,
+      chatClosed: true,
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => json({ participants: [] })),
+    );
+    await expect(api.getRoomState('ABCDEFGHJK', 't')).resolves.toEqual({
+      locked: false,
+      chatClosed: false,
+    });
+  });
+});

@@ -15,4 +15,13 @@
 ; Remove the hostbridge:// link registration the app wrote at runtime (ADR-0007).
 !macro customUnInstall
   DeleteRegKey HKCU "Software\Classes\hostbridge"
+
+  ; A real uninstall removes the app's data folder (sign-in, key map, window settings, logs).
+  ; An update or reinstall (isUpdated) keeps it. The folder is pinned in src/main/index.ts (D-31).
+  ${ifNot} ${isUpdated}
+    SetShellVarContext current
+    RMDir /r "$APPDATA\@hostbridge\desktop"
+    RMDir "$APPDATA\@hostbridge" ; only if now empty
+    RMDir /r "$APPDATA\HostBridge" ; folder of the package name, if an earlier build made one
+  ${endIf}
 !macroend

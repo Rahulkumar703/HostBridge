@@ -1,6 +1,8 @@
 import { join } from 'node:path';
 import {
   app,
+  crashReporter,
+  dialog,
   globalShortcut,
   Menu,
   powerMonitor,
@@ -15,19 +17,28 @@ import { loadRuntimeConfig } from './config';
 import { registerIpcHandlers } from './ipc';
 import { createKeymapService } from './keymap-service';
 import { loadKeymap, saveKeymap } from './keymap-store';
+import { createLogger } from './logger';
 import { createSecureStore } from './secure-store';
-import { createWindowSettingsSink, loadOpacity } from './window-settings-store';
+import { createWindowSettingsSink, loadAlwaysOnTop, loadOpacity } from './window-settings-store';
 import { applySecurity } from './security';
 import { registerToggleShortcut } from './shortcuts';
+import { createAlwaysOnTop } from './always-on-top';
+import { createCrashRecovery } from './crash-recovery';
 import { createMainWindow, loadMainWindow } from './window';
+import { floorOpacity, reclampToDisplay, retryOnce } from './window-recovery';
+import type { Rect } from './window-placement';
 import { createClickThrough, type ClickThrough } from './click-through';
 import { isWindowKeyAction, registerWindowKeys, type WindowKeys } from './window-keys';
+
+/** Wait before the second try to register the global keys after resume or unlock (ms). */
+const SHORTCUT_RETRY_MS = 2000;
 
 // Must happen before the app is ready.
 registerAppScheme();
 
 // Where the API and LiveKit are (build-time values; local services by default).
 const config = loadRuntimeConfig({
+  MODE: import.meta.env.MODE,
   MAIN_VITE_API_URL: import.meta.env.MAIN_VITE_API_URL,
   MAIN_VITE_LIVEKIT_URL: import.meta.env.MAIN_VITE_LIVEKIT_URL,
 });
@@ -37,6 +48,12 @@ const config = loadRuntimeConfig({
 if (!app.commandLine.hasSwitch('user-data-dir')) {
   app.setPath('userData', join(app.getPath('appData'), '@hostbridge', 'desktop'));
 }
+
+// Native crashes of any Electron process are saved as small dump files next to the log file
+// (userData/logs/crashes). They are never uploaded: to report one, send the files
+// (Settings > About > Open logs folder). Must run before the app is ready.
+app.setPath('crashDumps', join(app.getPath('userData'), 'logs', 'crashes'));
+crashReporter.start({ uploadToServer: false, compress: true });
 
 // Single instance (FR-07): a second launch focuses the existing window.
 if (!app.requestSingleInstanceLock()) {
@@ -60,6 +77,38 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   void app.whenReady().then(async () => {
+    const log = createLogger(
+      join(app.getPath('userData'), 'logs'),
+      // Packaged builds log at info by default; HOSTBRIDGE_LOG_LEVEL=debug turns debug on.
+      process.env['HOSTBRIDGE_LOG_LEVEL'] === 'debug' || !app.isPackaged ? 'debug' : 'info',
+    );
+    log.info('app', 'starting', {
+      version: app.getVersion(),
+      env: config.env,
+      packaged: app.isPackaged,
+      electron: process.versions.electron ?? '',
+      os: process.getSystemVersion(),
+      apiUrl: config.apiUrl,
+      livekitUrl: config.livekitUrl,
+      logFile: log.file,
+    });
+    process.on('uncaughtException', (error) =>
+      log.error('app', 'uncaught exception', { name: error.name, message: error.message }),
+    );
+    process.on('unhandledRejection', (reason) =>
+      log.error('app', 'unhandled rejection', { reason: String(reason).slice(0, 300) }),
+    );
+    app.on('child-process-gone', (_e, d) =>
+      log.error('app', 'child process gone', {
+        type: d.type,
+        reason: d.reason,
+        exitCode: d.exitCode,
+      }),
+    );
+    app.on('will-quit', () => {
+      log.info('app', 'quitting');
+      log.flushSync(); // lines still waiting in memory
+    });
     const keymapFile = join(app.getPath('userData'), 'keymap.json');
     const initialKeymap = await loadKeymap(keymapFile);
     Menu.setApplicationMenu(null); // no menu bar at all
@@ -67,22 +116,33 @@ if (!app.requestSingleInstanceLock()) {
     applySecurity(config);
     const settingsFile = join(app.getPath('userData'), 'window-settings.json');
     const windowSettings = createWindowSettingsSink(settingsFile);
-    mainWindow = createMainWindow(await loadOpacity(settingsFile));
+    const win = createMainWindow(
+      await loadOpacity(settingsFile),
+      await loadAlwaysOnTop(settingsFile),
+    );
+    mainWindow = win;
+    const workAreaFor = (bounds: Rect): Rect => screen.getDisplayMatching(bounds).workArea;
+    // A saved or remembered position may be on a screen that is gone: start inside a screen.
+    floorOpacity(win);
+    reclampToDisplay(win, workAreaFor);
+    const reclamp = (): void => void reclampToDisplay(win, workAreaFor);
+    screen.on('display-removed', reclamp);
+    screen.on('display-metrics-changed', reclamp);
     // Hide/show key (D-03). Start Menu launch also brings the window back (single instance).
-    const toggle = registerToggleShortcut(mainWindow, globalShortcut, initialKeymap.toggleWindow);
+    const toggle = registerToggleShortcut(win, globalShortcut, initialKeymap.toggleWindow);
     app.on('will-quit', toggle.unregister);
     // Click-through (D-29): off at every start; can only be switched on while its key works.
     let registeredKeys: WindowKeys | null = null;
-    const clickThroughControl = createClickThrough(mainWindow, {
+    const clickThroughControl = createClickThrough(win, {
       canEnable: () => registeredKeys?.isBound('toggleClickThrough') ?? false,
       onChange: (on) => win.webContents.send(IPC.clickThroughChanged, on),
     });
     clickThrough = clickThroughControl;
     // Move and resize keys (D-21), global like the toggle.
     const windowKeys = registerWindowKeys(
-      mainWindow,
+      win,
       globalShortcut,
-      (bounds) => screen.getDisplayMatching(bounds).workArea,
+      workAreaFor,
       initialKeymap,
       (opacity) => {
         windowSettings.saveOpacity(opacity);
@@ -94,15 +154,24 @@ if (!app.requestSingleInstanceLock()) {
     app.on('will-quit', windowKeys.unregister);
     // After sleep or a screen lock Windows may have dropped global keys: register them again.
     // If the hide/show key cannot come back while the window is hidden, show the window (FR-10).
-    const refreshShortcuts = (): void => {
+    const refreshShortcuts = (): boolean => {
       const toggleOk = toggle.reregister();
       windowKeys.reregister();
       // Without its key, click-through could not be turned off: switch it off.
       if (!windowKeys.isBound('toggleClickThrough')) clickThroughControl.set(false);
-      if (!toggleOk && mainWindow && !mainWindow.isVisible()) mainWindow.show();
+      if (!toggleOk && !win.isVisible()) win.show();
+      floorOpacity(win); // never recover to a window that is too faint to find
+      reclampToDisplay(win, workAreaFor);
+      return toggleOk;
     };
-    powerMonitor.on('resume', refreshShortcuts);
-    powerMonitor.on('unlock-screen', refreshShortcuts);
+    // Windows can still hold the keys right after resume or unlock: try once more after 2 s.
+    const recover = (): void => void retryOnce(refreshShortcuts, SHORTCUT_RETRY_MS);
+    // Locking the screen or sleeping always gives the window its clicks back.
+    const clicksBack = (): void => void clickThroughControl.set(false);
+    powerMonitor.on('suspend', clicksBack);
+    powerMonitor.on('lock-screen', clicksBack);
+    powerMonitor.on('resume', recover);
+    powerMonitor.on('unlock-screen', recover);
     // hostbridge://join/<code> links (D-10). Registered only in the installed app, so a dev run
     // never takes over the link from the real one.
     // The "--" in front of the link tells Chromium that nothing after it is a switch, so a crafted link
@@ -111,10 +180,10 @@ if (!app.requestSingleInstanceLock()) {
     if (app.isPackaged && !app.commandLine.hasSwitch('user-data-dir')) {
       app.setAsDefaultProtocolClient(APP_LINK_SCHEME, process.execPath, ['--']);
     }
-    const win = mainWindow;
     appLinks = createAppLinkService((code) => win.webContents.send(IPC.joinLink, code));
     appLinks.handleArgv(process.argv); // the link that started the app, if any
     for (const commandLine of earlyCommandLines) appLinks.handleArgv(commandLine);
+    const alwaysOnTop = createAlwaysOnTop(win, (on) => windowSettings.saveAlwaysOnTop(on));
     const keymap = createKeymapService(initialKeymap, {
       rebindGlobal: (action, accelerator) =>
         isWindowKeyAction(action)
@@ -123,15 +192,59 @@ if (!app.requestSingleInstanceLock()) {
       persist: (map) => saveKeymap(keymapFile, map),
     });
     registerIpcHandlers(
-      mainWindow,
+      win,
       config,
       createSecureStore(join(app.getPath('userData'), 'session.bin'), safeStorage),
       keymap,
       windowSettings,
       appLinks,
       clickThroughControl,
+      log,
+      alwaysOnTop,
     ); // before the UI loads, so its first call has a handler
-    loadMainWindow(mainWindow);
+    // If the page process dies, load the join screen again once; if it keeps dying, say so (a call is lost).
+    const crashRecovery = createCrashRecovery({
+      reload: () => {
+        if (!win.isDestroyed()) win.webContents.reload();
+      },
+      giveUp: () => {
+        void dialog
+          .showMessageBox({
+            type: 'error',
+            title: 'HostBridge',
+            message: 'HostBridge stopped working',
+            detail: 'The window keeps failing to load. Restart HostBridge to try again.',
+            buttons: ['Restart', 'Close'],
+            defaultId: 0,
+            cancelId: 1,
+          })
+          .then(({ response }) => {
+            if (response === 0) app.relaunch();
+            app.exit(0);
+          });
+      },
+      log: (event, data) => log.error('app', `renderer ${event}`, data),
+    });
+    win.webContents.on('render-process-gone', (_e, d) => {
+      log.error('app', 'renderer gone', { reason: d.reason, exitCode: d.exitCode });
+      crashRecovery.onGone(d.reason);
+    });
+    // The page decodes video only while the window is really visible (hide() keeps the page "visible").
+    const sendVisibility = (): void => {
+      if (win.isDestroyed()) return;
+      win.webContents.send(IPC.windowVisibility, {
+        visible: win.isVisible() && !win.isMinimized(),
+      });
+    };
+    win.on('show', sendVisibility);
+    win.on('hide', sendVisibility);
+    win.on('minimize', sendVisibility);
+    win.on('restore', sendVisibility);
+    win.webContents.on('did-finish-load', sendVisibility); // a reloaded page learns the state at once
+    win.webContents.on('did-fail-load', (_e, code, desc) =>
+      log.error('app', 'page failed to load', { code, desc }),
+    );
+    loadMainWindow(win);
   });
 
   // Closing the window ends the app (FR-09). There is no tray icon (D-06).

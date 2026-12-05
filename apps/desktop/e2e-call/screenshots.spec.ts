@@ -59,3 +59,152 @@ test('screenshots of the join screen and the call screen', async () => {
     await Promise.allSettled([a.app.close(), b.app.close()]);
   }
 });
+
+test('screenshots of the chat sidebar at the minimum size', async () => {
+  test.setTimeout(120_000);
+  mkdirSync(outDir, { recursive: true });
+  const a = await launchClient();
+  const b = await launchClient();
+  try {
+    await a.app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]?.setSize(640, 420),
+    );
+    const code = await ownerCreatesRoom(a.page, 'Alice');
+    await joinCall(b.page, 'Bob', code);
+    await expect(a.page.getByLabel(/^(Video of |Your video)/)).toHaveCount(2);
+    await a.page.getByRole('button', { name: 'Chat', exact: true }).click();
+    await b.page.getByRole('button', { name: 'Chat', exact: true }).click();
+    for (const text of [
+      'hello 👋',
+      'a longer line that has to wrap inside the narrow sidebar ok',
+    ]) {
+      await b.page.getByLabel('Message everyone').fill(text);
+      await b.page.getByLabel('Message everyone').press('Enter');
+    }
+    await a.page.getByLabel('Message everyone').fill('mine');
+    await a.page.getByLabel('Message everyone').press('Enter');
+    await a.page.getByRole('button', { name: 'Add emoji' }).click();
+    await a.page.waitForTimeout(500);
+    await a.page.screenshot({ path: join(outDir, '7-chat-min-size-emoji.png') });
+    await a.page.keyboard.press('Escape');
+    await a.page.screenshot({ path: join(outDir, '8-chat-min-size.png') });
+    const scrolls = await a.page.evaluate(
+      () =>
+        document.documentElement.scrollHeight > document.documentElement.clientHeight ||
+        document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    );
+    expect(scrolls, 'page scrolls with chat open').toBe(false);
+    await a.page.getByRole('button', { name: /^Show participants/ }).click();
+    await a.page.waitForTimeout(500);
+    await a.page.screenshot({ path: join(outDir, '9-participants-min-size.png') });
+    const scrolls2 = await a.page.evaluate(
+      () =>
+        document.documentElement.scrollHeight > document.documentElement.clientHeight ||
+        document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    );
+    expect(scrolls2, 'page scrolls with participants open').toBe(false);
+    await a.page.getByRole('button', { name: 'Pin Bob' }).first().click();
+    await a.page.waitForTimeout(500);
+    await a.page.screenshot({ path: join(outDir, '10-pinned-min-size.png') });
+    await a.page.getByRole('button', { name: 'Hide participants' }).click();
+    await a.page.waitForTimeout(500);
+    await a.page.screenshot({ path: join(outDir, '11-pinned-sidebar-closed-min-size.png') });
+    await a.page.getByRole('button', { name: 'Unpin Bob' }).first().click();
+    await a.page.waitForTimeout(500);
+    await a.page.screenshot({ path: join(outDir, '12-grid-closed-min-size.png') });
+  } finally {
+    await Promise.allSettled([a.app.close(), b.app.close()]);
+  }
+});
+
+test('screenshots of the owner controls and a closed chat at the minimum size', async () => {
+  test.setTimeout(120_000);
+  mkdirSync(outDir, { recursive: true });
+  const a = await launchClient();
+  const b = await launchClient();
+  try {
+    for (const client of [a, b])
+      await client.app.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows()[0]?.setSize(640, 420),
+      );
+    const code = await ownerCreatesRoom(a.page, 'Alice');
+    await joinCall(b.page, 'Bob', code);
+    await expect(a.page.getByLabel(/^(Video of |Your video)/)).toHaveCount(2);
+    await a.page.getByRole('button', { name: /^Show participants/ }).click();
+    await a.page.getByRole('switch', { name: 'Close chat' }).click();
+    await a.page.waitForTimeout(400);
+    await a.page.screenshot({ path: join(outDir, '13-owner-participants-min-size.png') });
+    await a.page
+      .getByRole('complementary', { name: 'Participants' })
+      .locator('figure', { hasText: 'Bob' })
+      .hover();
+    await a.page.waitForTimeout(500);
+    await a.page.screenshot({ path: join(outDir, '13b-owner-participants-hover-min-size.png') });
+    await b.page.getByRole('button', { name: 'Chat', exact: true }).click();
+    await expect(b.page.getByLabel('Message everyone')).toBeDisabled({ timeout: 15_000 });
+    await b.page.waitForTimeout(500);
+    await b.page.screenshot({ path: join(outDir, '14-guest-chat-closed-min-size.png') });
+    await a.page.getByRole('button', { name: 'Chat', exact: true }).click();
+    await a.page.waitForTimeout(500);
+    await a.page.screenshot({ path: join(outDir, '15-owner-chat-closed-min-size.png') });
+    for (const client of [a, b]) {
+      const scrolls = await client.page.evaluate(
+        () =>
+          document.documentElement.scrollHeight > document.documentElement.clientHeight ||
+          document.documentElement.scrollWidth > document.documentElement.clientWidth,
+      );
+      expect(scrolls, 'page scrolls').toBe(false);
+    }
+  } finally {
+    await Promise.allSettled([a.app.close(), b.app.close()]);
+  }
+});
+
+test('screenshots of Settings (each tab) and the share picker at the minimum size', async () => {
+  test.setTimeout(120_000);
+  mkdirSync(outDir, { recursive: true });
+  const a = await launchClient();
+  try {
+    await a.app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]?.setSize(640, 420),
+    );
+    await ownerCreatesRoom(a.page, 'Alice');
+    await expect(a.page.getByRole('button', { name: 'Leave' })).toBeVisible();
+    await a.page.waitForTimeout(400);
+
+    // Settings, every tab. Also checks that nothing scrolls the page itself.
+    await a.page.getByRole('button', { name: /^(Settings|Signed in as)/ }).click();
+    const dialog = a.page.getByRole('dialog', { name: 'Settings' });
+    await expect(dialog).toBeVisible();
+    const tabs = dialog.getByRole('tab');
+    const count = await tabs.count();
+    for (let i = 0; i < count; i++) {
+      const tab = tabs.nth(i);
+      const label = ((await tab.textContent()) ?? `tab${i}`).trim().replace(/\s+/g, '-');
+      await tab.click();
+      await a.page.waitForTimeout(300);
+      await a.page.screenshot({ path: join(outDir, `5-settings-${i}-${label}.png`) });
+      const pageScrolls = await a.page.evaluate(
+        () => document.documentElement.scrollHeight > document.documentElement.clientHeight,
+      );
+      expect(pageScrolls, `page scrolls on Settings tab ${label}`).toBe(false);
+    }
+    await dialog.getByRole('button', { name: 'Close' }).click();
+
+    // Share picker, both tabs.
+    await a.page.mouse.move(300, 250); // the control bar hides when idle
+    await a.page.getByRole('button', { name: 'Share screen' }).click();
+    const picker = a.page.getByRole('dialog', { name: 'Choose what to share' });
+    await expect(picker).toBeVisible();
+    for (const [name, file] of [
+      ['Entire screen', 'screen'],
+      ['App windows', 'windows'],
+    ] as const) {
+      await picker.getByRole('tab', { name }).click();
+      await a.page.waitForTimeout(1200);
+      await a.page.screenshot({ path: join(outDir, `6-share-picker-${file}.png`) });
+    }
+  } finally {
+    await a.app.close().catch(() => undefined);
+  }
+});

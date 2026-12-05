@@ -1,4 +1,5 @@
-import { tokenResponseSchema, type TokenResponse } from '@hostbridge/shared';
+import { apiErrorSchema, tokenResponseSchema, type TokenResponse } from '@hostbridge/shared';
+import { errorData, log } from '../log';
 
 export type TokenErrorKind = 'rejected' | 'unreachable';
 
@@ -6,11 +7,14 @@ export class TokenError extends Error {
   readonly kind: TokenErrorKind;
   /** The HTTP status of a rejection (400, 401, 403, 404, 409, 429...), else 0. */
   readonly status: number;
-  constructor(kind: TokenErrorKind, status = 0) {
+  /** The API's error code of a rejection (for example 'room_locked'), when it sent one. */
+  readonly code: string | null;
+  constructor(kind: TokenErrorKind, status = 0, code: string | null = null) {
     super(`Token request failed: ${kind}`);
     this.name = 'TokenError';
     this.kind = kind;
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -66,16 +70,23 @@ export async function fetchToken(args: FetchTokenArgs): Promise<TokenResponse> {
         body: JSON.stringify({ displayName }),
         signal: timeout.signal,
       });
+      log.debug('token', 'response', { attempt, status: response.status });
       if (response.ok) {
         const parsed = tokenResponseSchema.safeParse(await response.json());
         if (parsed.success) return parsed.data;
         // A malformed answer from the server: retry like a server error.
       } else if (response.status >= 400 && response.status < 500) {
-        throw new TokenError('rejected', response.status);
+        const body = apiErrorSchema.safeParse(await response.json().catch(() => null));
+        throw new TokenError(
+          'rejected',
+          response.status,
+          body.success ? body.data.error.code : null,
+        );
       }
     } catch (error) {
       if (error instanceof TokenError) throw error;
       if (signal?.aborted) throw new TokenError('unreachable');
+      log.warn('token', 'request failed, will retry', { attempt, ...errorData(error) });
       // Network error or timeout: retry.
     } finally {
       clearTimeout(timer);

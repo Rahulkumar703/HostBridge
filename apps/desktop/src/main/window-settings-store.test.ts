@@ -2,7 +2,13 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createWindowSettingsSink, loadOpacity, saveOpacity } from './window-settings-store';
+import {
+  createWindowSettingsSink,
+  loadAlwaysOnTop,
+  loadOpacity,
+  saveAlwaysOnTop,
+  saveOpacity,
+} from './window-settings-store';
 
 let dir: string;
 let file: string;
@@ -43,5 +49,22 @@ describe('window settings store', () => {
     vi.useRealTimers();
     await vi.waitFor(async () => expect(await loadOpacity(file)).toBe(0.5)); // the write is real I/O
     expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({ opacity: 0.5 });
+  });
+
+  it('is always on top by default, and when the file is missing or invalid', async () => {
+    expect(await loadAlwaysOnTop(file)).toBe(true);
+    for (const content of ['not json', '{}', '{"alwaysOnTop":"no"}', '[]', 'null']) {
+      await writeFile(file, content, 'utf8');
+      expect(await loadAlwaysOnTop(file), content).toBe(true);
+    }
+  });
+
+  it('saves and loads always on top without losing the opacity', async () => {
+    await saveOpacity(file, 0.6);
+    await saveAlwaysOnTop(file, false);
+    expect(await loadAlwaysOnTop(file)).toBe(false);
+    expect(await loadOpacity(file)).toBe(0.6);
+    await saveOpacity(file, 0.8);
+    expect(await loadAlwaysOnTop(file)).toBe(false);
   });
 });

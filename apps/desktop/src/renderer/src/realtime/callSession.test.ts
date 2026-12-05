@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CallSession } from './callSession';
+import { CHAT_TOPIC, encodeChatMessage } from '@hostbridge/shared';
 import { TokenError } from './tokenClient';
 import {
   MediaFailureError,
+  RoomFullError,
   type DeviceKind,
   type MediaDevice,
   type MediaFailureKind,
@@ -28,6 +30,7 @@ const view = (id: string, isLocal = false): ParticipantView => ({
   audioTrack: null,
   shareAvailable: false,
   shareTrack: null,
+  shareAudioTrack: null,
 });
 const sharer = (id: string): ParticipantView => ({ ...view(id), shareAvailable: true });
 
@@ -74,8 +77,10 @@ class FakeRoom implements RoomLike {
   async setVideoResolution(resolution: VideoResolution, restart: boolean): Promise<void> {
     this.calls.push(`res:${resolution}:${restart}`);
   }
-  async setScreenShareEnabled(enabled: boolean): Promise<void> {
+  shareAudio: Array<boolean | undefined> = [];
+  async setScreenShareEnabled(enabled: boolean, withAudio?: boolean): Promise<void> {
     this.calls.push(`share:${enabled}`);
+    if (enabled) this.shareAudio.push(withAudio);
     if (enabled && this.shareFailure) throw new MediaFailureError(this.shareFailure);
   }
   setShareSubscribed(id: string, subscribed: boolean): void {
@@ -100,6 +105,36 @@ class FakeRoom implements RoomLike {
     this.deviceListeners.add(listener);
     return () => this.deviceListeners.delete(listener);
   }
+  sent: Array<{ topic: string; bytes: Uint8Array }> = [];
+  dataListeners = new Set<Parameters<RoomLike['onData']>[0]>();
+  presenceListeners = new Set<Parameters<RoomLike['onPresence']>[0]>();
+  joined: number[] = [1000];
+  async sendData(topic: string, bytes: Uint8Array): Promise<void> {
+    this.sent.push({ topic, bytes });
+  }
+  onData(listener: Parameters<RoomLike['onData']>[0]): () => void {
+    this.dataListeners.add(listener);
+    return () => this.dataListeners.delete(listener);
+  }
+  onPresence(listener: Parameters<RoomLike['onPresence']>[0]): () => void {
+    this.presenceListeners.add(listener);
+    return () => this.presenceListeners.delete(listener);
+  }
+  joinTimes(): number[] {
+    return this.joined;
+  }
+  joiners(): Array<{ name: string; joinedAt: number }> {
+    return this.joined.map((joinedAt) => ({ name: 'me', joinedAt }));
+  }
+  metadataText = '';
+  metadataListeners = new Set<(metadata: string) => void>();
+  metadata(): string {
+    return this.metadataText;
+  }
+  onMetadata(listener: (metadata: string) => void): () => void {
+    this.metadataListeners.add(listener);
+    return () => this.metadataListeners.delete(listener);
+  }
   emitDeviceEnded(device: MediaDevice): void {
     for (const listener of [...this.deviceListeners]) listener(device);
   }
@@ -116,7 +151,7 @@ function setup(configure: (room: FakeRoom) => void = () => undefined) {
   configure(room);
   const createRoom = vi.fn(() => room);
   const fetchToken = vi.fn(async () => TOKEN);
-  const session = new CallSession({ createRoom, fetchToken });
+  const session = new CallSession({ createRoom, fetchToken, rejoinDelaysMs: [0, 0, 0] });
   return { room, createRoom, fetchToken, session };
 }
 
@@ -182,6 +217,15 @@ describe('CallSession.join', () => {
     fetchToken.mockRejectedValueOnce(new TokenError('rejected', status));
     await session.join(params);
     expect(session.getState()).toMatchObject({ status: 'failed', error: { kind } });
+  });
+
+  it('shows the locked-room message for a 403 room_locked, not the removed one, and does not retry', async () => {
+    const { session, fetchToken, createRoom } = setup();
+    fetchToken.mockRejectedValueOnce(new TokenError('rejected', 403, 'room_locked'));
+    await session.join(params);
+    expect(session.getState()).toMatchObject({ status: 'failed', error: { kind: 'room_locked' } });
+    expect(fetchToken).toHaveBeenCalledTimes(1);
+    expect(createRoom).not.toHaveBeenCalled();
   });
 
   it('passes the access token on when signed in', async () => {
@@ -306,11 +350,13 @@ describe('connection changes', () => {
     expect(session.getState().status).toBe('connected');
   });
 
-  it('cleans up and reports a lost connection when the room disconnects by itself', async () => {
-    const { room, session } = setup();
+  it('cleans up and reports a lost connection after three failed rejoin tries', async () => {
+    const { room, session, fetchToken } = setup();
     await session.join(params);
+    fetchToken.mockRejectedValue(new TokenError('unreachable'));
     room.emitStatus('disconnected');
-    await flush();
+    await vi.waitFor(() => expect(session.getState().status).toBe('disconnected'));
+    expect(fetchToken).toHaveBeenCalledTimes(4); // join + 3 tries
     expect(session.getState()).toMatchObject({
       status: 'disconnected',
       micEnabled: false,
@@ -319,6 +365,50 @@ describe('connection changes', () => {
     });
     expect(room.calls).toContain('disconnect');
     expect(room.changeListeners.size).toBe(0);
+  });
+
+  it('rejoins with a fresh token after a lost connection and restores mic and camera', async () => {
+    const { room, session, fetchToken, createRoom } = setup();
+    await session.join(params);
+    room.emitStatus('disconnected');
+    await vi.waitFor(() => expect(createRoom).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(session.getState().cameraEnabled).toBe(true));
+    expect(fetchToken).toHaveBeenCalledTimes(2);
+    expect(session.getState()).toMatchObject({
+      status: 'connected',
+      micEnabled: true,
+      error: null,
+    });
+  });
+
+  it('does not rejoin after being removed or when the room ended', async () => {
+    const { room, session, fetchToken } = setup();
+    await session.join(params);
+    room.emitStatus('removed');
+    await flush();
+    expect(session.getState()).toMatchObject({
+      status: 'disconnected',
+      error: { kind: 'removed' },
+    });
+    expect(fetchToken).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops rejoining when the person leaves meanwhile', async () => {
+    const { room, session, fetchToken } = setup();
+    await session.join(params);
+    room.emitStatus('disconnected');
+    await session.leave();
+    await flush();
+    expect(fetchToken).toHaveBeenCalledTimes(1);
+    expect(session.getState().status).toBe('idle');
+  });
+
+  it('shows room_full when the media server refuses a full room', async () => {
+    const { session } = setup((room) => {
+      room.connectError = new RoomFullError();
+    });
+    await session.join(params);
+    expect(session.getState()).toMatchObject({ status: 'failed', error: { kind: 'room_full' } });
   });
 
   it('refreshes participants when the room reports a change', async () => {
@@ -514,6 +604,15 @@ describe('screen sharing', () => {
     expect(session.getState().sharing).toBe(false);
     expect(room.calls.filter((c) => c.startsWith('share:'))).toEqual(['share:true', 'share:false']);
     expect(session.getState().error).toBeNull();
+  });
+
+  it('shares computer sound by default and without it when asked not to', async () => {
+    const { room, session } = setup();
+    await session.join(params);
+    await session.startShare();
+    await session.stopShare();
+    await session.startShare(false);
+    expect(room.shareAudio).toEqual([true, false]);
   });
 
   it('refuses a fourth sharer with a clear error and does not ask for capture', async () => {
@@ -720,5 +819,45 @@ describe('CallSession devices and resolution', () => {
     await session.setDevice('audioinput', 'gone');
     expect(session.getState().error).toEqual({ kind: 'device_failed' });
     expect(session.getState().selectedDevices.audioInput).toBeNull();
+  });
+});
+
+describe('chat', () => {
+  const hi = (text: string) => encodeChatMessage(text) as Uint8Array;
+
+  it('receives messages, lists people already present, and sends on the chat topic', async () => {
+    const { room, session } = setup((r) => (r.participants = [view('me', true), view('ann')]));
+    await session.join(params);
+    expect(session.chat.getSnapshot().items).toMatchObject([
+      { kind: 'started' },
+      { kind: 'present', name: 'ann' },
+    ]);
+    for (const l of room.dataListeners) l(CHAT_TOPIC, hi('hello'), { id: 'ann', name: 'ann' });
+    expect(session.chat.getSnapshot()).toMatchObject({ unread: 1, meetingStartedAt: 1000 });
+    expect(session.chat.getSnapshot().items[0]).toMatchObject({ kind: 'started', name: 'me' });
+    await session.chat.send('yo');
+    expect(room.sent[0]?.topic).toBe(CHAT_TOPIC);
+    expect(session.chat.getSnapshot().items.at(-1)).toMatchObject({ isLocal: true, text: 'yo' });
+  });
+
+  it('clears the chat and removes its listeners on leave, and clears it on the next join', async () => {
+    const { room, session } = setup();
+    await session.join(params);
+    for (const l of room.dataListeners) l(CHAT_TOPIC, hi('hello'), { id: 'ann', name: 'Ann' });
+    await session.leave();
+    expect(room.dataListeners.size).toBe(0);
+    expect(room.presenceListeners.size).toBe(0);
+    expect(room.metadataListeners.size).toBe(0);
+    expect(session.chat.getSnapshot().items).toEqual([]);
+  });
+
+  it('keeps the chat while rejoining after a lost connection', async () => {
+    const { room, session, createRoom } = setup();
+    await session.join(params);
+    for (const l of room.dataListeners) l(CHAT_TOPIC, hi('hello'), { id: 'ann', name: 'Ann' });
+    room.emitStatus('disconnected');
+    await vi.waitFor(() => expect(createRoom).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(session.getState().status).toBe('connected'));
+    expect(session.chat.getSnapshot().items.map((i) => i.kind)).toEqual(['started', 'message']);
   });
 });

@@ -1,0 +1,205 @@
+import {
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
+import type { ChatItem } from '../realtime/types';
+import { formatClockIST } from '../realtime/meetingTime';
+import type { ChatSource } from './chatSource';
+import { EmojiPicker } from './EmojiPicker';
+import { SendIcon } from './Icons';
+
+export const MAX_CHAT_LENGTH = 500;
+/** The counter appears when this many characters are left or fewer. */
+const COUNTER_FROM = 450;
+/** Closer than this to the bottom (pixels) counts as "reading the newest message". */
+const STICK_PX = 24;
+
+function Row({ item, ownerIdentity }: { item: ChatItem; ownerIdentity: string | null }) {
+  if (item.kind !== 'message') {
+    let line: string;
+    if (!('name' in item)) {
+      line = `Chat ${item.kind === 'chat-closed' ? 'closed' : 'opened'} by the owner at ${formatClockIST(item.at)}`;
+    } else if (item.kind === 'present') {
+      line = `${item.name} is in the call`;
+    } else if (item.kind === 'started') {
+      line = `Meeting started by ${item.name} at ${formatClockIST(item.at)}`;
+    } else {
+      line = `${item.name} ${item.kind} the call at ${formatClockIST(item.at)}`;
+    }
+    return <li className="px-2 text-center text-xs text-muted">{line}</li>;
+  }
+  // The tag comes from the sender's identity, never from the name they chose.
+  const role = item.isLocal
+    ? null
+    : ownerIdentity !== null && item.senderId === ownerIdentity
+      ? 'Owner'
+      : item.senderId.startsWith('guest:')
+        ? 'Guest'
+        : null;
+  return (
+    <li className={`flex flex-col gap-0.5 ${item.isLocal ? 'items-end' : 'items-start'}`}>
+      <span className="flex gap-2 px-1 text-xs text-muted">
+        <span>
+          {item.isLocal ? 'You' : item.senderName}
+          {role && <span className="sr-only">, {role.toLowerCase()}</span>}
+        </span>
+        {role && (
+          <span aria-hidden className="rounded-full border border-line px-1.5 text-[0.65rem]">
+            {role}
+          </span>
+        )}
+        <time dateTime={new Date(item.at).toISOString()}>{formatClockIST(item.at)}</time>
+      </span>
+      <p
+        className={`max-w-full rounded-field border px-3 py-1.5 text-sm break-words whitespace-pre-wrap ${
+          item.isLocal ? 'border-accent/50 bg-accent/15' : 'border-line bg-surface-2'
+        } ${item.failed ? 'border-danger/60' : ''}`}
+      >
+        {item.text}
+      </p>
+      {item.failed && <span className="px-1 text-xs text-danger">Not sent</span>}
+    </li>
+  );
+}
+
+interface ChatPanelProps {
+  chat: ChatSource;
+  /** Locked view: messages stay readable, but there is no composer. */
+  locked: boolean;
+  /** Rendered above the messages (the room code row). */
+  header?: ReactNode;
+  /** The room's owner can still chat while the chat is closed for others. */
+  isOwner?: boolean;
+}
+
+function ChatPanelImpl({ chat, locked, header, isOwner = false }: ChatPanelProps) {
+  const { items, chatClosed, ownerIdentity } = useSyncExternalStore(
+    chat.subscribe,
+    chat.getSnapshot,
+  );
+  const [text, setText] = useState('');
+  const blocked = chatClosed && !isOwner;
+  const input = useRef<HTMLTextAreaElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const stick = useRef(true);
+
+  // The panel being on screen is what "open" means (unread count stops while it is).
+  useEffect(() => {
+    chat.setOpen(true);
+    return () => chat.setOpen(false);
+  }, [chat]);
+
+  useEffect(() => {
+    if (!locked && !blocked) input.current?.focus();
+  }, [locked, blocked]);
+
+  // Follow the newest message unless the reader scrolled up.
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
+  }, [items, locked]);
+
+  function onScroll() {
+    const el = list.current;
+    if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight <= STICK_PX;
+  }
+
+  function send() {
+    const value = text.trim();
+    if (!value || blocked) return;
+    setText('');
+    stick.current = true;
+    chat.send(value).catch(() => undefined); // a failure shows on the message as "Not sent"
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      send();
+    }
+  }
+
+  function insert(emoji: string) {
+    const el = input.current;
+    const start = el?.selectionStart ?? text.length;
+    const end = el?.selectionEnd ?? text.length;
+    const next = (text.slice(0, start) + emoji + text.slice(end)).slice(0, MAX_CHAT_LENGTH);
+    setText(next);
+    const caret = Math.min(start + emoji.length, next.length);
+    requestAnimationFrame(() => {
+      el?.focus();
+      el?.setSelectionRange(caret, caret);
+    });
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      {header}
+      <ul
+        ref={list}
+        onScroll={onScroll}
+        role="log"
+        aria-live="polite"
+        aria-label="Chat messages"
+        className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1 [scrollbar-width:thin]"
+      >
+        {items.length === 0 && <li className="m-auto text-sm text-muted">No messages yet.</li>}
+        {items.map((item) => (
+          <Row key={item.id} item={item} ownerIdentity={ownerIdentity} />
+        ))}
+      </ul>
+      {!locked && (
+        <div className="flex shrink-0 flex-col gap-1">
+          {blocked && (
+            <p role="status" className="text-xs text-muted">
+              The owner closed the chat.
+            </p>
+          )}
+          {chatClosed && isOwner && <p className="text-xs text-muted">Chat is closed for others</p>}
+          <div className="flex items-end gap-2">
+            <textarea
+              ref={input}
+              value={text}
+              onChange={(event) => setText(event.target.value.slice(0, MAX_CHAT_LENGTH))}
+              onKeyDown={onKeyDown}
+              maxLength={MAX_CHAT_LENGTH}
+              rows={1}
+              aria-label="Message everyone"
+              disabled={blocked}
+              placeholder="Message everyone"
+              className="field min-w-0 flex-1 resize-none px-3 py-2 text-sm"
+            />
+            <>
+              <EmojiPicker onPick={insert} disabled={blocked} />
+              <button
+                type="button"
+                onClick={send}
+                disabled={blocked || text.trim() === ''}
+                aria-label="Send message"
+                title="Send message"
+                className="ctl ctl-on h-9 w-9 disabled:opacity-40"
+              >
+                <SendIcon />
+              </button>
+            </>
+          </div>
+          {text.length >= COUNTER_FROM && (
+            <p
+              className={`text-right text-xs ${text.length >= MAX_CHAT_LENGTH ? 'text-warn' : 'text-muted'}`}
+            >
+              {text.length}/{MAX_CHAT_LENGTH}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export const ChatPanel = memo(ChatPanelImpl);

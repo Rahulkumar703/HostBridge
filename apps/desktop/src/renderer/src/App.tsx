@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   acceleratorFromKeyEvent,
   formatAccelerator,
@@ -14,6 +14,8 @@ import type { RoomsApi } from './api/roomsClient';
 import type { AuthSessionApi } from './auth/authSession';
 import { AuthForm } from './components/AuthForm';
 import { CallView } from './components/CallView';
+import { ChatToggle, type SidebarTab } from './components/CallSidebar';
+import { MeetingTimer } from './components/MeetingTimer';
 import { TitleBar } from './components/TitleBar';
 import { JoinForm } from './components/JoinForm';
 import {
@@ -26,10 +28,15 @@ import {
   VideoPlusIcon,
 } from './components/Icons';
 import { isStaged } from './components/layout';
-import { SettingsDialog, type SettingsTab } from './components/SettingsDialog';
+import type { SettingsTab } from './components/SettingsDialog';
 import { describeError } from './realtime/errorMessages';
 import type { CallSessionApi } from './realtime/callSession';
 import type { DeviceKind, VideoResolution } from './realtime/types';
+
+// Settings is not on the first screen, so its code loads when it is first opened.
+const SettingsDialog = lazy(() =>
+  import('./components/SettingsDialog').then((m) => ({ default: m.SettingsDialog })),
+);
 
 const alertClass = 'mt-6 max-w-xl rounded-field border border-danger/50 bg-danger/10 p-4 text-sm';
 
@@ -74,6 +81,7 @@ export default function App({ session, auth, rooms }: AppProps) {
   );
   /** The participants sidebar: null follows the layout (open while something is pinned or shared). */
   const [sidebarChoice, setSidebarChoice] = useState<boolean | null>(null);
+  const [sidebarTab, setSidebarTab] = useState<SidebarTab>('people');
   /** The person pinned to the big tile (video), or null. */
   const [pinnedId, setPinnedId] = useState<string | null>(null);
   const [locked, setLocked] = useState(false);
@@ -118,6 +126,15 @@ export default function App({ session, auth, rooms }: AppProps) {
   const connecting = state.status === 'connecting';
   const staged = isStaged(state, pinnedId);
   const participantsOpen = sidebarChoice ?? staged;
+  /** An icon opens the sidebar on its tab, or closes it when that tab is already showing. */
+  function toggleSidebarTab(tab: SidebarTab) {
+    if (participantsOpen && sidebarTab === tab) {
+      setSidebarChoice(false);
+    } else {
+      setSidebarTab(tab);
+      setSidebarChoice(true);
+    }
+  }
 
   // A hostbridge://join/<code> link only fills in the join screen. It never joins by itself (D-10).
   useEffect(() => {
@@ -171,6 +188,7 @@ export default function App({ session, auth, rooms }: AppProps) {
     if (!inCall) {
       setPinnedId(null);
       setSidebarChoice(null);
+      setSidebarTab('people');
     } else if (pinnedId !== null && !state.participants.some((p) => p.id === pinnedId)) {
       setPinnedId(null);
     }
@@ -300,40 +318,9 @@ export default function App({ session, auth, rooms }: AppProps) {
             <div className="flex items-center gap-3">
               <LogoMark />
               <h1 className="text-lg font-semibold tracking-tight">HostBridge</h1>
+              {inCall && <MeetingTimer chat={session.chat} />}
             </div>
             <div className="flex items-center gap-3 text-sm">
-              {inCall && (
-                <button
-                  type="button"
-                  onClick={() => setLocked(!locked)}
-                  aria-pressed={locked}
-                  aria-label={locked ? 'Unlock view' : 'Lock view'}
-                  title={
-                    locked
-                      ? 'Unlock view (show buttons on hover again)'
-                      : 'Lock view (hide buttons)'
-                  }
-                  className={`ctl h-11 w-11 ${locked ? 'ctl-on' : ''}`}
-                >
-                  <LockIcon open={!locked} />
-                </button>
-              )}
-              {inCall && (staged || state.participants.length > 1) && (
-                <button
-                  type="button"
-                  onClick={() => setSidebarChoice(!participantsOpen)}
-                  aria-expanded={participantsOpen}
-                  aria-label={
-                    participantsOpen
-                      ? 'Hide participants'
-                      : `Show participants (${state.participants.length})`
-                  }
-                  title={participantsOpen ? 'Hide participants' : 'Show participants'}
-                  className={`ctl h-11 w-11 ${participantsOpen ? 'ctl-on' : ''}`}
-                >
-                  <UsersIcon />
-                </button>
-              )}
               {info && (
                 <button
                   type="button"
@@ -356,6 +343,49 @@ export default function App({ session, auth, rooms }: AppProps) {
                   <ShieldIcon off={!info.contentProtection} />
                   <span>{info.contentProtection ? 'Hidden' : 'Visible'}</span>
                 </button>
+              )}
+              {inCall && (
+                <button
+                  type="button"
+                  onClick={() => setLocked(!locked)}
+                  aria-pressed={locked}
+                  aria-label={locked ? 'Unlock view' : 'Lock view'}
+                  title={
+                    locked
+                      ? 'Unlock view (show buttons on hover again)'
+                      : 'Lock view (hide buttons)'
+                  }
+                  className={`ctl h-11 w-11 ${locked ? 'ctl-on' : ''}`}
+                >
+                  <LockIcon open={!locked} />
+                </button>
+              )}
+              {inCall && (staged || state.participants.length > 1) && (
+                <button
+                  type="button"
+                  onClick={() => toggleSidebarTab('people')}
+                  aria-pressed={participantsOpen && sidebarTab === 'people'}
+                  aria-label={
+                    participantsOpen && sidebarTab === 'people'
+                      ? 'Hide participants'
+                      : `Show participants (${state.participants.length})`
+                  }
+                  title={
+                    participantsOpen && sidebarTab === 'people'
+                      ? 'Hide participants'
+                      : 'Show participants'
+                  }
+                  className={`ctl h-11 w-11 ${participantsOpen && sidebarTab === 'people' ? 'ctl-on' : ''}`}
+                >
+                  <UsersIcon />
+                </button>
+              )}
+              {inCall && (
+                <ChatToggle
+                  chat={session.chat}
+                  showing={participantsOpen && sidebarTab === 'chat'}
+                  onClick={() => toggleSidebarTab('chat')}
+                />
               )}
               {account.status === 'signedIn' && account.user ? (
                 <button
@@ -426,12 +456,19 @@ export default function App({ session, auth, rooms }: AppProps) {
               state={state}
               roomCode={roomCode}
               participantsOpen={participantsOpen}
+              sidebarTab={sidebarTab}
+              chat={session.chat}
               pinnedId={pinnedId}
               onPin={setPinnedId}
               locked={locked}
+              owner={
+                ownedCode !== null && ownedCode === roomCode && account.user
+                  ? { code: ownedCode, rooms, getAccessToken: auth.getAccessToken }
+                  : null
+              }
               onToggleMicrophone={() => void session.toggleMicrophone()}
               onToggleCamera={() => void session.toggleCamera()}
-              onStartShare={() => void session.startShare()}
+              onStartShare={(withAudio) => void session.startShare(withAudio)}
               onStopShare={() => void session.stopShare()}
               onWatch={(id) => session.watchShare(id)}
               onUnwatch={(id) => session.unwatchShare(id)}
@@ -522,53 +559,55 @@ export default function App({ session, auth, rooms }: AppProps) {
           )}
 
           {settingsOpen && (
-            <SettingsDialog
-              state={state}
-              inCall={inCall}
-              user={account.user}
-              info={info}
-              initialTab={settingsTab}
-              devices={devices}
-              keymap={{
-                value: keymap,
-                set: (action, accelerator) => window.hostbridge.setShortcut(action, accelerator),
-                onChanged: setKeymap,
-              }}
-              myRooms={
-                account.status === 'signedIn'
-                  ? {
-                      rooms,
-                      getAccessToken: auth.getAccessToken,
-                      currentCode: inCall ? roomCode : null,
-                      onJoin: (code) => void joinOwnRoom(code),
-                      onEndedCurrent: () => void session.leave(),
-                    }
-                  : null
-              }
-              owner={
-                inCall && ownedCode !== null && ownedCode === roomCode && account.user
-                  ? {
-                      code: ownedCode,
-                      selfIdentity: `user:${account.user.id}`,
-                      rooms,
-                      getAccessToken: auth.getAccessToken,
-                      onEnded: () => void session.leave(),
-                    }
-                  : null
-              }
-              onToggleMicrophone={() => void session.toggleMicrophone()}
-              onToggleCamera={() => void session.toggleCamera()}
-              onToggleContentProtection={() => void toggleContentProtection()}
-              onChangeOpacity={(value) => void changeOpacity(value)}
-              onToggleClickThrough={(on) => void toggleClickThrough(on)}
-              clickThroughRefused={clickThroughRefused}
-              clickThroughKey={formatAccelerator(keymap.toggleClickThrough)}
-              onSignOut={() => {
-                setSettingsOpen(false);
-                void leaveAndSignOut();
-              }}
-              onClose={() => setSettingsOpen(false)}
-            />
+            <Suspense fallback={null}>
+              <SettingsDialog
+                state={state}
+                inCall={inCall}
+                user={account.user}
+                info={info}
+                initialTab={settingsTab}
+                devices={devices}
+                keymap={{
+                  value: keymap,
+                  set: (action, accelerator) => window.hostbridge.setShortcut(action, accelerator),
+                  onChanged: setKeymap,
+                }}
+                myRooms={
+                  account.status === 'signedIn'
+                    ? {
+                        rooms,
+                        getAccessToken: auth.getAccessToken,
+                        currentCode: inCall ? roomCode : null,
+                        onJoin: (code) => void joinOwnRoom(code),
+                        onEndedCurrent: () => void session.leave(),
+                      }
+                    : null
+                }
+                owner={
+                  inCall && ownedCode !== null && ownedCode === roomCode && account.user
+                    ? {
+                        code: ownedCode,
+                        selfIdentity: `user:${account.user.id}`,
+                        rooms,
+                        getAccessToken: auth.getAccessToken,
+                        onEnded: () => void session.leave(),
+                      }
+                    : null
+                }
+                onToggleMicrophone={() => void session.toggleMicrophone()}
+                onToggleCamera={() => void session.toggleCamera()}
+                onToggleContentProtection={() => void toggleContentProtection()}
+                onChangeOpacity={(value) => void changeOpacity(value)}
+                onToggleClickThrough={(on) => void toggleClickThrough(on)}
+                clickThroughRefused={clickThroughRefused}
+                clickThroughKey={formatAccelerator(keymap.toggleClickThrough)}
+                onSignOut={() => {
+                  setSettingsOpen(false);
+                  void leaveAndSignOut();
+                }}
+                onClose={() => setSettingsOpen(false)}
+              />
+            </Suspense>
           )}
         </main>
       </div>

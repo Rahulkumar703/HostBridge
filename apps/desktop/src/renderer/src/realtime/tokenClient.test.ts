@@ -41,6 +41,15 @@ describe('fetchToken', () => {
     });
   });
 
+  it('reports the API error code of a rejection', async () => {
+    const fetchFn = vi.fn(async () => json({ error: { code: 'room_locked', message: 'x' } }, 403));
+    await expect(fetchToken({ ...base, fetchFn })).rejects.toMatchObject({
+      status: 403,
+      code: 'room_locked',
+    });
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+
   it('does not retry when the server rejects the request (4xx)', async () => {
     const fetchFn = vi.fn(async () => json({ error: { code: 'invalid_request' } }, 400));
     const sleep = vi.fn(async () => undefined);

@@ -96,7 +96,13 @@ test.describe('several screen shares in one room (up to 4 app instances)', () =>
     // Fourth sharer (Carol) must not end up sharing: refused by the client or revoked by the server.
     await cp.getByRole('button', { name: 'Share screen' }).dispatchEvent('click');
     const picker = cp.getByRole('dialog', { name: 'Choose what to share' });
-    if (await picker.isVisible().catch(() => false)) {
+    // The picker opens a moment after the click; wait for it (or for an immediate refusal).
+    await expect(
+      picker.or(cp.getByRole('alert').filter({ hasText: /Three people/ })).first(),
+    ).toBeVisible({
+      timeout: 15_000,
+    });
+    if (await picker.isVisible()) {
       await picker.locator('ul button').first().click();
     }
     // Generous window: server enforcement arrives through the LiveKit webhook.

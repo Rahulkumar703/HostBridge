@@ -19,10 +19,10 @@ const getApiUrl = () => (apiUrl ??= window.hostbridge.getConfig().then((config) 
 // refresh token is kept encrypted by the main process; the access token only in memory.
 const session = new CallSession({ createRoom: createLiveKitRoom, fetchToken });
 const auth = new AuthSession({
-  getApiUrl,
   store: {
-    save: (token) => window.hostbridge.saveRefreshToken(token),
-    load: () => window.hostbridge.loadRefreshToken(),
+    login: (email, password) => window.hostbridge.login(email, password),
+    register: (email, password, name) => window.hostbridge.register(email, password, name),
+    refresh: () => window.hostbridge.refreshSession(),
     clear: () => window.hostbridge.clearRefreshToken(),
   },
 });

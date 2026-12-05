@@ -1,0 +1,280 @@
+import {
+  CHAT_TOPIC,
+  cleanChatText,
+  decodeChatMessage,
+  encodeChatMessage,
+  parseMeetingMetadata,
+} from '@hostbridge/shared';
+import { log } from '../log';
+import type { CallChat, ChatItem, ChatSnapshot, RoomLike } from './types';
+
+export const CHAT_MAX_ITEMS = 200;
+export const CHAT_RATE_LIMIT = { messages: 5, windowMs: 5000 } as const;
+
+/** The part of the room the chat needs. */
+export type ChatRoom = Pick<
+  RoomLike,
+  | 'sendData'
+  | 'onData'
+  | 'onPresence'
+  | 'joinTimes'
+  | 'joiners'
+  | 'metadata'
+  | 'onMetadata'
+  | 'snapshotParticipants'
+>;
+
+interface Started {
+  name: string;
+  at: number;
+  /** From the room metadata (final), or guessed from the earliest person present. */
+  fromMetadata: boolean;
+}
+
+/**
+ * In-call chat state (ADR-0015). Memory only: cleared by reset() on join and leave, no history for
+ * late joiners. Works with useSyncExternalStore: getSnapshot keeps its reference until a change.
+ */
+export class ChatStore implements CallChat {
+  private items: ChatItem[] = [];
+  private unread = 0;
+  private open = false;
+  private start: number | null = null;
+  private started: Started | null = null;
+  /** null until the first valid metadata is read: the first reading never adds a line. */
+  private chatClosed: boolean | null = null;
+  private ownerIdentity: string | null = null;
+  private snapshot: ChatSnapshot = {
+    items: [],
+    unread: 0,
+    chatClosed: false,
+    ownerIdentity: null,
+    meetingStartedAt: null,
+  };
+  private readonly listeners = new Set<() => void>();
+  private room: ChatRoom | null = null;
+  private detachers: Array<() => void> = [];
+  private nextId = 0;
+  private readonly recent = new Map<string, number[]>();
+  private dropped = 0;
+
+  constructor(private readonly now: () => number = Date.now) {}
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  getSnapshot = (): ChatSnapshot => this.snapshot;
+
+  setOpen = (open: boolean): void => {
+    if (this.open === open) return;
+    this.open = open;
+    if (open && this.unread > 0) {
+      this.unread = 0;
+      this.publish();
+    }
+  };
+
+  /** Starts listening to a connected room. `seedPresent` lists the people already there. */
+  attach(room: ChatRoom, seedPresent = true): void {
+    this.detach();
+    this.room = room;
+    if (seedPresent) {
+      for (const p of room.snapshotParticipants()) {
+        if (!p.isLocal) this.add({ id: this.id(), kind: 'present', name: p.name });
+      }
+    }
+    this.updateStart(room.joinTimes());
+    this.start ??= this.now();
+    this.updateFallback(room);
+    this.applyMetadata(room.metadata());
+    this.detachers.push(
+      room.onMetadata((raw) => {
+        if (this.applyMetadata(raw)) this.publish();
+      }),
+      room.onData((topic, bytes, sender) => this.receive(topic, bytes, sender)),
+      room.onPresence((event) => {
+        this.updateStart(room.joinTimes());
+        this.updateStart(event.joinedAt === null ? [] : [event.joinedAt]);
+        this.updateFallback(room);
+        const at = event.kind === 'joined' ? (event.joinedAt ?? this.now()) : this.now();
+        this.add({ id: this.id(), kind: event.kind, name: event.name, at });
+      }),
+    );
+    this.publish();
+  }
+
+  /** Stops listening (the items stay, so the panel does not blink during a reconnect). */
+  detach(): void {
+    for (const stop of this.detachers) stop();
+    this.detachers = [];
+    this.room = null;
+  }
+
+  /** Forgets everything: on join and on leave. */
+  reset(): void {
+    this.detach();
+    this.items = [];
+    this.unread = 0;
+    this.start = null;
+    this.started = null;
+    this.chatClosed = null;
+    this.ownerIdentity = null;
+    this.recent.clear();
+    this.dropped = 0;
+    this.publish();
+  }
+
+  send = async (text: string): Promise<void> => {
+    const clean = cleanChatText(text);
+    if (clean === '') return;
+    const local = this.room?.snapshotParticipants().find((p) => p.isLocal);
+    const blocked = this.chatClosed === true && local?.id !== this.ownerIdentity;
+    const base = {
+      id: this.id(),
+      kind: 'message' as const,
+      senderId: local?.id ?? 'local',
+      senderName: local?.name ?? 'You',
+      isLocal: true,
+      text: clean,
+      at: this.now(),
+    };
+    const bytes = encodeChatMessage(clean);
+    const room = this.room;
+    if (!bytes || !room || blocked) {
+      this.add({ ...base, failed: true });
+      return;
+    }
+    try {
+      await room.sendData(CHAT_TOPIC, bytes);
+    } catch {
+      log.warn('chat', 'send failed');
+      this.add({ ...base, failed: true, at: this.now() });
+      return;
+    }
+    if (this.room !== room) return; // left while sending
+    this.add({ ...base, at: this.now() });
+  };
+
+  private receive(
+    topic: string | undefined,
+    bytes: Uint8Array,
+    sender: { id: string; name: string },
+  ): void {
+    if (topic !== CHAT_TOPIC) return;
+    // Defence in depth: while the owner has the chat closed, only the owner's messages count.
+    if (this.chatClosed === true && sender.id !== this.ownerIdentity) return;
+    if (!this.allow(sender.id)) return;
+    const text = decodeChatMessage(bytes);
+    if (text === null) return;
+    this.add({
+      id: this.id(),
+      kind: 'message',
+      senderId: sender.id,
+      senderName: sender.name || 'Guest',
+      isLocal: false,
+      text,
+      at: this.now(),
+    });
+  }
+
+  /** At most 5 messages per sender per 5 seconds; the rest are dropped and only counted. */
+  private allow(senderId: string): boolean {
+    const now = this.now();
+    const times = (this.recent.get(senderId) ?? []).filter(
+      (t) => now - t < CHAT_RATE_LIMIT.windowMs,
+    );
+    if (times.length >= CHAT_RATE_LIMIT.messages) {
+      this.recent.set(senderId, times);
+      this.dropped += 1;
+      if (this.dropped === 1 || this.dropped % 25 === 0) {
+        log.warn('chat', 'messages dropped (rate limit)', { dropped: this.dropped });
+      }
+      return false;
+    }
+    times.push(now);
+    this.recent.set(senderId, times);
+    return true;
+  }
+
+  /** The start is the earliest known join and never moves later. */
+  private updateStart(times: readonly number[]): void {
+    const earliest = Math.min(...times.filter((t) => Number.isFinite(t)));
+    if (!Number.isFinite(earliest)) return;
+    this.start = this.start === null ? earliest : Math.min(this.start, earliest);
+  }
+
+  /**
+   * Reads the room metadata (invalid or empty text changes nothing). Who started the meeting
+   * is taken once; "chat closed" and the owner follow every change, with a system line when
+   * the chat state changes after it was first known. Returns true when something changed.
+   */
+  private applyMetadata(raw: string): boolean {
+    const meta = parseMeetingMetadata(raw);
+    if (!meta) return false;
+    let changed = false;
+    if (
+      !this.started?.fromMetadata &&
+      meta.startedBy !== undefined &&
+      meta.startedAt !== undefined
+    ) {
+      this.started = { name: meta.startedBy, at: meta.startedAt, fromMetadata: true };
+      changed = true;
+    }
+    const owner = meta.ownerIdentity ?? this.ownerIdentity;
+    if (owner !== this.ownerIdentity) {
+      this.ownerIdentity = owner;
+      changed = true;
+    }
+    const closed = meta.chatClosed === true;
+    if (closed !== this.chatClosed) {
+      const before = this.chatClosed;
+      this.chatClosed = closed;
+      changed = true;
+      if (before !== null) {
+        // add() publishes by itself.
+        this.add({ id: this.id(), kind: closed ? 'chat-closed' : 'chat-opened', at: this.now() });
+      }
+    }
+    return changed;
+  }
+
+  /** Without metadata: the earliest person present, never replaced by a later one. */
+  private updateFallback(room: ChatRoom): void {
+    if (this.started?.fromMetadata) return;
+    for (const { name, joinedAt } of room.joiners()) {
+      if (!Number.isFinite(joinedAt)) continue;
+      if (!this.started || joinedAt < this.started.at) {
+        this.started = { name: name || 'Guest', at: joinedAt, fromMetadata: false };
+      }
+    }
+  }
+
+  private id(): string {
+    return `c${++this.nextId}`;
+  }
+
+  private add(item: ChatItem): void {
+    this.items = [...this.items, item].slice(-CHAT_MAX_ITEMS);
+    if (item.kind === 'message' && !item.isLocal && !this.open) this.unread += 1;
+    this.publish();
+  }
+
+  private publish(): void {
+    const started = this.started;
+    this.snapshot = {
+      // One "started" line at the top, never duplicated and not counted in the 200 limit.
+      items: started
+        ? [{ id: 'started', kind: 'started', name: started.name, at: started.at }, ...this.items]
+        : this.items,
+      unread: this.unread,
+      chatClosed: this.chatClosed === true,
+      ownerIdentity: this.ownerIdentity,
+      meetingStartedAt: started?.at ?? this.start,
+    };
+    for (const listener of [...this.listeners]) listener();
+  }
+}

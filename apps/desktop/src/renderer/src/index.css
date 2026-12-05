@@ -26,9 +26,14 @@
   --color-danger: #ff5a52;
   --color-warn: #ffb020;
   --color-ok: #5fd39a;
+  /* Pure black, only for letterboxing a full-window video and for dimming overlays. */
+  --color-video: #000;
+  --color-scrim: #000;
 
   --radius-card: 1.5rem;
   --radius-field: 1rem;
+  /* Video tiles: slightly tighter than a card so they sit inside the grid gap. */
+  --radius-tile: 1.25rem;
 
   /* Raised (neopop) surface: light edge top-left, deep shadow bottom-right. */
   --shadow-raised:

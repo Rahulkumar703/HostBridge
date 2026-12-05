@@ -1,13 +1,20 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { useDialog } from '../hooks/useDialog';
+import { useTabKeys } from '../hooks/useTabKeys';
 import type { AppInfo } from '@hostbridge/shared';
 import type { RoomsApi } from '../api/roomsClient';
 import type { CallState, DeviceKind, DeviceLists, VideoResolution } from '../realtime/types';
 import type { Keymap, KeymapAction, SetShortcutResult } from '@hostbridge/shared';
 import { CloseIcon } from './Icons';
-import { KeyMapping } from './KeyMapping';
 import { Dropdown, type DropdownOption } from './Dropdown';
 import { MyRooms } from './MyRooms';
-import { OwnerPanel } from './OwnerPanel';
+
+const KeyMapping = lazy(() =>
+  import('./KeyMapping').then((module) => ({ default: module.KeyMapping })),
+);
+const OwnerPanel = lazy(() =>
+  import('./OwnerPanel').then((module) => ({ default: module.OwnerPanel })),
+);
 
 export type SettingsTab =
   'audio' | 'video' | 'window' | 'privacy' | 'profile' | 'myrooms' | 'room' | 'keys' | 'about';
@@ -93,6 +100,8 @@ function Switch({
   );
 }
 
+const settingsTabDomId = (id: SettingsTab) => `settings-tab-${id}`;
+
 /** Every device list starts with the system default. */
 function withDefault(devices: DropdownOption[] = []): DropdownOption[] {
   return [{ id: 'default', label: 'System default' }, ...devices];
@@ -136,6 +145,19 @@ export function SettingsDialog({
 }: SettingsDialogProps) {
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [lists, setLists] = useState<DeviceLists | null>(null);
+  // Always on top lives in the main process (saved there); this page only shows and changes it.
+  const [alwaysOnTop, setAlwaysOnTop] = useState<boolean | null>(null);
+  useEffect(() => {
+    let current = true;
+    void window.hostbridge
+      .getAlwaysOnTop()
+      .then((on) => current && setAlwaysOnTop(on))
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, []);
+  const dialog = useDialog<HTMLDivElement>(onClose);
 
   useEffect(() => {
     let cancelled = false;
@@ -152,14 +174,6 @@ export function SettingsDialog({
     };
   }, [devices]);
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
   const tabs: Array<{ id: SettingsTab; label: string }> = [
     { id: 'audio', label: 'Audio' },
     { id: 'video', label: 'Video' },
@@ -172,12 +186,17 @@ export function SettingsDialog({
     { id: 'about', label: 'About' },
   ];
 
+  const tabIds = tabs.map((item) => item.id);
+  const onTabKeys = useTabKeys(tabIds, tab, setTab, settingsTabDomId, false);
+
   return (
     <div
+      ref={dialog.ref}
+      {...dialog.props}
       role="dialog"
       aria-modal="true"
       aria-label="Settings"
-      className="fixed inset-x-0 top-9 bottom-0 z-50 grid place-items-center bg-black/70 p-3 backdrop-blur-sm sm:p-6"
+      className="fixed inset-x-0 top-9 bottom-0 z-50 grid place-items-center bg-scrim/70 p-3 backdrop-blur-sm sm:p-6"
     >
       <div className="card grid h-[min(34rem,100%)] w-full max-w-4xl animate-rise grid-cols-1 grid-rows-[auto_minmax(0,1fr)] overflow-hidden md:grid-cols-[13rem_1fr] md:grid-rows-1">
         <nav
@@ -185,14 +204,20 @@ export function SettingsDialog({
           className="grid content-start gap-1 border-b border-line p-2 md:border-r md:border-b-0 md:p-4"
         >
           <p className="eyebrow hidden px-3 pt-2 pb-4 md:block">Settings</p>
-          <div role="tablist" className="flex gap-1 overflow-x-auto [scrollbar-width:none] md:grid">
+          <div
+            role="tablist"
+            aria-label="Settings pages"
+            onKeyDown={onTabKeys}
+            className="flex gap-1 overflow-x-auto [scrollbar-width:none] md:grid"
+          >
             {tabs.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 role="tab"
-                id={`settings-tab-${item.id}`}
+                id={settingsTabDomId(item.id)}
                 aria-selected={tab === item.id}
+                tabIndex={tab === item.id ? 0 : -1}
                 aria-controls="settings-panel"
                 onClick={() => setTab(item.id)}
                 className={`shrink-0 rounded-field px-3 py-2 text-left whitespace-nowrap transition md:py-2.5 ${tab === item.id ? 'bg-surface-2 font-semibold text-accent shadow-raised' : 'text-muted hover:text-fg'}`}
@@ -303,6 +328,17 @@ export function SettingsDialog({
                 </p>
               </div>
               <Switch
+                label="Always on top"
+                hint="Keeps HostBridge above other windows."
+                on={alwaysOnTop ?? true}
+                onChange={() =>
+                  void window.hostbridge
+                    .setAlwaysOnTop(!(alwaysOnTop ?? true))
+                    .then(setAlwaysOnTop)
+                    .catch(() => undefined)
+                }
+              />
+              <Switch
                 label="Click through the window"
                 hint="Mouse clicks go to the window behind it. Always off when the app starts."
                 on={info?.clickThrough ?? false}
@@ -356,22 +392,24 @@ export function SettingsDialog({
 
           {tab === 'myrooms' && myRooms && <MyRooms {...myRooms} />}
 
-          {tab === 'room' && owner && (
-            <OwnerPanel
-              code={owner.code}
-              selfIdentity={owner.selfIdentity}
-              rooms={owner.rooms}
-              getAccessToken={owner.getAccessToken}
-              onEnded={() => {
-                owner.onEnded();
-                onClose();
-              }}
-            />
-          )}
+          <Suspense fallback={<p className="text-muted">Loading…</p>}>
+            {tab === 'room' && owner && (
+              <OwnerPanel
+                code={owner.code}
+                selfIdentity={owner.selfIdentity}
+                rooms={owner.rooms}
+                getAccessToken={owner.getAccessToken}
+                onEnded={() => {
+                  owner.onEnded();
+                  onClose();
+                }}
+              />
+            )}
 
-          {tab === 'keys' && (
-            <KeyMapping keymap={keymap.value} set={keymap.set} onChanged={keymap.onChanged} />
-          )}
+            {tab === 'keys' && (
+              <KeyMapping keymap={keymap.value} set={keymap.set} onChanged={keymap.onChanged} />
+            )}
+          </Suspense>
 
           {tab === 'about' && (
             <dl>
@@ -379,6 +417,15 @@ export function SettingsDialog({
               <Row term="Platform">{info?.platform ?? '…'}</Row>
               <Row term="Hidden from screen capture">
                 {info ? (info.contentProtection ? 'On' : 'Off') : '…'}
+              </Row>
+              <Row term="Problem report">
+                <button
+                  type="button"
+                  onClick={() => void window.hostbridge.openLogs().catch(() => undefined)}
+                  className="btn btn-secondary"
+                >
+                  Open logs folder
+                </button>
               </Row>
             </dl>
           )}

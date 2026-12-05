@@ -1,9 +1,58 @@
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
+import { useOnScreen, useTrackAttach } from '../hooks/useTrackAttach';
 import type { ParticipantView } from '../realtime/types';
 import { ExpandIcon, PinIcon, ScreenIcon } from './Icons';
 
+/** The owner's Remove button on a tile, with a confirmation before anything happens. */
+function RemoveControl({ name, onRemove }: { name: string; onRemove(): void }) {
+  const [confirming, setConfirming] = useState(false);
+  if (!confirming) {
+    return (
+      <button
+        type="button"
+        onClick={() => setConfirming(true)}
+        aria-label={`Remove ${name}`}
+        title="Remove from the room"
+        className="absolute right-2 bottom-2 z-10 rounded-full bg-scrim/70 px-2.5 py-1 text-xs font-semibold text-danger opacity-0 backdrop-blur transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
+      >
+        Remove
+      </button>
+    );
+  }
+  return (
+    <div
+      role="alertdialog"
+      aria-label={`Remove ${name}?`}
+      className="absolute inset-0 z-20 grid place-content-center justify-items-center gap-2 bg-scrim/85 p-2 text-center"
+    >
+      <p className="text-xs">Remove {name} from the room?</p>
+      <div className="flex gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            setConfirming(false);
+            onRemove();
+          }}
+          aria-label={`Yes, remove ${name}`}
+          className="btn btn-danger px-3 py-1 text-xs"
+        >
+          Yes, remove
+        </button>
+        <button
+          type="button"
+          autoFocus
+          onClick={() => setConfirming(false)}
+          className="btn btn-secondary px-3 py-1 text-xs"
+        >
+          Keep
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /** Fills the window below the title bar with no border, radius or chrome while maximized. */
-const MAXIMIZED = 'fixed inset-x-0 top-9 bottom-0 z-30 !rounded-none !border-0 bg-black';
+const MAXIMIZED = 'fixed inset-x-0 top-9 bottom-0 z-30 !rounded-none !border-0 bg-video';
 
 function PinButton({
   name,
@@ -21,7 +70,7 @@ function PinButton({
       aria-pressed={pinned}
       aria-label={pinned ? `Unpin ${name}` : `Pin ${name}`}
       title={pinned ? 'Unpin' : 'Pin to the big tile'}
-      className={`absolute top-2 right-12 z-10 grid h-9 w-9 place-items-center rounded-full backdrop-blur transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 ${pinned ? 'bg-accent text-accent-ink opacity-100' : 'bg-black/60 text-fg opacity-0'}`}
+      className={`absolute top-2 right-12 z-10 grid h-9 w-9 place-items-center rounded-full backdrop-blur transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 ${pinned ? 'bg-accent text-accent-ink opacity-100' : 'bg-scrim/60 text-fg opacity-0'}`}
     >
       <PinIcon off={pinned} />
     </button>
@@ -35,45 +84,77 @@ function ExpandButton({ maximized, onToggle }: { maximized: boolean; onToggle():
       onClick={onToggle}
       aria-label={maximized ? 'Exit full window' : 'Full window'}
       title={maximized ? 'Exit full window' : 'Full window'}
-      className="absolute top-2 right-2 z-10 grid h-9 w-9 place-items-center rounded-full bg-black/60 text-fg opacity-0 backdrop-blur transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
+      className="absolute top-2 right-2 z-10 grid h-9 w-9 place-items-center rounded-full bg-scrim/60 text-fg opacity-0 backdrop-blur transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
     >
       <ExpandIcon shrink={maximized} />
     </button>
   );
 }
 
-export function VideoTile({
+interface VideoTileProps {
+  participant: ParticipantView;
+  /** Shows a Pin button (hover) that puts this person on the big tile. */
+  canPin?: boolean;
+  pinned?: boolean;
+  /** Pin this person, or `null` to unpin. Must be stable (see CallView). */
+  onPin?: (participantId: string | null) => void;
+  /** The name label is not shown while the view is locked. */
+  hideLabel?: boolean;
+  maximized?: boolean;
+  onToggleMaximize?: (participantId: string) => void;
+  /** Small square tile for the strip under a pinned screen share. */
+  compact?: boolean;
+  /** Set when this person is sharing: clicking the tile pins (or unpins) their screen. */
+  canShare?: boolean;
+  onToggleShare?: (participant: ParticipantView) => void;
+  /** Owner only: shows a Remove button (hover and focus) that asks first. Must be stable. */
+  onRemove?: (participantId: string) => void;
+}
+
+/** Only what a tile draws decides a re-render; a new participant object with the same content does not. */
+function sameProps(a: VideoTileProps, b: VideoTileProps): boolean {
+  const x = a.participant;
+  const y = b.participant;
+  return (
+    x.id === y.id &&
+    x.name === y.name &&
+    x.isLocal === y.isLocal &&
+    x.videoTrack === y.videoTrack &&
+    x.shareAvailable === y.shareAvailable &&
+    x.shareTrack === y.shareTrack &&
+    x.connectionLost === y.connectionLost &&
+    a.canPin === b.canPin &&
+    a.pinned === b.pinned &&
+    a.onPin === b.onPin &&
+    a.hideLabel === b.hideLabel &&
+    a.maximized === b.maximized &&
+    a.onToggleMaximize === b.onToggleMaximize &&
+    a.compact === b.compact &&
+    a.canShare === b.canShare &&
+    a.onToggleShare === b.onToggleShare &&
+    a.onRemove === b.onRemove
+  );
+}
+
+function VideoTileView({
   participant,
   compact = false,
   maximized = false,
   onToggleMaximize,
-  share,
+  canShare = false,
+  onToggleShare,
   hideLabel = false,
-  pin,
-}: {
-  participant: ParticipantView;
-  /** Shows a Pin button (hover) that puts this person on the big tile. */
-  pin?: { pinned: boolean; onToggle(): void };
-  /** The name label is not shown while the view is locked. */
-  hideLabel?: boolean;
-  maximized?: boolean;
-  onToggleMaximize?: () => void;
-  /** Small square tile for the strip under a pinned screen share. */
-  compact?: boolean;
-  /** Set when this person is sharing: clicking the tile pins (or unpins) their screen. */
-  share?: { watching: boolean; onToggle(): void };
-}) {
+  canPin = false,
+  pinned = false,
+  onPin,
+  onRemove,
+}: VideoTileProps) {
+  const figureRef = useRef<HTMLElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const track = participant.videoTrack;
-
-  useEffect(() => {
-    const element = videoRef.current;
-    if (!element || !track) return;
-    track.attach(element);
-    return () => {
-      track.detach(element);
-    };
-  }, [track]);
+  const visible = useOnScreen(figureRef);
+  useTrackAttach(track, videoRef, visible);
+  const watching = participant.shareTrack !== null;
 
   // Your own tile starts with "Your video", which no label of someone else can start with, so a
   // participant cannot pass as you to a screen reader by putting "(you)" in their name.
@@ -83,8 +164,9 @@ export function VideoTile({
 
   return (
     <figure
+      ref={figureRef}
       aria-label={label}
-      className={`group card overflow-hidden rounded-[1.25rem] ${maximized ? MAXIMIZED : `relative ${compact ? 'h-24 w-full shrink-0' : 'h-full min-h-0 w-full'}`}`}
+      className={`group card overflow-hidden rounded-tile ${maximized ? MAXIMIZED : `relative ${compact ? 'aspect-video w-full shrink-0' : 'h-full min-h-0 w-full'}`}`}
     >
       {track ? (
         <video
@@ -103,34 +185,51 @@ export function VideoTile({
           </span>
         </div>
       )}
-      {share && !maximized && (
+      {participant.connectionLost && (
+        <div
+          role="status"
+          className="absolute inset-0 z-[8] grid place-items-center bg-scrim/50 backdrop-blur-md"
+        >
+          <span className="pill border-warn text-warn">Reconnecting…</span>
+        </div>
+      )}
+      {canShare && onToggleShare && !maximized && (
         <>
           <button
             type="button"
-            onClick={share.onToggle}
-            aria-pressed={share.watching}
+            onClick={() => onToggleShare(participant)}
+            aria-pressed={watching}
             aria-label={
-              share.watching
-                ? `Hide ${participant.name}'s screen`
-                : `Watch ${participant.name}'s screen`
+              watching ? `Hide ${participant.name}'s screen` : `Watch ${participant.name}'s screen`
             }
-            title={share.watching ? 'Hide this screen' : 'Show this screen'}
-            className="absolute inset-0 z-[5] cursor-pointer rounded-[1.25rem]"
+            title={watching ? 'Hide this screen' : 'Show this screen'}
+            className="absolute inset-0 z-[5] cursor-pointer rounded-tile"
           />
           <span
             aria-hidden
-            className={`pointer-events-none absolute top-2 left-2 z-[6] flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-semibold ${share.watching ? 'bg-accent text-accent-ink' : 'bg-black/70 text-accent'}`}
+            className={`pointer-events-none absolute top-2 left-2 z-[6] flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-semibold ${watching ? 'bg-accent text-accent-ink' : 'bg-scrim/70 text-accent'}`}
           >
             <ScreenIcon />
-            {compact ? '' : share.watching ? 'Showing' : 'Sharing'}
+            {compact ? '' : watching ? 'Showing' : 'Sharing'}
           </span>
         </>
       )}
-      {pin && <PinButton name={participant.name} pinned={pin.pinned} onToggle={pin.onToggle} />}
-      {onToggleMaximize && <ExpandButton maximized={maximized} onToggle={onToggleMaximize} />}
+      {canPin && onPin && (
+        <PinButton
+          name={participant.name}
+          pinned={pinned}
+          onToggle={() => onPin(pinned ? null : participant.id)}
+        />
+      )}
+      {onRemove && !participant.isLocal && !maximized && (
+        <RemoveControl name={participant.name} onRemove={() => onRemove(participant.id)} />
+      )}
+      {onToggleMaximize && (
+        <ExpandButton maximized={maximized} onToggle={() => onToggleMaximize(participant.id)} />
+      )}
       {!hideLabel && (
         <figcaption
-          className={`absolute rounded-full bg-black/60 font-medium backdrop-blur ${compact ? 'right-2 bottom-2 left-2 truncate px-2 py-0.5 text-xs' : 'bottom-3 left-3 px-3 py-1 text-sm'}`}
+          className={`absolute rounded-full bg-scrim/60 font-medium backdrop-blur ${compact ? 'bottom-2 left-2 max-w-[calc(100%-1rem)] truncate px-2 py-0.5 text-xs' : 'bottom-3 left-3 px-3 py-1 text-sm'}`}
         >
           {participant.name}
           {/* "(you)" is its own styled element, so another person cannot fake it with their name. */}
@@ -140,6 +239,8 @@ export function VideoTile({
     </figure>
   );
 }
+
+export const VideoTile = memo(VideoTileView, sameProps);
 
 /** Plays a remote participant's audio. Renders nothing visible. */
 export function RemoteAudio({ participant }: { participant: ParticipantView }) {
@@ -159,7 +260,7 @@ export function RemoteAudio({ participant }: { participant: ParticipantView }) {
 }
 
 /** A watched screen share. Only rendered while the viewer chose Watch, so nothing is decoded otherwise. */
-export function ShareTile({
+function ShareTileView({
   participant,
   onUnwatch,
   maximized = false,
@@ -167,28 +268,29 @@ export function ShareTile({
   onToggleMaximize,
 }: {
   participant: ParticipantView;
-  onUnwatch(): void;
+  onUnwatch(participantId: string): void;
   /** The text button fades with the control bar (false while idle). */
   showControls?: boolean;
   maximized?: boolean;
-  onToggleMaximize?: () => void;
+  onToggleMaximize?: (participantId: string) => void;
 }) {
+  const figureRef = useRef<HTMLElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const soundRef = useRef<HTMLAudioElement>(null);
   const track = participant.shareTrack;
+  const soundTrack = participant.shareAudioTrack;
 
-  useEffect(() => {
-    const element = videoRef.current;
-    if (!element || !track) return;
-    track.attach(element);
-    return () => {
-      track.detach(element);
-    };
-  }, [track]);
+  const visible = useOnScreen(figureRef);
+  useTrackAttach(track, videoRef, visible);
+
+  // The computer sound of the share plays only while the share is watched.
+  useTrackAttach(soundTrack, soundRef, true);
 
   return (
     <figure
+      ref={figureRef}
       aria-label={`Screen share of ${participant.name}`}
-      className={`group card overflow-hidden rounded-[1.25rem] ${maximized ? MAXIMIZED : 'relative h-full min-h-0 w-full'}`}
+      className={`group card overflow-hidden rounded-tile ${maximized ? MAXIMIZED : 'relative h-full min-h-0 w-full'}`}
     >
       <video
         ref={videoRef}
@@ -197,15 +299,26 @@ export function ShareTile({
         muted
         className={`h-full w-full ${maximized ? 'object-cover' : 'object-contain'}`}
       />
-      {onToggleMaximize && <ExpandButton maximized={maximized} onToggle={onToggleMaximize} />}
+      {soundTrack && (
+        <audio ref={soundRef} autoPlay data-testid={`share-audio-${participant.id}`} />
+      )}
+      {onToggleMaximize && (
+        <ExpandButton maximized={maximized} onToggle={() => onToggleMaximize(participant.id)} />
+      )}
       <figcaption
-        className={`absolute bottom-3 left-3 flex items-center gap-3 rounded-full bg-black/60 px-3 py-1 text-sm backdrop-blur transition-opacity duration-300 focus-within:opacity-100 ${showControls ? 'opacity-100' : 'opacity-0'}`}
+        className={`absolute bottom-3 left-3 flex items-center gap-3 rounded-full bg-scrim/60 px-3 py-1 text-sm backdrop-blur transition-opacity duration-300 focus-within:opacity-100 ${showControls ? 'opacity-100' : 'opacity-0'}`}
       >
         {participant.name}&apos;s screen
-        <button type="button" onClick={onUnwatch} className="font-semibold text-accent">
+        <button
+          type="button"
+          onClick={() => onUnwatch(participant.id)}
+          className="font-semibold text-accent"
+        >
           Stop watching
         </button>
       </figcaption>
     </figure>
   );
 }
+
+export const ShareTile = memo(ShareTileView);

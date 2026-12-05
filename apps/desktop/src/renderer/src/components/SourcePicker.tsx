@@ -1,9 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CaptureSource } from '@hostbridge/shared';
+import { useDialog } from '../hooks/useDialog';
+import { useTabKeys } from '../hooks/useTabKeys';
 
 interface SourcePickerProps {
-  /** Called after the person chose a source and the one-time selection was stored. */
-  onChosen(): void;
+  /**
+   * Called after the person chose a source and the one-time selection was stored.
+   * `withAudio` is the state of the "Share computer sound" switch (on by default).
+   */
+  onChosen(withAudio: boolean): void;
   onClose(): void;
 }
 
@@ -13,6 +18,9 @@ const PREVIEW_RETRY_MS = 2000;
 const MAX_PREVIEW_RETRIES = 3;
 
 type PickerTab = CaptureSource['kind'];
+
+const TAB_IDS = ['screen', 'window'] as const;
+const tabDomId = (id: PickerTab) => `share-tab-${id}`;
 
 const TABS: Array<{ id: PickerTab; label: string; empty: string }> = [
   { id: 'screen', label: 'Entire screen', empty: 'No screens were found.' },
@@ -32,8 +40,12 @@ export function SourcePicker({ onChosen, onClose }: SourcePickerProps) {
   /** Pressing Refresh asks main for the list again (a window opened or restored since). */
   const [reload, setReload] = useState(0);
   const autoRetries = useRef(0);
+  const dialog = useDialog<HTMLDivElement>(onClose);
+  const onTabKeys = useTabKeys(TAB_IDS, tab, setTab, tabDomId);
   /** No window preview could be taken, even after looking again. */
   const [noPreviews, setNoPreviews] = useState(false);
+  /** Computer sound is shared by default; the person can switch it off before sharing. */
+  const [withAudio, setWithAudio] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
@@ -72,7 +84,7 @@ export function SourcePicker({ onChosen, onClose }: SourcePickerProps) {
   async function choose(id: string) {
     try {
       const ok = await window.hostbridge.selectCaptureSource(id);
-      if (ok) onChosen();
+      if (ok) onChosen(withAudio);
       else setFailed(true);
     } catch {
       setFailed(true);
@@ -81,10 +93,12 @@ export function SourcePicker({ onChosen, onClose }: SourcePickerProps) {
 
   return (
     <div
+      ref={dialog.ref}
+      {...dialog.props}
       role="dialog"
       aria-modal="true"
       aria-label="Choose what to share"
-      className="fixed inset-x-0 top-9 bottom-0 z-50 grid place-items-center bg-black/70 p-3 backdrop-blur-sm sm:p-6"
+      className="fixed inset-x-0 top-9 bottom-0 z-50 grid place-items-center bg-scrim/70 p-3 backdrop-blur-sm sm:p-6"
     >
       <div className="card grid max-h-full w-full max-w-3xl animate-rise gap-4 overflow-y-auto p-4 [scrollbar-width:none] sm:p-6">
         <div className="flex items-center justify-between gap-4">
@@ -92,7 +106,7 @@ export function SourcePicker({ onChosen, onClose }: SourcePickerProps) {
             <p className="eyebrow">Share</p>
             <h3 className="text-2xl font-semibold tracking-tight">Choose what to share</h3>
           </div>
-          <button type="button" onClick={onClose} className="btn btn-secondary">
+          <button type="button" onClick={onClose} className="btn btn-secondary" data-autofocus>
             Cancel
           </button>
         </div>
@@ -108,7 +122,12 @@ export function SourcePicker({ onChosen, onClose }: SourcePickerProps) {
           <p className="text-muted">Looking for screens and windows…</p>
         )}
         <div className="flex items-center justify-between gap-2">
-          <div role="tablist" aria-label="What to share" className="flex gap-2">
+          <div
+            role="tablist"
+            aria-label="What to share"
+            onKeyDown={onTabKeys}
+            className="flex gap-2"
+          >
             {TABS.map((item) => (
               <button
                 key={item.id}
@@ -116,6 +135,7 @@ export function SourcePicker({ onChosen, onClose }: SourcePickerProps) {
                 role="tab"
                 id={`share-tab-${item.id}`}
                 aria-selected={tab === item.id}
+                tabIndex={tab === item.id ? 0 : -1}
                 aria-controls="share-tab-panel"
                 onClick={() => setTab(item.id)}
                 className={`rounded-field px-4 py-2 transition ${tab === item.id ? 'bg-surface-2 font-semibold text-accent shadow-raised' : 'text-muted hover:text-fg'}`}
@@ -134,6 +154,25 @@ export function SourcePicker({ onChosen, onClose }: SourcePickerProps) {
             className="btn btn-secondary px-4 py-1.5"
           >
             Refresh
+          </button>
+        </div>
+        <div className="flex items-center justify-between gap-6 rounded-field border border-line bg-bg p-3 shadow-inset">
+          <div>
+            <p className="font-medium">Share computer sound</p>
+            <p className="text-sm text-muted">Everyone watching hears what plays on this PC.</p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={withAudio}
+            aria-label="Share computer sound"
+            onClick={() => setWithAudio((on) => !on)}
+            className={`relative h-7 w-12 shrink-0 rounded-full border transition ${withAudio ? 'border-transparent bg-accent' : 'border-line bg-surface-2'}`}
+          >
+            <span
+              aria-hidden
+              className={`absolute top-0.5 h-5.5 w-5.5 rounded-full transition-all ${withAudio ? 'left-6 bg-accent-ink' : 'left-0.5 bg-muted'}`}
+            />
           </button>
         </div>
         {tab === 'window' && noPreviews && shown.length > 0 && (

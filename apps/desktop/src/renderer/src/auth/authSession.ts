@@ -1,5 +1,5 @@
-import { authResponseSchema, type AuthResponse, type AuthUser } from '@hostbridge/shared';
-import { apiRequest, ApiError } from '../api/apiClient';
+import type { AuthUser, RefreshSessionResult, SignInResult } from '@hostbridge/shared';
+import { ApiError } from '../api/apiClient';
 
 export type AuthErrorKind =
   | 'wrong_credentials'
@@ -29,22 +29,24 @@ export interface AuthSessionApi {
   getAccessToken(): Promise<string | null>;
 }
 
-/** Saved refresh token (encrypted by the main process). */
+/**
+ * Sign-in and the saved sign-in, both done by the main process (refresh token encrypted there).
+ * The page never sees a refresh token: main returns only an access token.
+ */
 export interface TokenStore {
-  save(token: string): Promise<boolean>;
-  load(): Promise<string | null>;
+  login(email: string, password: string): Promise<SignInResult>;
+  register(email: string, password: string, displayName: string): Promise<SignInResult>;
+  refresh(): Promise<RefreshSessionResult>;
+  /** Signs out: main tells the API and deletes the saved token. */
   clear(): Promise<void>;
 }
 
 export interface AuthSessionDeps {
-  getApiUrl(): Promise<string>;
   store: TokenStore;
   now?: () => number;
-  request?: typeof apiRequest;
 }
 
-/** The server issues 15-minute access tokens; refresh a minute early. */
-const ACCESS_LIFETIME_MS = 15 * 60 * 1000;
+/** Refresh a minute before the access token ends. */
 const REFRESH_MARGIN_MS = 60 * 1000;
 
 const SIGNED_OUT: AuthState = { status: 'signedOut', user: null, busy: false, error: null };
@@ -60,23 +62,20 @@ function kindOf(error: unknown, signingIn: boolean): AuthErrorKind {
 }
 
 /**
- * The signed-in person. The access token lives only in memory; the refresh token is handed to
- * the main process to be stored encrypted (never in the page's own storage). Each refresh
- * rotates the refresh token, so the new one is saved at once.
+ * The signed-in person. The access token lives only in memory; the refresh token never reaches
+ * this page (audit decision C). Main refreshes and rotates it.
  */
 export class AuthSession implements AuthSessionApi {
   private state: AuthState = { status: 'loading', user: null, busy: false, error: null };
   private readonly listeners = new Set<() => void>();
   private accessToken: string | null = null;
   private accessExpiresAt = 0;
-  private refreshToken: string | null = null;
+  private generation = 0;
   private refreshing: Promise<string | null> | null = null;
   private readonly now: () => number;
-  private readonly request: typeof apiRequest;
 
   constructor(private readonly deps: AuthSessionDeps) {
     this.now = deps.now ?? Date.now;
-    this.request = deps.request ?? apiRequest;
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -89,39 +88,25 @@ export class AuthSession implements AuthSessionApi {
   getState = (): AuthState => this.state;
 
   async restore(): Promise<void> {
-    const saved = await this.deps.store.load().catch(() => null);
-    if (!saved) {
-      this.set(SIGNED_OUT);
-      return;
-    }
-    this.refreshToken = saved;
-    const token = await this.refresh();
+    await this.refresh();
     // A refused token has already signed out; an unreachable service keeps its message.
-    if (!token && this.state.status === 'loading') this.set(SIGNED_OUT);
+    if (this.state.status === 'loading') this.set(SIGNED_OUT);
   }
 
   async login(email: string, password: string): Promise<void> {
-    await this.enter('/auth/login', { email, password }, true);
+    await this.enter(() => this.deps.store.login(email, password), true);
   }
 
   async register(email: string, password: string, displayName: string): Promise<void> {
-    await this.enter('/auth/register', { email, password, displayName }, false);
+    await this.enter(() => this.deps.store.register(email, password, displayName), false);
   }
 
   async logout(): Promise<void> {
-    const refreshToken = this.refreshToken;
+    this.generation++; // a refresh still in flight must not sign the person in again
     this.forget();
     this.set(SIGNED_OUT);
+    // Main tells the API (best effort) and deletes the saved token.
     await this.deps.store.clear().catch(() => undefined);
-    if (refreshToken) {
-      // Best effort: the local sign-out has already happened.
-      await this.request({
-        apiUrl: await this.deps.getApiUrl(),
-        path: '/auth/logout',
-        method: 'POST',
-        body: { refreshToken },
-      }).catch(() => undefined);
-    }
   }
 
   /** An arrow function, so it can be handed to other code without losing `this`. */
@@ -133,32 +118,21 @@ export class AuthSession implements AuthSessionApi {
     return this.refresh();
   };
 
-  private async enter(path: string, body: unknown, signingIn: boolean): Promise<void> {
+  private async enter(call: () => Promise<SignInResult>, signingIn: boolean): Promise<void> {
     if (this.state.busy) return;
+    const started = ++this.generation;
     this.set({ ...this.state, busy: true, error: null });
     try {
-      const data = authResponseSchema.parse(
-        await this.request({
-          apiUrl: await this.deps.getApiUrl(),
-          path,
-          method: 'POST',
-          body,
-        }),
-      );
-      await this.adopt(data);
+      const result = await call();
+      if (started !== this.generation) return; // signed out while this was running
+      if (result.status !== 'ok') throw new ApiError(result.httpStatus, null);
+      this.accessToken = result.accessToken;
+      this.accessExpiresAt = result.expiresAt;
+      this.set({ status: 'signedIn', user: result.user, busy: false, error: null });
     } catch (error) {
+      if (started !== this.generation) return;
       this.set({ ...this.state, busy: false, error: kindOf(error, signingIn) });
     }
-  }
-
-  /** Takes a fresh answer from the server: remember the tokens, save the refresh token. */
-  private async adopt(data: AuthResponse): Promise<void> {
-    this.accessToken = data.accessToken;
-    this.accessExpiresAt = this.now() + ACCESS_LIFETIME_MS;
-    this.refreshToken = data.refreshToken;
-    // If this PC cannot encrypt, nothing is saved and the person signs in again next time.
-    await this.deps.store.save(data.refreshToken).catch(() => false);
-    this.set({ status: 'signedIn', user: data.user, busy: false, error: null });
   }
 
   /** One refresh at a time: a rotated token can only be used once. */
@@ -170,36 +144,30 @@ export class AuthSession implements AuthSessionApi {
   }
 
   private async doRefresh(): Promise<string | null> {
-    const refreshToken = this.refreshToken;
-    if (!refreshToken) return null;
-    try {
-      const data = authResponseSchema.parse(
-        await this.request({
-          apiUrl: await this.deps.getApiUrl(),
-          path: '/auth/refresh',
-          method: 'POST',
-          body: { refreshToken },
-        }),
-      );
-      await this.adopt(data);
-      return data.accessToken;
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
-        // The session ended (signed out elsewhere, expired, or a stolen token was detected).
-        this.forget();
-        this.set(SIGNED_OUT);
-        await this.deps.store.clear().catch(() => undefined);
-      } else if (this.state.status === 'loading') {
-        this.set({ ...SIGNED_OUT, error: 'unreachable' });
-      }
-      return null;
+    const started = this.generation;
+    const result = await this.deps.store
+      .refresh()
+      .catch((): RefreshSessionResult => ({ status: 'unreachable' }));
+    if (started !== this.generation) return null; // signed out while this was running
+    if (result.status === 'ok') {
+      this.accessToken = result.accessToken;
+      this.accessExpiresAt = result.expiresAt;
+      this.set({ status: 'signedIn', user: result.user, busy: false, error: null });
+      return result.accessToken;
     }
+    if (result.status === 'signed_out') {
+      // The session ended (signed out elsewhere, expired, or a stolen token was detected).
+      this.forget();
+      this.set(SIGNED_OUT);
+    } else if (this.state.status === 'loading') {
+      this.set({ ...SIGNED_OUT, error: 'unreachable' });
+    }
+    return null;
   }
 
   private forget(): void {
     this.accessToken = null;
     this.accessExpiresAt = 0;
-    this.refreshToken = null;
   }
 
   private set(state: AuthState): void {

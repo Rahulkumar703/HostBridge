@@ -8,8 +8,10 @@ import {
   VideoPresets,
   type Participant,
 } from 'livekit-client';
+import { errorData, log } from '../log';
 import {
   MediaFailureError,
+  RoomFullError,
   type AttachableTrack,
   type MediaDevice,
   type DeviceKind,
@@ -33,6 +35,7 @@ const CHANGE_EVENTS = [
   RoomEvent.TrackUnmuted,
   RoomEvent.LocalTrackPublished,
   RoomEvent.LocalTrackUnpublished,
+  RoomEvent.ConnectionQualityChanged,
 ] as const;
 
 /** Why the server disconnected us decides what the person is told. */
@@ -47,6 +50,33 @@ type AnyListener = (...args: never[]) => void;
 interface LooseEmitter {
   on(event: string, listener: AnyListener): unknown;
   off(event: string, listener: AnyListener): unknown;
+}
+
+/** LiveKit refuses a join to a room at its participant limit (HTTP 503, "max participants"). */
+export function isRoomFull(error: unknown): boolean {
+  const e = error as { status?: number; context?: { status?: number }; message?: string } | null;
+  const status = e?.status ?? e?.context?.status;
+  return status === 503 || /max(imum)? participants|room is full|exceeded/i.test(e?.message ?? '');
+}
+
+interface PubLike {
+  source?: string;
+  track?: LooseEmitter;
+}
+interface Attached {
+  publication: PubLike;
+  track: LooseEmitter;
+  handler: () => void;
+}
+
+/** Removes the Ended handlers of one publication (or of all when none is given). */
+function detachFor(attached: Attached[], publication?: PubLike): void {
+  for (let i = attached.length - 1; i >= 0; i--) {
+    const entry = attached[i];
+    if (!entry || (publication && entry.publication !== publication)) continue;
+    entry.track.off(TrackEvent.Ended, entry.handler);
+    attached.splice(i, 1);
+  }
 }
 
 function failureKind(error: unknown): MediaFailureKind {
@@ -71,20 +101,27 @@ function failureKind(error: unknown): MediaFailureKind {
   }
 }
 
-async function guardDevice(action: () => Promise<unknown>): Promise<void> {
+async function guardDevice(what: string, action: () => Promise<unknown>): Promise<void> {
   try {
     await action();
   } catch (error) {
-    throw new MediaFailureError(failureKind(error));
+    const kind = failureKind(error);
+    // The original error is kept in the log; the UI only gets the kind.
+    log.error('media', `${what} failed`, { kind, ...errorData(error) });
+    throw new MediaFailureError(kind);
   }
 }
 
-/** Screen shares: 5 to 15 fps, "detail" hint, at most 1080p and about 1.5 Mbps, no audio. */
+/** Screen shares: 5 to 15 fps, "detail" hint, at most 1080p and about 1.5 Mbps. */
 const SHARE_CAPTURE = {
-  audio: false,
   contentHint: 'detail',
   resolution: { width: 1920, height: 1080, frameRate: 15 },
 } as const;
+/**
+ * Computer sound is on by default. restrictOwnAudio keeps this app's own sound (the other people
+ * in the call) out of the capture, so they do not hear themselves back.
+ */
+const SHARE_AUDIO = { restrictOwnAudio: true } as const;
 const SHARE_PUBLISH = {
   screenShareEncoding: { maxBitrate: 1_500_000, maxFramerate: 15 },
   simulcast: false,
@@ -109,8 +146,13 @@ function toView(participant: Participant, isLocal: boolean): ParticipantView {
   const camera = participant.getTrackPublication(Track.Source.Camera);
   const microphone = participant.getTrackPublication(Track.Source.Microphone);
   const share = participant.getTrackPublication(Track.Source.ScreenShare);
+  const shareAudio = participant.getTrackPublication(Track.Source.ScreenShareAudio);
   return {
     shareAvailable: !!share,
+    // 'lost' is the SDK's ConnectionQuality.Lost: the server stopped hearing from this person.
+    connectionLost: !isLocal && (participant.connectionQuality as string) === 'lost',
+    // Only for a watched remote share (the audio is subscribed together with the video).
+    shareAudioTrack: !isLocal && shareAudio?.track ? (shareAudio.track as AttachableTrack) : null,
     // Your own share is never shown back to you (no mirror effect, no extra decoding).
     shareTrack: !isLocal && share?.track ? (share.track as AttachableTrack) : null,
     id: participant.identity,
@@ -123,6 +165,46 @@ function toView(participant: Participant, isLocal: boolean): ParticipantView {
         ? (microphone.track as AttachableTrack)
         : null,
   };
+}
+
+/** Writes the room's main events to the log (no media, no names, no tokens). */
+function traceRoom(emitter: LooseEmitter, room: Room): void {
+  const source = (p: { source?: string } | undefined) => p?.source ?? 'unknown';
+  emitter.on(RoomEvent.Reconnecting, () => log.warn('room', 'reconnecting'));
+  emitter.on(RoomEvent.Reconnected, () => log.info('room', 'reconnected'));
+  emitter.on(RoomEvent.Disconnected, (reason?: unknown) =>
+    log.warn('room', 'disconnected', { reason: String(reason ?? 'unknown') }),
+  );
+  emitter.on(RoomEvent.ConnectionStateChanged, (state: unknown) =>
+    log.debug('room', 'connection state', { state: String(state) }),
+  );
+  emitter.on(RoomEvent.MediaDevicesError, (error: unknown) =>
+    log.error('media', 'devices error', errorData(error)),
+  );
+  emitter.on(RoomEvent.ParticipantConnected, () =>
+    log.info('room', 'participant joined', { participants: room.remoteParticipants.size + 1 }),
+  );
+  emitter.on(RoomEvent.ParticipantDisconnected, () =>
+    log.info('room', 'participant left', { participants: room.remoteParticipants.size + 1 }),
+  );
+  emitter.on(RoomEvent.LocalTrackPublished, (p: { source?: string }) =>
+    log.info('track', 'local published', { source: source(p) }),
+  );
+  emitter.on(RoomEvent.LocalTrackUnpublished, (p: { source?: string }) =>
+    log.info('track', 'local unpublished', { source: source(p) }),
+  );
+  emitter.on(RoomEvent.TrackPublished, (p: { source?: string }) =>
+    log.debug('track', 'remote published', { source: source(p) }),
+  );
+  emitter.on(RoomEvent.TrackSubscribed, (_t: unknown, p: { source?: string }) =>
+    log.info('track', 'subscribed', { source: source(p) }),
+  );
+  emitter.on(RoomEvent.TrackUnsubscribed, (_t: unknown, p: { source?: string }) =>
+    log.debug('track', 'unsubscribed', { source: source(p) }),
+  );
+  emitter.on(RoomEvent.TrackSubscriptionFailed, (_sid: unknown, _p: unknown, reason?: unknown) =>
+    log.error('track', 'subscription failed', { reason: String(reason ?? 'unknown') }),
+  );
 }
 
 /**
@@ -143,8 +225,23 @@ export function createLiveKitRoom(): RoomLike {
     if (isShareSource(publication.source)) return;
     publication.setSubscribed(true);
   };
-  const onTrackPublished = (publication: SubscribablePublication) =>
+  // People whose share the viewer is watching: their share sound is subscribed as soon as it
+  // is published (it can appear a moment after the video).
+  const watched = new Set<string>();
+  const onTrackPublished = (
+    publication: SubscribablePublication,
+    participant?: { identity?: string },
+  ) => {
+    if (
+      publication.source === Track.Source.ScreenShareAudio &&
+      participant?.identity &&
+      watched.has(participant.identity)
+    ) {
+      publication.setSubscribed(true);
+      return;
+    }
     subscribeUnlessShare(publication);
+  };
   const stopAutoSubscribing = () => emitter.off(RoomEvent.TrackPublished, onTrackPublished);
 
   const listen = (events: readonly string[], handler: () => void): (() => void) => {
@@ -157,11 +254,15 @@ export function createLiveKitRoom(): RoomLike {
   return {
     connect: async (url, token) => {
       emitter.on(RoomEvent.TrackPublished, onTrackPublished);
+      traceRoom(emitter, room);
+      log.info('room', 'connecting', { server: new URL(url).host });
       try {
         await room.connect(url, token, { autoSubscribe: false });
+        log.info('room', 'connected', { participants: room.remoteParticipants.size + 1 });
       } catch (error) {
+        log.error('room', 'connect failed', errorData(error));
         stopAutoSubscribing();
-        throw error;
+        throw isRoomFull(error) ? new RoomFullError() : error;
       }
       // Tracks that were already published before this listener could see them.
       for (const participant of room.remoteParticipants.values()) {
@@ -173,40 +274,81 @@ export function createLiveKitRoom(): RoomLike {
     // disconnect(true) stops every local track (the share included).
     disconnect: async () => {
       stopAutoSubscribing();
+      watched.clear();
       await room.disconnect(true);
     },
-    setScreenShareEnabled: (enabled) =>
-      guardDevice(() =>
-        enabled
-          ? room.localParticipant.setScreenShareEnabled(true, SHARE_CAPTURE, SHARE_PUBLISH)
-          : room.localParticipant.setScreenShareEnabled(false),
-      ),
+    setScreenShareEnabled: (enabled, withAudio = true) =>
+      guardDevice(enabled ? 'screen share start' : 'screen share stop', async () => {
+        if (!enabled) {
+          await room.localParticipant.setScreenShareEnabled(false);
+          log.info('share', 'stopped');
+          return;
+        }
+        log.info('share', 'starting', { audioRequested: withAudio });
+        try {
+          await room.localParticipant.setScreenShareEnabled(
+            true,
+            { ...SHARE_CAPTURE, audio: withAudio ? SHARE_AUDIO : false },
+            SHARE_PUBLISH,
+          );
+        } catch (error) {
+          // Never leave half a share behind (for example the video published but not its sound):
+          // viewers would see an empty grey tile.
+          await room.localParticipant.setScreenShareEnabled(false).catch(() => undefined);
+          throw error;
+        }
+        const video = room.localParticipant.getTrackPublication(Track.Source.ScreenShare);
+        const settings = video?.track?.mediaStreamTrack?.getSettings?.();
+        log.info('share', 'published', {
+          videoPublished: !!video,
+          audioPublished: !!room.localParticipant.getTrackPublication(
+            Track.Source.ScreenShareAudio,
+          ),
+          width: settings?.width ?? 0,
+          height: settings?.height ?? 0,
+          fps: settings?.frameRate ?? 0,
+          trackState: video?.track?.mediaStreamTrack?.readyState ?? 'none',
+        });
+      }),
     setShareSubscribed: (participantId, subscribed) => {
-      const publication = room.remoteParticipants
-        .get(participantId)
-        ?.getTrackPublication(Track.Source.ScreenShare);
-      publication?.setSubscribed(subscribed);
+      log.debug('share', subscribed ? 'watch' : 'unwatch', {
+        participant: participantId,
+        videoPublished: !!room.remoteParticipants
+          .get(participantId)
+          ?.getTrackPublication(Track.Source.ScreenShare),
+        audioPublished: !!room.remoteParticipants
+          .get(participantId)
+          ?.getTrackPublication(Track.Source.ScreenShareAudio),
+      });
+      if (subscribed) watched.add(participantId);
+      else watched.delete(participantId);
+      const participant = room.remoteParticipants.get(participantId);
+      participant?.getTrackPublication(Track.Source.ScreenShare)?.setSubscribed(subscribed);
+      participant?.getTrackPublication(Track.Source.ScreenShareAudio)?.setSubscribed(subscribed);
     },
     onShareEnded: (listener) => {
-      const attached: Array<{ track: LooseEmitter; handler: () => void }> = [];
-      const onPublished = (publication: { source?: string; track?: LooseEmitter }) => {
+      const attached: Attached[] = [];
+      const onPublished = (publication: PubLike) => {
         if (publication.source !== Track.Source.ScreenShare || !publication.track) return;
         publication.track.on(TrackEvent.Ended, listener);
-        attached.push({ track: publication.track, handler: listener });
+        attached.push({ publication, track: publication.track, handler: listener });
       };
+      const onUnpublished = (publication: PubLike) => detachFor(attached, publication);
       emitter.on(RoomEvent.LocalTrackPublished, onPublished);
+      emitter.on(RoomEvent.LocalTrackUnpublished, onUnpublished);
       return () => {
         emitter.off(RoomEvent.LocalTrackPublished, onPublished);
-        for (const { track, handler } of attached) track.off(TrackEvent.Ended, handler);
+        emitter.off(RoomEvent.LocalTrackUnpublished, onUnpublished);
+        detachFor(attached);
       };
     },
     switchDevice: (kind: DeviceKind, deviceId: string) =>
-      guardDevice(async () => {
+      guardDevice(`switch ${kind}`, async () => {
         const ok = await room.switchActiveDevice(kind, deviceId, true);
         if (!ok) throw new MediaFailureError('unknown');
       }),
     setVideoResolution: (resolution: VideoResolution, restartCamera: boolean) =>
-      guardDevice(async () => {
+      guardDevice('set video resolution', async () => {
         const preset = CAMERA_PRESETS[resolution];
         // Used the next time the camera starts: capture size and the top publish encoding.
         // Simulcast stays on, the SDK derives the lower layers from the capture size.
@@ -224,9 +366,13 @@ export function createLiveKitRoom(): RoomLike {
         }
       }),
     setMicrophoneEnabled: (enabled) =>
-      guardDevice(() => room.localParticipant.setMicrophoneEnabled(enabled)),
+      guardDevice(`microphone ${enabled ? 'on' : 'off'}`, () =>
+        room.localParticipant.setMicrophoneEnabled(enabled),
+      ),
     setCameraEnabled: (enabled) =>
-      guardDevice(() => room.localParticipant.setCameraEnabled(enabled)),
+      guardDevice(`camera ${enabled ? 'on' : 'off'}`, () =>
+        room.localParticipant.setCameraEnabled(enabled),
+      ),
     snapshotParticipants: () => [
       toView(room.localParticipant, true),
       ...[...room.remoteParticipants.values()].map((participant) => toView(participant, false)),
@@ -237,18 +383,74 @@ export function createLiveKitRoom(): RoomLike {
       const reconnected = () => listener('reconnected');
       const disconnected = (reason?: unknown) => listener(disconnectEvent(reason));
       emitter.on(RoomEvent.Reconnecting, reconnecting);
+      // The signal connection dropped first: the person is effectively cut off, so say so early.
+      emitter.on(RoomEvent.SignalReconnecting, reconnecting);
       emitter.on(RoomEvent.Reconnected, reconnected);
       emitter.on(RoomEvent.Disconnected, disconnected);
       return () => {
         emitter.off(RoomEvent.Reconnecting, reconnecting);
+        emitter.off(RoomEvent.SignalReconnecting, reconnecting);
         emitter.off(RoomEvent.Reconnected, reconnected);
         emitter.off(RoomEvent.Disconnected, disconnected);
       };
     },
+    sendData: (topic, bytes) =>
+      room.localParticipant.publishData(bytes as Uint8Array<ArrayBuffer>, {
+        reliable: true,
+        topic,
+      }),
+    onData: (listener) => {
+      const handler = (
+        payload: Uint8Array,
+        participant?: { identity?: string; name?: string },
+        _kind?: unknown,
+        topic?: string,
+      ) => {
+        // No known sender: dropped, so a packet can never be shown under a made-up name.
+        if (!participant?.identity) return;
+        listener(topic, payload, { id: participant.identity, name: participant.name || 'Guest' });
+      };
+      emitter.on(RoomEvent.DataReceived, handler);
+      return () => emitter.off(RoomEvent.DataReceived, handler);
+    },
+    onPresence: (listener) => {
+      const make =
+        (kind: 'joined' | 'left') =>
+        (participant: { identity: string; name?: string; joinedAt?: Date }) =>
+          listener({
+            kind,
+            id: participant.identity,
+            name: participant.name || 'Guest',
+            joinedAt: participant.joinedAt?.getTime() ?? null,
+          });
+      const joined = make('joined');
+      const left = make('left');
+      emitter.on(RoomEvent.ParticipantConnected, joined);
+      emitter.on(RoomEvent.ParticipantDisconnected, left);
+      return () => {
+        emitter.off(RoomEvent.ParticipantConnected, joined);
+        emitter.off(RoomEvent.ParticipantDisconnected, left);
+      };
+    },
+    joiners: () =>
+      [room.localParticipant, ...room.remoteParticipants.values()].flatMap((p) => {
+        const joinedAt = p.joinedAt?.getTime();
+        return typeof joinedAt === 'number' ? [{ name: p.name || 'Guest', joinedAt }] : [];
+      }),
+    metadata: () => room.metadata ?? '',
+    onMetadata: (listener) => {
+      const handler = (metadata: string) => listener(metadata);
+      emitter.on(RoomEvent.RoomMetadataChanged, handler);
+      return () => emitter.off(RoomEvent.RoomMetadataChanged, handler);
+    },
+    joinTimes: () =>
+      [room.localParticipant, ...room.remoteParticipants.values()]
+        .map((p) => p.joinedAt?.getTime())
+        .filter((t): t is number => typeof t === 'number'),
     // A microphone or camera track that ends by itself (unplugged, or taken by another app).
     onDeviceEnded: (listener) => {
-      const attached: Array<{ track: LooseEmitter; handler: () => void }> = [];
-      const onPublished = (publication: { source?: string; track?: LooseEmitter }) => {
+      const attached: Attached[] = [];
+      const onPublished = (publication: PubLike) => {
         const device: MediaDevice | null =
           publication.source === Track.Source.Microphone
             ? 'microphone'
@@ -258,12 +460,15 @@ export function createLiveKitRoom(): RoomLike {
         if (!device || !publication.track) return;
         const handler = () => listener(device);
         publication.track.on(TrackEvent.Ended, handler);
-        attached.push({ track: publication.track, handler });
+        attached.push({ publication, track: publication.track, handler });
       };
+      const onUnpublished = (publication: PubLike) => detachFor(attached, publication);
       emitter.on(RoomEvent.LocalTrackPublished, onPublished);
+      emitter.on(RoomEvent.LocalTrackUnpublished, onUnpublished);
       return () => {
         emitter.off(RoomEvent.LocalTrackPublished, onPublished);
-        for (const { track, handler } of attached) track.off(TrackEvent.Ended, handler);
+        emitter.off(RoomEvent.LocalTrackUnpublished, onUnpublished);
+        detachFor(attached);
       };
     },
   };

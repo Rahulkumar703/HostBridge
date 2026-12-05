@@ -4,6 +4,7 @@ import {
   desktopCapturer,
   ipcMain,
   session,
+  shell,
   type BrowserWindow,
   type IpcMainInvokeEvent,
 } from 'electron';
@@ -13,21 +14,28 @@ import {
   contentProtectionPayloadSchema,
   copyTextSchema,
   IPC,
+  logEntrySchema,
   noPayloadSchema,
   opacityPayloadSchema,
   windowControlSchema,
   clickThroughPayloadSchema,
-  refreshTokenPayloadSchema,
+  alwaysOnTopPayloadSchema,
+  loginPayloadSchema,
+  registerPayloadSchema,
   setShortcutPayloadSchema,
   type Schema,
 } from '@hostbridge/shared';
+import { dirname } from 'node:path';
 import type { AppLinkService } from './app-links';
+import type { AlwaysOnTop } from './always-on-top';
 import type { ClickThrough } from './click-through';
 import type { RuntimeConfig } from './config';
 import type { KeymapService } from './keymap-service';
 import type { SecureStore } from './secure-store';
 import type { WindowSettingsSink } from './window-settings-store';
 import { createCaptureSelection } from './capture-selection';
+import { createSessionRefresher } from './session-refresher';
+import type { Logger } from './logger';
 import { getDevUrl, isTrustedSender, isTrustedUrl } from './trust';
 
 /**
@@ -100,7 +108,7 @@ const BLANK_THUMBNAIL =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 
 /** Capture source listing, one-time selection, and the display-media grant (SEC-04). */
-function registerCapture(win: BrowserWindow): void {
+function registerCapture(win: BrowserWindow, log: Logger): void {
   const selection = createCaptureSelection();
 
   handle(win, IPC.listCaptureSources, noPayloadSchema, async () => {
@@ -139,24 +147,46 @@ function registerCapture(win: BrowserWindow): void {
     ].slice(0, 100); // the bridge schema allows at most 100 sources
     schedulePreviewClear();
     selection.setListed(sources);
+    log.debug('capture', 'sources listed', {
+      screens: screens.length,
+      windows: windows.length,
+      windowPreviews: windows.filter((s) => previews.has(s.id)).length,
+    });
     return sources;
   });
 
-  handle(win, IPC.selectCaptureSource, captureSourceIdSchema, (id) => selection.select(id));
+  handle(win, IPC.selectCaptureSource, captureSourceIdSchema, (id) => {
+    const ok = selection.select(id);
+    log.debug('capture', 'source selected', { kind: id.split(':')[0] ?? '', accepted: ok });
+    return ok;
+  });
 
-  // Grants only the stored one-time selection, video only. Anything else is denied.
+  // Grants only the stored one-time selection. Computer sound (Windows loopback) is added only
+  // when the page asked for audio; the page's choice comes from the picker's sound switch.
   session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
     const picked = selection.take();
     const fromMainFrame = request.frame === win.webContents.mainFrame;
-    if (
-      !picked ||
-      !fromMainFrame ||
-      !isTrustedUrl(request.securityOrigin, getDevUrl(app.isPackaged))
-    ) {
+    const trustedOrigin = isTrustedUrl(request.securityOrigin, getDevUrl(app.isPackaged));
+    if (!picked || !fromMainFrame || !trustedOrigin) {
+      log.warn('capture', 'display media denied', {
+        reason: !picked
+          ? 'no fresh selection'
+          : !fromMainFrame
+            ? 'not main frame'
+            : 'untrusted origin',
+      });
       callback(null);
       return;
     }
-    callback({ video: { id: picked.id, name: picked.name } });
+    log.info('capture', 'display media granted', {
+      kind: picked.id.split(':')[0] ?? '',
+      video: request.videoRequested,
+      audioRequested: request.audioRequested,
+    });
+    callback({
+      video: { id: picked.id, name: picked.name },
+      ...(request.audioRequested ? { audio: 'loopback' as const } : {}),
+    });
   });
 }
 
@@ -168,6 +198,8 @@ export function registerIpcHandlers(
   windowSettings: WindowSettingsSink,
   appLinks: AppLinkService,
   clickThrough: ClickThrough,
+  log: Logger,
+  alwaysOnTop: AlwaysOnTop,
 ): void {
   handle(win, IPC.getAppInfo, noPayloadSchema, () => ({
     name: APP_NAME,
@@ -206,6 +238,10 @@ export function registerIpcHandlers(
 
   handle(win, IPC.takePendingLink, noPayloadSchema, () => appLinks.takePending());
 
+  // Always on top (on by default, saved). Applies to the real window at once.
+  handle(win, IPC.getAlwaysOnTop, noPayloadSchema, () => alwaysOnTop.get());
+  handle(win, IPC.setAlwaysOnTop, alwaysOnTopPayloadSchema, (on) => alwaysOnTop.set(on));
+
   // Click-through (D-29). Turning it on is refused unless its key works; the answer is the state now.
   handle(win, IPC.setClickThrough, clickThroughPayloadSchema, (on) => clickThrough.set(on));
 
@@ -214,7 +250,15 @@ export function registerIpcHandlers(
     livekitUrl: config.livekitUrl,
   }));
 
-  registerCapture(win);
+  registerCapture(win, log);
+  // Lines from the page go to the same log file (the schema limits their size and shape).
+  handle(win, IPC.log, logEntrySchema, (entry) => log.write('ui', entry));
+  // Opens the log folder (a fixed path inside the app's own data folder; nothing from the page).
+  handle(win, IPC.openLogs, noPayloadSchema, async () => {
+    const failed = await shell.openPath(dirname(log.file));
+    if (failed) log.warn('app', 'could not open the log folder', { error: failed.slice(0, 200) });
+    return failed === '';
+  });
   handle(win, IPC.copyText, copyTextSchema, (text) => clipboard.writeText(text));
 
   handle(win, IPC.getKeymap, noPayloadSchema, () => keymap.get());
@@ -222,7 +266,11 @@ export function registerIpcHandlers(
     keymap.set(action, accelerator),
   );
 
-  handle(win, IPC.saveRefreshToken, refreshTokenPayloadSchema, (token) => store.save(token));
-  handle(win, IPC.loadRefreshToken, noPayloadSchema, () => store.load());
-  handle(win, IPC.clearRefreshToken, noPayloadSchema, () => store.clear());
+  const refresher = createSessionRefresher(config.apiUrl, store);
+  handle(win, IPC.login, loginPayloadSchema, (body) => refresher.signIn('/auth/login', body));
+  handle(win, IPC.register, registerPayloadSchema, (body) =>
+    refresher.signIn('/auth/register', body),
+  );
+  handle(win, IPC.refreshSession, noPayloadSchema, () => refresher.refresh());
+  handle(win, IPC.clearRefreshToken, noPayloadSchema, () => refresher.signOut());
 }

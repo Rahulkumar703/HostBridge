@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -60,20 +60,26 @@ test('starts with secure defaults and shows app info', async () => {
   expect(exposure.process).toBe('undefined');
   expect(exposure.ipcRenderer).toBe('undefined');
   expect(exposure.bridgeKeys).toEqual([
+    'openLogs', // opens the fixed log folder; takes nothing from the page
+    'log', // one-way log line to the main process (schema-checked)
     'getAppInfo',
     'getConfig',
     'setContentProtection',
     'controlWindow',
     'getWindowState',
     'onWindowState',
+    'getAlwaysOnTop',
+    'setAlwaysOnTop',
+    'onWindowVisibility',
     'setClickThrough',
     'onClickThroughChange',
     'onOpacityChange',
     'takePendingJoinCode',
     'onJoinLink',
     'setOpacity',
-    'saveRefreshToken',
-    'loadRefreshToken',
+    'login',
+    'register',
+    'refreshSession',
     'clearRefreshToken',
     'listCaptureSources',
     'copyText',
@@ -203,6 +209,57 @@ test('click-through is off at start, passes clicks through when on, and can alwa
   expect(await page.evaluate(() => window.hostbridge.setClickThrough(true))).toBe(true);
   expect(await page.evaluate(() => window.hostbridge.setClickThrough(false))).toBe(false);
   expect(extendedStyle(hwnd!) & WS_EX_TRANSPARENT).toBe(0);
+});
+
+test('always on top is on at start, changes the real window, and is remembered', async () => {
+  const page = await app.firstWindow();
+  const isTop = () =>
+    app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.isAlwaysOnTop());
+  expect(await isTop()).toBe(true);
+  expect(await page.evaluate(() => window.hostbridge.getAlwaysOnTop())).toBe(true);
+
+  expect(await page.evaluate(() => window.hostbridge.setAlwaysOnTop(false))).toBe(false);
+  expect(await isTop()).toBe(false);
+
+  // Hiding and showing the window does not change it.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.hide());
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.show());
+  expect(await isTop()).toBe(false);
+
+  // Saved to the profile, so a fresh start with the same profile keeps it.
+  const file = join(userData, 'window-settings.json');
+  await expect
+    .poll(
+      () =>
+        existsSync(file) &&
+        (JSON.parse(readFileSync(file, 'utf8')) as { alwaysOnTop?: boolean }).alwaysOnTop,
+    )
+    .toBe(false);
+  await app.close();
+  app = await electron.launch(
+    packagedExe
+      ? { executablePath: packagedExe, args: [profileArg()] }
+      : { executablePath: electronPath, args: [appDir, profileArg()] },
+  );
+  await app.firstWindow();
+  expect(await isTop()).toBe(false);
+  const page2 = await app.firstWindow();
+  expect(await page2.evaluate(() => window.hostbridge.setAlwaysOnTop(true))).toBe(true);
+  expect(await isTop()).toBe(true);
+});
+
+test('the window tells the page when it is hidden or minimized, so video can stop decoding', async () => {
+  const page = await app.firstWindow();
+  await page.evaluate(() => {
+    const w = window as unknown as { __vis: boolean[] };
+    w.__vis = [];
+    window.hostbridge.onWindowVisibility((s) => w.__vis.push(s.visible));
+  });
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.hide());
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.show());
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __vis: boolean[] }).__vis))
+    .toEqual([false, true]);
 });
 
 test('the window draws its own title bar: no system frame, working buttons, close ends the app', async () => {

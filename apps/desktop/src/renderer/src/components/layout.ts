@@ -11,3 +11,17 @@ export function isStaged(state: CallState, pinnedId: string | null = null): bool
     (pinnedId !== null && state.participants.some((p) => p.id === pinnedId))
   );
 }
+
+/** Video tiles keep this shape (width / height). */
+export const VIDEO_RATIO = 16 / 9;
+
+/** The largest box of the given ratio that fits inside width x height (whole pixels). */
+export function fitBox(
+  width: number,
+  height: number,
+  ratio: number = VIDEO_RATIO,
+): { width: number; height: number } {
+  if (width <= 0 || height <= 0) return { width: 0, height: 0 };
+  const fitWidth = Math.floor(Math.min(width, height * ratio));
+  return { width: fitWidth, height: Math.floor(fitWidth / ratio) };
+}

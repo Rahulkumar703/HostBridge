@@ -4,7 +4,7 @@ import { APP_HOST, APP_SCHEME, DEFAULT_SETTINGS } from '@hostbridge/shared';
 import { buildEditMenuTemplate } from './context-menu';
 import { getDevUrl } from './trust';
 
-export function createMainWindow(opacity = 1): BrowserWindow {
+export function createMainWindow(opacity = 1, alwaysOnTop = true): BrowserWindow {
   const win = new BrowserWindow({
     width: 960,
     height: 676, // 640 of content below the 36 px title bar
@@ -14,7 +14,7 @@ export function createMainWindow(opacity = 1): BrowserWindow {
     skipTaskbar: true, // not in the taskbar (FR-07)
     frame: false, // no system title bar: the app draws its own (D-24)
     type: 'toolbar', // Windows tool window: also never listed in Alt+Tab (decision D-23)
-    alwaysOnTop: true, // stays above other windows (product decision, 2026-12-03)
+    alwaysOnTop, // above other windows: on by default, the user can turn it off in Settings
     title: 'HostBridge',
     // No window icon on purpose: Task Manager shows the window's icon, so the window uses the
     // exe's own (Task Manager) icon. The app picture is for the installer and Start Menu shortcut.

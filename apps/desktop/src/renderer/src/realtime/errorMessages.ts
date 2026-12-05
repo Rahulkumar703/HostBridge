@@ -20,6 +20,8 @@ export function describeError(error: CallError): string {
       return 'The room owner removed you from this room.';
     case 'room_full':
       return 'This room is full. Ask the owner to make space, then try again.';
+    case 'room_locked':
+      return 'This room is locked by the owner. Ask them to unlock it, then try again.';
     case 'rate_limited':
       return 'Too many attempts. Wait a few minutes, then try again.';
     case 'room_ended':

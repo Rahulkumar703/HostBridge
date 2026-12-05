@@ -7,7 +7,21 @@ import { ApiError } from './api/apiClient';
 import type { RoomsApi } from './api/roomsClient';
 import type { AuthSessionApi, AuthState } from './auth/authSession';
 import type { CallSessionApi } from './realtime/callSession';
-import type { AttachableTrack, CallState, ParticipantView } from './realtime/types';
+import type {
+  AttachableTrack,
+  CallChat,
+  CallState,
+  ChatSnapshot,
+  ParticipantView,
+} from './realtime/types';
+
+vi.mock('./realtime/reconnectTone', () => ({
+  playReconnecting: vi.fn(),
+  playPeerLost: vi.fn(),
+  playReconnected: vi.fn(),
+  RECONNECT_TONE_INTERVAL_MS: 2500,
+}));
+import * as tone from './realtime/reconnectTone';
 
 const IDLE: CallState = {
   status: 'idle',
@@ -21,8 +35,35 @@ const IDLE: CallState = {
   error: null,
 };
 
+class FakeChat implements CallChat {
+  snapshot: ChatSnapshot = {
+    items: [],
+    unread: 0,
+    meetingStartedAt: null,
+    chatClosed: false,
+    ownerIdentity: null,
+  };
+  private listeners = new Set<() => void>();
+  send = vi.fn(async (text: string) => void text);
+  setOpen = vi.fn();
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+  getSnapshot = () => this.snapshot;
+  set(partial: Partial<ChatSnapshot>) {
+    act(() => {
+      this.snapshot = { ...this.snapshot, ...partial };
+      for (const listener of [...this.listeners]) listener();
+    });
+  }
+}
+
 class FakeSession implements CallSessionApi {
   state: CallState = IDLE;
+  chat = new FakeChat();
   private listeners = new Set<() => void>();
   join = vi.fn(async () => undefined);
   leave = vi.fn(async () => undefined);
@@ -90,6 +131,9 @@ function fakeRooms(): RoomsApi & { [K in keyof RoomsApi]: ReturnType<typeof vi.f
     listParticipants: vi.fn(async () => [OTHER]),
     removeParticipant: vi.fn(async () => undefined),
     endRoom: vi.fn(async () => undefined),
+    getRoomState: vi.fn(async () => ({ locked: false, chatClosed: false })),
+    setRoomLocked: vi.fn(async () => undefined),
+    setChatClosed: vi.fn(async () => undefined),
   };
 }
 
@@ -101,6 +145,8 @@ function renderApp() {
 
 function setBridge(overrides: Partial<HostBridgeApi> = {}): void {
   const api: HostBridgeApi = {
+    log: async () => undefined,
+    openLogs: async () => true,
     getAppInfo: async () => ({
       name: 'HostBridge',
       version: '1.2.3',
@@ -109,9 +155,13 @@ function setBridge(overrides: Partial<HostBridgeApi> = {}): void {
       opacity: 1,
       clickThrough: false,
     }),
+    getAlwaysOnTop: async () => true,
+    setAlwaysOnTop: async (on) => on,
+    onWindowVisibility: () => () => undefined,
     getConfig: async () => ({ apiUrl: 'http://127.0.0.1:8787', livekitUrl: 'ws://127.0.0.1:7880' }),
-    saveRefreshToken: async () => true,
-    loadRefreshToken: async () => null,
+    login: async () => ({ status: 'failed' as const, httpStatus: 0 }),
+    register: async () => ({ status: 'failed' as const, httpStatus: 0 }),
+    refreshSession: async () => ({ status: 'signed_out' as const }),
     clearRefreshToken: async () => undefined,
     listCaptureSources: async () => [],
     selectCaptureSource: async () => true,
@@ -145,6 +195,7 @@ const person = (
   audioTrack: null,
   shareAvailable: false,
   shareTrack: null,
+  shareAudioTrack: null,
   ...extra,
 });
 
@@ -170,12 +221,13 @@ async function settle() {
   });
 }
 
-function openSettings(tab?: string) {
+async function openSettings(tab?: string) {
   fireEvent.click(
     screen.queryByRole('button', { name: 'Settings' }) ??
       screen.getByRole('button', { name: /^Signed in as/ }),
   );
-  if (tab) fireEvent.click(screen.getByRole('tab', { name: tab }));
+  if (tab) fireEvent.click(await screen.findByRole('tab', { name: tab }));
+  else await screen.findByRole('dialog', { name: 'Settings' });
 }
 
 describe('App shell', () => {
@@ -183,10 +235,20 @@ describe('App shell', () => {
     renderApp();
     expect(screen.getByRole('heading', { name: 'HostBridge' })).toBeTruthy();
     await settle();
-    openSettings('About');
+    await openSettings('About');
     expect(screen.getByText('1.2.3')).toBeTruthy();
     expect(screen.getByText('win32')).toBeTruthy();
     expect(screen.getByText('On')).toBeTruthy();
+  });
+
+  it('opens the log folder from Settings > About', async () => {
+    const openLogs = vi.fn(async () => true);
+    setBridge({ openLogs });
+    renderApp();
+    await settle();
+    await openSettings('About');
+    fireEvent.click(screen.getByRole('button', { name: 'Open logs folder' }));
+    expect(openLogs).toHaveBeenCalledTimes(1);
   });
 
   it('fills in the room code from a link that started the app, without joining', async () => {
@@ -224,7 +286,7 @@ describe('App shell', () => {
     });
     renderApp();
     await settle();
-    openSettings('Window');
+    await openSettings('Window');
     const toggle = screen.getByRole('switch', { name: 'Click through the window' });
     expect(toggle.getAttribute('aria-checked')).toBe('false'); // off by default
     expect(screen.getByText('Ctrl + Alt + T')).toBeTruthy();
@@ -239,11 +301,26 @@ describe('App shell', () => {
     expect(screen.queryByText(/Clicks pass through/)).toBeNull();
   });
 
+  it('has an Always on top switch that is on by default and changes the window', async () => {
+    const setAlwaysOnTop = vi.fn(async (on: boolean) => on);
+    setBridge({ setAlwaysOnTop });
+    renderApp();
+    await settle();
+    await openSettings('Window');
+    const toggle = await screen.findByRole('switch', { name: 'Always on top' });
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByText('Keeps HostBridge above other windows.')).toBeTruthy();
+    fireEvent.click(toggle);
+    await settle();
+    expect(setAlwaysOnTop).toHaveBeenCalledWith(false);
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+  });
+
   it('says why when click-through is refused', async () => {
     setBridge({ setClickThrough: async () => false });
     renderApp();
     await settle();
-    openSettings('Window');
+    await openSettings('Window');
     fireEvent.click(screen.getByRole('switch', { name: 'Click through the window' }));
     await settle();
     expect(screen.getByRole('alert').textContent).toContain('Could not turn on click-through');
@@ -256,7 +333,7 @@ describe('App shell', () => {
     setBridge({ setOpacity });
     renderApp();
     await settle();
-    openSettings('Window');
+    await openSettings('Window');
     const slider = screen.getByLabelText('Window transparency') as HTMLInputElement;
     expect(slider.min).toBe('30'); // the window can never be made invisible
     expect(slider.value).toBe('100');
@@ -379,6 +456,43 @@ describe('call screen', () => {
     ...extra,
   });
 
+  it('blurs the call with "Connecting…" and beeps while this PC is reconnecting, and chimes when back', () => {
+    renderApp();
+    session.set(inCall());
+    expect(screen.queryByText('Connecting…')).toBeNull();
+    session.set({ status: 'reconnecting' });
+    expect(screen.getByText('Connecting…')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toContain('Connection lost. Reconnecting…');
+    expect(tone.playReconnecting).toHaveBeenCalled();
+    session.set({ status: 'connected' });
+    expect(screen.queryByText('Connecting…')).toBeNull();
+    expect(tone.playReconnected).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not chime when a reconnect ends in leaving the call', () => {
+    vi.mocked(tone.playReconnected).mockClear();
+    renderApp();
+    session.set(inCall());
+    session.set({ status: 'reconnecting' });
+    session.set({ status: 'disconnected', participants: [] });
+    expect(tone.playReconnected).not.toHaveBeenCalled();
+  });
+
+  it('shows another person as reconnecting (blurred) while their connection is lost', () => {
+    vi.mocked(tone.playPeerLost).mockClear();
+    renderApp();
+    session.set(inCall());
+    expect(screen.queryByText('Reconnecting…')).toBeNull();
+    session.set({
+      participants: [person('Rahul', true), person('Sam', false, { connectionLost: true })],
+    });
+    const tile = screen.getByLabelText('Video of Sam');
+    expect(within(tile).getByText('Reconnecting…')).toBeTruthy();
+    expect(tone.playPeerLost).toHaveBeenCalledTimes(1);
+    session.set({ participants: [person('Rahul', true), person('Sam')] });
+    expect(screen.queryByText('Reconnecting…')).toBeNull();
+  });
+
   it('shows everyone, what is being sent, and a way to stop each', () => {
     renderApp();
     session.set(inCall());
@@ -432,6 +546,8 @@ describe('call screen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Share screen' }));
     fireEvent.click(await screen.findByRole('button', { name: /Entire screen/ }));
     await waitFor(() => expect(session.startShare).toHaveBeenCalledTimes(1));
+    // Computer sound is shared unless the person switched it off.
+    expect(session.startShare).toHaveBeenCalledWith(true);
 
     session.set({ sharing: true });
     expect(screen.getByText('Everyone can see your screen now')).toBeTruthy();
@@ -470,6 +586,29 @@ describe('call screen', () => {
     expect(screen.queryByRole('button', { name: /Screen 1/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Notes/ }));
     await waitFor(() => expect(selectCaptureSource).toHaveBeenCalledWith('window:7:0'));
+  });
+
+  it('shares without computer sound when the person switches the sound off in the picker', async () => {
+    setBridge({
+      selectCaptureSource: async () => true,
+      listCaptureSources: async () => [
+        {
+          id: 'screen:1:0',
+          name: 'Screen 1',
+          kind: 'screen',
+          thumbnail: 'data:image/png;base64,AA',
+        },
+      ],
+    });
+    renderApp();
+    session.set(inCall());
+    fireEvent.click(screen.getByRole('button', { name: 'Share screen' }));
+
+    const sound = await screen.findByRole('switch', { name: 'Share computer sound' });
+    expect(sound.getAttribute('aria-checked')).toBe('true'); // on by default
+    fireEvent.click(sound);
+    fireEvent.click(await screen.findByRole('button', { name: /Screen 1/ }));
+    await waitFor(() => expect(session.startShare).toHaveBeenCalledWith(false));
   });
 
   it('lists windows again when Refresh is pressed in the share picker', async () => {
@@ -614,6 +753,136 @@ describe('call screen', () => {
     expect(screen.queryByLabelText('Participants')).toBeNull();
   });
 
+  it('switches the sidebar with the header icons, which show which view is on', () => {
+    renderApp();
+    session.set(inCall());
+    const chatIcon = () => screen.getByRole('button', { name: 'Chat' });
+    const peopleIcon = () => screen.getByRole('button', { name: /^(Show|Hide) participants/ });
+    expect(chatIcon().getAttribute('aria-pressed')).toBe('false');
+
+    fireEvent.click(chatIcon());
+    expect(chatIcon().getAttribute('aria-pressed')).toBe('true');
+    expect(peopleIcon().getAttribute('aria-pressed')).toBe('false');
+    expect(screen.queryByRole('tablist')).toBeNull(); // the icons are the switch
+    expect(screen.getByRole('log', { name: 'Chat messages' })).toBeTruthy();
+    expect(session.chat.setOpen).toHaveBeenLastCalledWith(true);
+    expect(document.activeElement).toBe(screen.getByLabelText('Message everyone'));
+    const chatSide = screen.getByRole('complementary', { name: 'Chat' });
+    expect(chatSide.querySelector('figure')).toBeNull(); // no tiles behind chat
+    // The room code is the first row of the chat view (and nowhere else while the sidebar is open).
+    expect(within(chatSide).getByRole('button', { name: 'Copy invite link' })).toBeTruthy();
+
+    fireEvent.click(peopleIcon());
+    expect(peopleIcon().getAttribute('aria-pressed')).toBe('true');
+    const people = screen.getByRole('complementary', { name: 'Participants' });
+    expect(people.querySelector('figure')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Copy invite link' })).toBeNull(); // chat only
+    expect(session.chat.setOpen).toHaveBeenLastCalledWith(false);
+
+    fireEvent.click(chatIcon());
+    fireEvent.click(chatIcon()); // showing: closes
+    expect(screen.queryByRole('complementary')).toBeNull();
+    // Closed: the floating pill is back.
+    expect(screen.getByRole('button', { name: 'Copy invite link' })).toBeTruthy();
+  });
+
+  it('shows the unread count on the chat icon, 9+ at most', () => {
+    renderApp();
+    session.set(inCall());
+    session.chat.set({ unread: 1 });
+    expect(screen.getByRole('button', { name: 'Chat, 1 unread' })).toBeTruthy();
+    session.chat.set({ unread: 25 });
+    const button = screen.getByRole('button', { name: 'Chat, 25 unread' });
+    expect(button.textContent).toBe('9+');
+  });
+
+  it('sends on Enter, not on Shift+Enter, and shows items as plain text', () => {
+    renderApp();
+    session.set(inCall());
+    session.chat.set({
+      meetingStartedAt: 1,
+      items: [
+        {
+          id: '1',
+          kind: 'message',
+          senderId: 'g',
+          senderName: 'Gus',
+          isLocal: false,
+          text: '<b>hi</b> https://x.test',
+          at: Date.UTC(2026, 0, 1, 6, 40),
+        },
+        { id: '0', kind: 'started', name: 'Olly', at: Date.UTC(2026, 0, 1, 6, 53) },
+        { id: '2', kind: 'joined', name: 'Gus', at: Date.UTC(2026, 0, 1, 9, 42) },
+        { id: '4', kind: 'left', name: 'Gus', at: Date.UTC(2026, 0, 1, 9, 45) },
+        {
+          id: '3',
+          kind: 'message',
+          senderId: 'r',
+          senderName: 'R',
+          isLocal: true,
+          text: 'yo',
+          at: Date.UTC(2026, 0, 1, 6, 45),
+          failed: true,
+        },
+      ],
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
+    const log = screen.getByRole('log');
+    expect(within(log).getByText('<b>hi</b> https://x.test')).toBeTruthy();
+    expect(log.querySelector('b, a')).toBeNull();
+    // Clock times are India time (IST).
+    expect(within(log).getByText('Meeting started by Olly at 12:23 PM')).toBeTruthy();
+    expect(within(log).getByText('Gus joined the call at 3:12 PM')).toBeTruthy();
+    expect(within(log).getByText('Gus left the call at 3:15 PM')).toBeTruthy();
+    expect(within(log).getByText('12:10 PM')).toBeTruthy(); // Gus's message, beside his name
+    expect(within(log).getByText('Not sent')).toBeTruthy();
+
+    const box = screen.getByLabelText('Message everyone');
+    expect(document.activeElement).toBe(box);
+    fireEvent.change(box, { target: { value: 'hello' } });
+    fireEvent.keyDown(box, { key: 'Enter', shiftKey: true });
+    expect(session.chat.send).not.toHaveBeenCalled();
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(session.chat.send).toHaveBeenCalledWith('hello');
+  });
+
+  it('inserts an emoji and closes the picker with Escape, returning focus', () => {
+    renderApp();
+    session.set(inCall());
+    fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
+    const toggle = screen.getByRole('button', { name: 'Add emoji' });
+    fireEvent.click(toggle);
+    expect(
+      within(screen.getByRole('group', { name: 'Emoji' })).getAllByRole('button'),
+    ).toHaveLength(28);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'thumbs up' }), { key: 'Escape' });
+    expect(screen.queryByRole('group', { name: 'Emoji' })).toBeNull();
+    expect(document.activeElement).toBe(toggle);
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole('button', { name: 'thumbs up' }));
+    expect((screen.getByLabelText('Message everyone') as HTMLTextAreaElement).value).toBe('👍');
+  });
+
+  it('keeps messages readable but hides the composer while locked', () => {
+    renderApp();
+    session.set(inCall());
+    session.chat.set({ unread: 2 });
+    fireEvent.click(screen.getByRole('button', { name: 'Chat, 2 unread' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lock view' }));
+    expect(screen.getByRole('log')).toBeTruthy();
+    expect(screen.queryByLabelText('Message everyone')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add emoji' })).toBeNull();
+  });
+
+  it('puts the capture indicator first in the header icon group', async () => {
+    renderApp();
+    await settle();
+    session.set(inCall());
+    const header = screen.getByRole('banner');
+    const buttons = within(header).getAllByRole('button');
+    expect(buttons[0]?.getAttribute('aria-label')).toMatch(/screen capture/);
+  });
+
   it('hides the Pin buttons while the view is locked, and the pin itself stays', () => {
     renderApp();
     session.set(inCall());
@@ -658,13 +927,20 @@ describe('call screen', () => {
     expect(screen.getByLabelText('Video of Sam')).toBeTruthy();
   });
 
-  it('copies the room code through the bridge and says Copied', async () => {
-    const copyText = vi.fn(async () => undefined);
+  it('shows only the code but copies the whole invite link, and says Copied', async () => {
+    const copyText = vi.fn(async (text: string) => void text);
     setBridge({ copyText });
     renderApp();
+    await settle();
+    fireEvent.change(nameInput(), { target: { value: 'Rahul' } });
+    fireEvent.change(codeInput(), { target: { value: 'ABCDEFGHJK' } });
+    fireEvent.click(joinButton());
+    await waitFor(() => expect(session.join).toHaveBeenCalled());
     session.set(inCall());
-    fireEvent.click(screen.getByRole('button', { name: 'Copy room code' }));
-    await waitFor(() => expect(copyText).toHaveBeenCalledTimes(1));
+    expect(screen.getByText('ABC-DEFG-HJK')).toBeTruthy();
+    expect(screen.queryByText(/hostbridge:/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy invite link' }));
+    await waitFor(() => expect(copyText).toHaveBeenCalledWith('hostbridge://join/ABCDEFGHJK'));
     expect(await screen.findByText('Copied')).toBeTruthy();
   });
 
@@ -685,12 +961,12 @@ describe('call screen', () => {
     expect(session.stopShare).toHaveBeenCalledTimes(1);
   });
 
-  it('toggles the microphone with its mapped key and never while Settings is open', () => {
+  it('toggles the microphone with its mapped key and never while Settings is open', async () => {
     renderApp();
     session.set(inCall());
     fireEvent.keyDown(window, { key: 'd', code: 'KeyD', ctrlKey: true });
     expect(session.toggleMicrophone).toHaveBeenCalledTimes(1);
-    openSettings();
+    await openSettings();
     fireEvent.keyDown(window, { key: 'd', code: 'KeyD', ctrlKey: true });
     expect(session.toggleMicrophone).toHaveBeenCalledTimes(1);
   });
@@ -703,8 +979,10 @@ describe('call screen', () => {
     setBridge({ setShortcut: setShortcut as unknown as HostBridgeApi['setShortcut'] });
     renderApp();
     await settle();
-    openSettings('Key mapping');
-    fireEvent.click(screen.getByRole('button', { name: 'Change key for Microphone on or off' }));
+    await openSettings('Key mapping');
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Change key for Microphone on or off' }),
+    );
     fireEvent.keyDown(window, { key: 'm', code: 'KeyM', ctrlKey: true });
     await waitFor(() => expect(setShortcut).toHaveBeenCalledWith('toggleMicrophone', 'Control+M'));
     expect(
@@ -720,7 +998,7 @@ describe('call screen', () => {
     });
     renderApp();
     await settle();
-    openSettings('Audio');
+    await openSettings('Audio');
     const button = await screen.findByRole('button', { name: /Microphone source/ });
     fireEvent.click(button);
     fireEvent.click(await screen.findByRole('option', { name: /USB Microphone/ }));
@@ -745,6 +1023,16 @@ describe('call screen', () => {
     expect(screen.getByText(/Waiting for others/)).toBeTruthy();
     session.set({ status: 'reconnecting' });
     expect(screen.getByRole('status').textContent).toContain('Reconnecting');
+  });
+
+  it('shows the waiting note only while alone, in the flow and not over the video', () => {
+    renderApp();
+    session.set(inCall({ participants: [person('Rahul', true)] }));
+    const note = screen.getByText(/Waiting for others/);
+    expect(note.getAttribute('role')).toBe('status');
+    expect(note.className).not.toMatch(/absolute/);
+    session.set(inCall({ participants: [person('Rahul', true), person('Sam', false)] }));
+    expect(screen.queryByText(/Waiting for others/)).toBeNull();
   });
 
   it('explains a microphone taken by another app', () => {
@@ -895,7 +1183,7 @@ describe('accounts', () => {
       status: 'connected',
       participants: [person('user:11111111-1111-4111-8111-111111111111', true), person('Gus')],
     });
-    openSettings('Room controls');
+    await openSettings('Room controls');
     expect(await screen.findByLabelText('Room owner controls')).toBeTruthy();
   });
 
@@ -918,14 +1206,14 @@ describe('accounts', () => {
     fireEvent.click(joinButton());
     await waitFor(() => expect(session.join).toHaveBeenCalled());
     session.set({ status: 'connected', participants: [person('Olly', true), person('Gus')] });
-    openSettings();
+    await openSettings();
     expect(screen.queryByRole('tab', { name: 'Room controls' })).toBeNull();
   });
 
   it('leaves the call and signs out', async () => {
     auth.state = SIGNED_IN;
     renderApp();
-    openSettings('Profile');
+    await openSettings('Profile');
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     await waitFor(() => expect(auth.logout).toHaveBeenCalled());
     expect(session.leave).toHaveBeenCalled();
@@ -948,7 +1236,7 @@ describe('owner controls', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create room' }));
     await waitFor(() => expect(session.join).toHaveBeenCalled());
     session.set({ status: 'connected', participants: [person('Olly', true)] });
-    openSettings('Room controls');
+    await openSettings('Room controls');
     await screen.findByLabelText('Room owner controls');
   }
 
@@ -988,5 +1276,155 @@ describe('owner controls', () => {
     fireEvent.click(screen.getByRole('button', { name: 'End room' }));
     fireEvent.click(screen.getByRole('button', { name: 'Yes, end the room' }));
     expect((await screen.findByRole('alert')).textContent).toContain('Could not');
+  });
+});
+
+describe('room owner in the sidebar', () => {
+  const OLLY = person('Olly', true);
+  async function enter(asOwner: boolean) {
+    if (asOwner) {
+      auth.state = SIGNED_IN;
+      renderApp();
+      await settle();
+      fireEvent.click(screen.getByRole('button', { name: 'Create room' }));
+    } else {
+      renderApp();
+      await settle();
+      fireEvent.change(nameInput(), { target: { value: 'Gus' } });
+      fireEvent.change(codeInput(), { target: { value: 'ABCDEFGHJK' } });
+      fireEvent.click(joinButton());
+    }
+    await waitFor(() => expect(session.join).toHaveBeenCalled());
+    session.set({ status: 'connected', participants: [OLLY, person('Gus')] });
+    fireEvent.click(screen.getByRole('button', { name: /^Show participants/ }));
+  }
+
+  it('gives the owner room switches and Remove buttons, optimistic with rollback', async () => {
+    await enter(true);
+    const lock = screen.getByRole('switch', { name: 'Lock room' });
+    expect(lock.getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByText('Nobody new can join, except you.')).toBeTruthy();
+    expect(screen.getByText('Only you can send messages.')).toBeTruthy();
+    fireEvent.click(lock);
+    expect(lock.getAttribute('aria-checked')).toBe('true'); // at once
+    await waitFor(() =>
+      expect(rooms.setRoomLocked).toHaveBeenCalledWith('ABCDEFGHJK', true, 'access-token'),
+    );
+
+    rooms.setChatClosed.mockRejectedValueOnce(new ApiError(0, null));
+    const close = screen.getByRole('switch', { name: 'Close chat' });
+    fireEvent.click(close);
+    expect((await screen.findByRole('alert')).textContent).toContain('Could not change that');
+    expect(close.getAttribute('aria-checked')).toBe('false'); // rolled back
+  });
+
+  it('removes a person from their tile only after confirming', async () => {
+    await enter(true);
+    expect(screen.queryByRole('button', { name: 'Remove Olly' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Gus' }));
+    expect(rooms.removeParticipant).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
+    expect(rooms.removeParticipant).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Gus' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, remove Gus' }));
+    await waitFor(() =>
+      expect(rooms.removeParticipant).toHaveBeenCalledWith('ABCDEFGHJK', 'Gus', 'access-token'),
+    );
+  });
+
+  it('shows none of it to someone who is not the owner, and hides it while locked', async () => {
+    await enter(false);
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Remove / })).toBeNull();
+    cleanup();
+    session = new FakeSession();
+    await enter(true);
+    expect(screen.getAllByRole('switch')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Lock view' }));
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Remove / })).toBeNull();
+  });
+
+  it('disables the composer for guests while the chat is closed, but not for the owner', async () => {
+    await enter(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
+    session.chat.set({
+      chatClosed: true,
+      items: [{ id: 'c', kind: 'chat-closed', at: Date.UTC(2026, 0, 1, 6, 53) }],
+    });
+    expect(screen.getByRole('status').textContent).toContain('The owner closed the chat.');
+    expect((screen.getByLabelText('Message everyone') as HTMLTextAreaElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Add emoji' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    expect(screen.getByText('Chat closed by the owner at 12:23 PM')).toBeTruthy();
+    fireEvent.keyDown(screen.getByLabelText('Message everyone'), { key: 'Enter' });
+    expect(session.chat.send).not.toHaveBeenCalled();
+
+    cleanup();
+    session = new FakeSession();
+    await enter(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
+    session.chat.set({ chatClosed: true });
+    expect(screen.getByText('Chat is closed for others')).toBeTruthy();
+    const box = screen.getByLabelText('Message everyone') as HTMLTextAreaElement;
+    expect(box.disabled).toBe(false);
+    fireEvent.change(box, { target: { value: 'hi' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(session.chat.send).toHaveBeenCalledWith('hi');
+  });
+});
+
+describe('chat sender tags', () => {
+  const OWNER_ID = 'user:11111111-1111-4111-8111-111111111111';
+  const message = (id: string, senderId: string, senderName: string) =>
+    ({
+      id,
+      kind: 'message',
+      senderId,
+      senderName,
+      isLocal: false,
+      text: `from ${id}`,
+      at: Date.UTC(2026, 0, 1, 6, 40),
+    }) as const;
+
+  it('tags the owner and guests, from the identity and not from the name', () => {
+    renderApp();
+    session.set({
+      status: 'connected',
+      participants: [person('Rahul', true), person('Sam')],
+    });
+    session.chat.set({
+      ownerIdentity: OWNER_ID,
+      items: [
+        message('a', OWNER_ID, 'Alice'),
+        message('b', 'guest:22222222-2222-4222-8222-222222222222', 'Bob'),
+        message('c', 'guest:33333333-3333-4333-8333-333333333333', 'Alice'), // looks like the owner
+      ],
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
+    const rows = within(screen.getByRole('log')).getAllByRole('listitem');
+    expect(rows[0]?.textContent).toContain('Owner');
+    expect(rows[0]?.textContent).not.toContain('Guest');
+    expect(rows[0]?.textContent).toContain('Alice, owner'); // for screen readers
+    expect(rows[1]?.textContent).toContain('Guest');
+    expect(rows[1]?.textContent).toContain('Bob, guest');
+    expect(rows[2]?.textContent).toContain('Guest');
+    expect(rows[2]?.textContent).not.toContain('Owner');
+  });
+
+  it('tags a signed-in non-owner with nothing, and never tags your own lines', () => {
+    renderApp();
+    session.set({ status: 'connected', participants: [person('Rahul', true), person('Sam')] });
+    session.chat.set({
+      items: [
+        message('a', 'user:99999999-9999-4999-8999-999999999999', 'Dana'),
+        { ...message('b', 'guest:x', 'Me'), isLocal: true },
+      ],
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
+    const rows = within(screen.getByRole('log')).getAllByRole('listitem');
+    expect(rows[0]?.textContent).not.toMatch(/Owner|Guest/);
+    expect(rows[1]?.textContent).not.toMatch(/Owner|Guest/);
   });
 });

@@ -1,17 +1,24 @@
 {
   "name": "@hostbridge/desktop",
-  "version": "0.3.2",
+  "version": "0.3.5",
   "private": true,
   "description": "HostBridge desktop app",
   "main": "./out/main/index.js",
   "scripts": {
-    "dev": "electron-vite dev",
+    "dev": "electron-vite dev --mode dev",
     "build": "electron-vite build",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.e2e.json",
     "test": "vitest run",
-    "pack:win": "electron-vite build && electron-builder --win --dir",
-    "pack:win:test": "electron-vite build && electron-builder --win --dir -c.directories.output=release-test -c.electronFuses.enableNodeCliInspectArguments=true"
+    "build:preprod": "electron-vite build --mode preprod",
+    "build:prod": "electron-vite build --mode prod",
+    "pack:win": "node scripts/refuse-default-pack.mjs",
+    "pack:win:dev": "electron-vite build --mode dev && electron-builder --win --dir -c.directories.output=release-dev",
+    "pack:win:preprod": "node scripts/check-build-env.mjs preprod && electron-vite build --mode preprod && electron-builder --win nsis --config.directories.output=release-preprod",
+    "pack:win:prod": "node scripts/check-build-env.mjs prod && electron-vite build --mode prod && electron-builder --win nsis --config.directories.output=release-prod",
+    "pack:preprod": "pnpm pack:win:preprod",
+    "pack:prod": "pnpm pack:win:prod",
+    "pack:win:test": "electron-vite build --mode dev && electron-builder --win --dir -c.directories.output=release-test -c.electronFuses.enableNodeCliInspectArguments=true"
   },
   "devDependencies": {
     "@hostbridge/shared": "workspace:*",

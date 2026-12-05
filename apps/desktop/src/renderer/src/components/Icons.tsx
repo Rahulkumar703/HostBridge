@@ -127,6 +127,35 @@ export function UsersIcon() {
   );
 }
 
+/** A speech bubble: the chat toggle. */
+export function ChatIcon() {
+  return (
+    <Svg>
+      <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H11l-4.5 4v-4h0A2.5 2.5 0 0 1 4 13.5z" />
+      <path d="M8.5 8.5h7M8.5 11.5h4" />
+    </Svg>
+  );
+}
+
+/** A paper plane: send a chat message. */
+export function SendIcon() {
+  return (
+    <Svg>
+      <path d="M21 3L10 14M21 3l-7 18-4-7-7-4z" />
+    </Svg>
+  );
+}
+
+/** A smiling face: opens the emoji picker. */
+export function SmileIcon() {
+  return (
+    <Svg>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M8.5 14a4 4 0 0 0 7 0M9 9.5h.01M15 9.5h.01" />
+    </Svg>
+  );
+}
+
 export function CopyIcon() {
   return (
     <svg

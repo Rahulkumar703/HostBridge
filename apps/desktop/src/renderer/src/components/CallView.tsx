@@ -1,26 +1,41 @@
-import { useEffect, useRef, useState } from 'react';
-import { formatRoomCode } from '@hostbridge/shared';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { useStableCallback } from '../hooks/useStableCallback';
+import { buildJoinLink, formatRoomCode } from '@hostbridge/shared';
+import type { RoomsApi } from '../api/roomsClient';
+import { RoomSwitches } from './RoomSwitches';
 import { MAX_WATCHED_SHARES, type CallState, type ParticipantView } from '../realtime/types';
 import { describeStatus } from '../realtime/errorMessages';
+import {
+  playPeerLost,
+  playReconnected,
+  playReconnecting,
+  RECONNECT_TONE_INTERVAL_MS,
+} from '../realtime/reconnectTone';
 import { CameraIcon, MicIcon, PhoneDownIcon, ScreenIcon, CheckIcon, CopyIcon } from './Icons';
+import { CallSidebar, type SidebarTab } from './CallSidebar';
+import type { ChatSource } from './chatSource';
+import { FitCell } from './FitCell';
 import { isStaged } from './layout';
-import { SourcePicker } from './SourcePicker';
 import { useIdle } from './useIdle';
 import { RemoteAudio, ShareTile, VideoTile } from './VideoTile';
 
 interface CallViewProps {
   state: CallState;
   roomCode: string;
-  /** Whether the participants sidebar is shown (the toggle lives in the app header). */
+  /** Whether the right sidebar is shown (the toggles live in the app header). */
   participantsOpen: boolean;
+  sidebarTab: SidebarTab;
+  chat: ChatSource;
   /** The person pinned to the big tile, if any. */
   pinnedId: string | null;
   onPin(participantId: string | null): void;
   /** Locked view: hovering never brings the buttons, code or share messages back. */
   locked: boolean;
+  /** Set only for the room's owner: the room switches and the Remove buttons. */
+  owner: { code: string; rooms: RoomsApi; getAccessToken(): Promise<string | null> } | null;
   onToggleMicrophone(): void;
   onToggleCamera(): void;
-  onStartShare(): void;
+  onStartShare(withAudio: boolean): void;
   onStopShare(): void;
   onWatch(participantId: string): void;
   onUnwatch(participantId: string): void;
@@ -36,6 +51,10 @@ function columns(count: number): string {
   return 'grid-cols-3';
 }
 
+const SourcePicker = lazy(() =>
+  import('./SourcePicker').then((module) => ({ default: module.SourcePicker })),
+);
+
 /** How long the control bar stays after the last movement (milliseconds). */
 const CONTROLS_HIDE_MS = 3000;
 
@@ -43,9 +62,12 @@ export function CallView({
   state,
   roomCode,
   participantsOpen,
+  sidebarTab,
+  chat,
   pinnedId,
   onPin,
   locked,
+  owner,
   onToggleMicrophone,
   onToggleCamera,
   onStartShare,
@@ -60,6 +82,24 @@ export function CallView({
   const [maxKey, setMaxKey] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const toggleMax = (key: string) => setMaxKey((current) => (current === key ? null : key));
+  // Stable identities, so a memoized tile re-renders only when what it shows changes.
+  const toggleCam = useStableCallback((id: string) => toggleMax(`cam:${id}`));
+  const toggleShareMax = useStableCallback((id: string) => toggleMax(`share:${id}`));
+  const pinStable = useStableCallback((id: string | null) => onPin(id));
+  const unwatchStable = useStableCallback((id: string) => onUnwatch(id));
+  const removeStable = useStableCallback((id: string) => {
+    if (!owner) return;
+    void (async () => {
+      try {
+        const token = await owner.getAccessToken();
+        if (!token) throw new Error('signed out');
+        await owner.rooms.removeParticipant(owner.code, id, token);
+      } catch {
+        setNotice('Could not remove that person. Try again.');
+        setTimeout(() => setNotice(null), 6000);
+      }
+    })();
+  });
 
   useEffect(() => {
     if (!maxKey) return;
@@ -72,13 +112,35 @@ export function CallView({
 
   async function copyCode() {
     try {
-      await window.hostbridge.copyText(formatRoomCode(roomCode)); // the code as shown
+      // The text shown is only the code; what is copied is the whole invite link.
+      await window.hostbridge.copyText(buildJoinLink(roomCode) ?? formatRoomCode(roomCode));
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
       setCopied(false);
     }
   }
+  // A soft beep while this PC is reconnecting; one blip when someone else drops; one when back.
+  const reconnecting = state.status === 'reconnecting';
+  useEffect(() => {
+    if (!reconnecting) return;
+    playReconnecting();
+    const timer = setInterval(playReconnecting, RECONNECT_TONE_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [reconnecting]);
+  const previousStatus = useRef(state.status);
+  useEffect(() => {
+    if (previousStatus.current === 'reconnecting' && state.status === 'connected')
+      playReconnected();
+    previousStatus.current = state.status;
+  }, [state.status]);
+  const lostCount = remote.filter((participant) => participant.connectionLost).length;
+  const previousLost = useRef(0);
+  useEffect(() => {
+    if (lostCount > previousLost.current) playPeerLost();
+    previousLost.current = lostCount;
+  }, [lostCount]);
+
   const { active: awake, wake } = useIdle(CONTROLS_HIDE_MS);
   const active = awake && !locked;
   const sharers = remote.filter((participant) => participant.shareAvailable);
@@ -88,13 +150,7 @@ export function CallView({
   /** Pinning needs someone to compare with. */
   const canPin = state.participants.length > 1;
   // A locked view shows no buttons, so no Pin buttons either.
-  const pinFor = (participant: ParticipantView) =>
-    canPin && !locked
-      ? {
-          pinned: participant.id === pinned?.id,
-          onToggle: () => onPin(participant.id === pinned?.id ? null : participant.id),
-        }
-      : undefined;
+  const canPinNow = canPin && !locked;
   const stageCount = watched.length + (pinned ? 1 : 0);
 
   /** Click a sharer to show their screen; at the limit the one watched longest makes room. */
@@ -109,35 +165,84 @@ export function CallView({
     }
     onWatch(participant.id);
   }
-  const shareFor = (participant: ParticipantView) =>
-    participant.shareAvailable && !participant.isLocal
-      ? { watching: participant.shareTrack !== null, onToggle: () => toggleShare(participant) }
-      : undefined;
+  const toggleShareStable = useStableCallback(toggleShare);
+
+  /** The room code with its copy button (floating pill, or the row at the bottom of the sidebar). */
+  const codePill = (extra: string) => (
+    <p className={`pill relative ${extra}`}>
+      <span className="contents">
+        <span className="label">Room code</span>
+        <span className="font-mono tracking-widest text-accent select-all">
+          {formatRoomCode(roomCode)}
+        </span>
+      </span>
+      <button
+        type="button"
+        onClick={() => void copyCode()}
+        aria-label={copied ? 'Invite link copied' : 'Copy invite link'}
+        title="Copy invite link"
+        className="grid h-6 w-6 place-items-center rounded-full text-muted transition hover:text-fg"
+      >
+        {copied ? <CheckIcon /> : <CopyIcon />}
+      </button>
+      {copied && (
+        <span
+          aria-live="polite"
+          className="absolute right-0 bottom-full mb-2 animate-rise rounded-full bg-accent px-3 py-1 text-xs font-semibold text-accent-ink shadow-glow"
+        >
+          Copied
+        </span>
+      )}
+    </p>
+  );
 
   /**
    * The participants sidebar, one for both layouts: small video tiles of everyone except the
    * pinned person, each with a Pin button. It is also the way to pin someone from the grid.
    */
   const sidebar = participantsOpen ? (
-    <aside
-      aria-label="Participants"
-      className="flex min-h-0 w-40 shrink-0 flex-col gap-3 overflow-y-auto pb-20 [scrollbar-width:none]"
-    >
-      {state.participants
-        .filter((participant) => participant.id !== pinned?.id)
-        .map((participant) => (
-          <VideoTile
-            key={participant.id}
-            participant={participant}
-            compact
-            maximized={maxKey === `cam:${participant.id}`}
-            onToggleMaximize={() => toggleMax(`cam:${participant.id}`)}
-            share={shareFor(participant)}
-            pin={pinFor(participant)}
-            hideLabel={locked}
+    <CallSidebar
+      tab={sidebarTab}
+      chat={chat}
+      isOwner={owner !== null}
+      controls={
+        owner && !locked ? (
+          <RoomSwitches
+            code={owner.code}
+            rooms={owner.rooms}
+            getAccessToken={owner.getAccessToken}
+            chat={chat}
           />
-        ))}
-    </aside>
+        ) : null
+      }
+      roomCode={codePill(
+        'w-full justify-between gap-1.5 px-3 whitespace-nowrap [&_.font-mono]:tracking-wide',
+      )}
+      locked={locked}
+      // Built only while the people tab shows, so no tile decodes video behind the chat.
+      people={
+        sidebarTab === 'people'
+          ? state.participants
+              .filter((participant) => participant.id !== pinned?.id)
+              .map((participant) => (
+                <VideoTile
+                  key={participant.id}
+                  participant={participant}
+                  compact
+                  maximized={maxKey === `cam:${participant.id}`}
+                  onToggleMaximize={toggleCam}
+                  canShare={participant.shareAvailable && !participant.isLocal}
+                  onToggleShare={toggleShareStable}
+                  canPin={canPinNow}
+                  pinned={participant.id === pinned?.id}
+                  onPin={pinStable}
+                  hideLabel={locked}
+                  onRemove={owner && !locked ? removeStable : undefined}
+                />
+              ))
+          : null
+      }
+    />
   ) : null;
 
   // A short info line when someone starts sharing (instead of a standing "Watch" prompt).
@@ -163,36 +268,24 @@ export function CallView({
       className="relative flex min-h-0 flex-1 flex-col"
     >
       {/* Room code: a floating pill that fades with the control bar, so video gets the full height.
-          On a narrow window it sits above the control bar instead of beside it, so they never overlap. */}
-      <div
-        className={`pointer-events-none absolute right-1 bottom-2 z-40 transition-opacity duration-300 focus-within:opacity-100 max-[1000px]:bottom-[5.5rem] ${active ? 'opacity-100' : 'opacity-0'}`}
-      >
-        <p
-          className={`pill relative ${active ? 'pointer-events-auto' : 'focus-within:pointer-events-auto'}`}
+          On a narrow window it sits above the control bar instead of beside it, so they never overlap.
+          While the sidebar is open the code is a row at the top of the chat view (none in the people view). */}
+      {!participantsOpen && (
+        <div
+          className={`pointer-events-none absolute right-1 bottom-2 z-40 transition-opacity duration-300 focus-within:opacity-100 max-[1000px]:bottom-[5.5rem] ${active ? 'opacity-100' : 'opacity-0'}`}
         >
-          <span className="label">Room code</span>
-          <span className="font-mono tracking-widest text-accent select-all">
-            {formatRoomCode(roomCode)}
-          </span>
-          <button
-            type="button"
-            onClick={() => void copyCode()}
-            aria-label={copied ? 'Room code copied' : 'Copy room code'}
-            title="Copy room code"
-            className="grid h-6 w-6 place-items-center rounded-full text-muted transition hover:text-fg"
-          >
-            {copied ? <CheckIcon /> : <CopyIcon />}
-          </button>
-          {copied && (
-            <span
-              aria-live="polite"
-              className="absolute right-0 bottom-full mb-2 animate-rise rounded-full bg-accent px-3 py-1 text-xs font-semibold text-accent-ink shadow-glow"
-            >
-              Copied
-            </span>
-          )}
-        </p>
-      </div>
+          {codePill(active ? 'pointer-events-auto' : 'focus-within:pointer-events-auto')}
+        </div>
+      )}
+      {state.status === 'reconnecting' && (
+        // Blurs the whole call while this PC has no connection (the pill below says why).
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 z-30 grid place-items-center bg-scrim/40 backdrop-blur-md"
+        >
+          <span className="pill border-warn text-warn">Connecting…</span>
+        </div>
+      )}
       {state.status !== 'connected' && (
         <p
           role="status"
@@ -211,6 +304,18 @@ export function CallView({
         </p>
       )}
 
+      {remote.length === 0 && (
+        // In normal flow above the video row, so it can never cover a tile, the share card, the
+        // sidebar or the control bar. It is the one status line unless a connection pill is shown.
+        <p
+          role={state.status === 'connected' ? 'status' : undefined}
+          data-testid="waiting-note"
+          className="pill pointer-events-none mb-2 shrink-0 self-center text-muted"
+        >
+          Waiting for others to join…
+        </p>
+      )}
+
       {staged ? (
         // Pinned stage on the left; people live in a collapsible sidebar on the right.
         <div className="relative flex min-h-0 flex-1 gap-3">
@@ -219,32 +324,42 @@ export function CallView({
             className={`grid min-h-0 min-w-0 flex-1 auto-rows-fr gap-3 ${columns(stageCount || 1)}`}
           >
             {watched.map((participant) => (
-              <ShareTile
-                key={participant.id}
-                participant={participant}
-                onUnwatch={() => onUnwatch(participant.id)}
-                showControls={active}
-                maximized={maxKey === `share:${participant.id}`}
-                onToggleMaximize={() => toggleMax(`share:${participant.id}`)}
-              />
+              <FitCell key={participant.id}>
+                <ShareTile
+                  participant={participant}
+                  onUnwatch={unwatchStable}
+                  showControls={active}
+                  maximized={maxKey === `share:${participant.id}`}
+                  onToggleMaximize={toggleShareMax}
+                />
+              </FitCell>
             ))}
             {pinned && (
-              <VideoTile
-                participant={pinned}
-                maximized={maxKey === `cam:${pinned.id}`}
-                onToggleMaximize={() => toggleMax(`cam:${pinned.id}`)}
-                share={shareFor(pinned)}
-                pin={pinFor(pinned)}
-                hideLabel={locked}
-              />
+              <FitCell>
+                <VideoTile
+                  participant={pinned}
+                  maximized={maxKey === `cam:${pinned.id}`}
+                  onToggleMaximize={toggleCam}
+                  canShare={pinned.shareAvailable && !pinned.isLocal}
+                  onToggleShare={toggleShareStable}
+                  canPin={canPinNow}
+                  pinned
+                  onPin={pinStable}
+                  hideLabel={locked}
+                />
+              </FitCell>
             )}
             {state.sharing && watched.length === 0 && !pinned && (
-              <div className="card grid place-items-center p-6 text-center">
-                <div className="grid justify-items-center gap-3">
-                  <span className="grid h-14 w-14 place-items-center rounded-full bg-accent text-accent-ink shadow-glow">
+              // Bottom padding reserves the floating control bar's height, so the button always clears it.
+              <div
+                data-testid="own-share-card"
+                className={`card grid min-h-0 place-items-center overflow-auto px-4 pt-2 text-center ${participantsOpen ? 'pb-24' : 'pb-24 max-[1000px]:pb-32'}`}
+              >
+                <div className="grid justify-items-center gap-2">
+                  <span className="grid h-10 w-10 place-items-center rounded-full bg-accent text-accent-ink shadow-glow">
                     <ScreenIcon />
                   </span>
-                  <p className="text-xl font-semibold">Everyone can see your screen now</p>
+                  <p className="text-base font-semibold">Everyone can see your screen now</p>
                   <button type="button" onClick={onStopShare} className="btn btn-danger">
                     Stop sharing
                   </button>
@@ -259,15 +374,19 @@ export function CallView({
         <div className="relative flex min-h-0 flex-1 gap-3">
           <div className={`grid min-h-0 min-w-0 flex-1 auto-rows-fr gap-3 ${columns(count)}`}>
             {state.participants.map((participant) => (
-              <VideoTile
-                key={participant.id}
-                participant={participant}
-                maximized={maxKey === `cam:${participant.id}`}
-                onToggleMaximize={() => toggleMax(`cam:${participant.id}`)}
-                share={shareFor(participant)}
-                pin={pinFor(participant)}
-                hideLabel={locked}
-              />
+              <FitCell key={participant.id}>
+                <VideoTile
+                  participant={participant}
+                  maximized={maxKey === `cam:${participant.id}`}
+                  onToggleMaximize={toggleCam}
+                  canShare={participant.shareAvailable && !participant.isLocal}
+                  onToggleShare={toggleShareStable}
+                  canPin={canPinNow}
+                  pinned={participant.id === pinned?.id}
+                  onPin={pinStable}
+                  hideLabel={locked}
+                />
+              </FitCell>
             ))}
           </div>
           {sidebar}
@@ -276,11 +395,6 @@ export function CallView({
       {remote.map((participant) => (
         <RemoteAudio key={participant.id} participant={participant} />
       ))}
-      {remote.length === 0 && (
-        <p className="pointer-events-none absolute inset-x-0 top-1/2 z-20 text-center text-muted">
-          Waiting for others to join…
-        </p>
-      )}
 
       {/* Floating control bar: shows on movement, hides when idle, takes no space of its own.
           The icons show their own state (gold = on, slashed = off). Keyboard focus keeps it open. */}
@@ -333,13 +447,15 @@ export function CallView({
       </div>
 
       {picking && (
-        <SourcePicker
-          onClose={() => setPicking(false)}
-          onChosen={() => {
-            setPicking(false);
-            onStartShare();
-          }}
-        />
+        <Suspense fallback={null}>
+          <SourcePicker
+            onClose={() => setPicking(false)}
+            onChosen={(withAudio) => {
+              setPicking(false);
+              onStartShare(withAudio);
+            }}
+          />
+        </Suspense>
       )}
     </section>
   );

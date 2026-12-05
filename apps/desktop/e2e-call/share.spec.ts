@@ -45,6 +45,14 @@ test.describe('screen share between two app instances', () => {
       timeout: 20_000,
     });
     await expect(picker).toBeHidden();
+    // Computer sound is shared by default: the capture holds one audio track next to the video.
+    expect(
+      await a.page.evaluate(() =>
+        (window as unknown as { __displayTracks: MediaStreamTrack[] }).__displayTracks.map(
+          (t) => t.kind,
+        ),
+      ),
+    ).toEqual(expect.arrayContaining(['video', 'audio']));
 
     // Guest: the first share is auto-watched by design (callSession.ts autoWatched). Stop watching
     // to get the offer: text and a Watch button, and no share video until Watch is pressed.
@@ -60,6 +68,14 @@ test.describe('screen share between two app instances', () => {
     await b.page.getByRole('button', { name: "Watch Alice's screen" }).click();
     const tile = b.page.getByLabel('Screen share of Alice');
     await expect(tile).toBeVisible();
+    // The share's computer sound reaches the viewer and plays.
+    const sound = b.page.locator('audio[data-testid^="share-audio-"]');
+    await expect(sound).toHaveCount(1, { timeout: 20_000 });
+    await expect
+      .poll(() => sound.evaluate((el: HTMLAudioElement) => el.srcObject !== null), {
+        timeout: 10_000,
+      })
+      .toBe(true);
     const video = tile.locator('video');
     await expect
       .poll(() => video.evaluate((el: HTMLVideoElement) => el.videoWidth), { timeout: 20_000 })
@@ -113,5 +129,39 @@ test.describe('screen share between two app instances', () => {
         [],
       );
     }
+  });
+
+  test('sharing with the computer sound switched off sends video only', async () => {
+    await a.page.evaluate(() => {
+      const w = window as unknown as { __displayTracks: MediaStreamTrack[] };
+      w.__displayTracks = [];
+      const original = navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getDisplayMedia = async (constraints) => {
+        const stream = await original(constraints);
+        w.__displayTracks.push(...stream.getTracks());
+        return stream;
+      };
+    });
+    const code = await ownerCreatesRoom(a.page, 'Alice');
+    await joinCall(b.page, 'Bob', code);
+    await a.page.getByRole('button', { name: 'Share screen' }).click();
+    const picker = a.page.getByRole('dialog', { name: 'Choose what to share' });
+    const sound = picker.getByRole('switch', { name: 'Share computer sound' });
+    await expect(sound).toHaveAttribute('aria-checked', 'true');
+    await sound.click();
+    await expect(sound).toHaveAttribute('aria-checked', 'false');
+    await picker.locator('ul button').first().click();
+    await expect(a.page.getByRole('button', { name: 'Stop sharing', pressed: true })).toBeVisible({
+      timeout: 20_000,
+    });
+    expect(
+      await a.page.evaluate(() =>
+        (window as unknown as { __displayTracks: MediaStreamTrack[] }).__displayTracks.map(
+          (t) => t.kind,
+        ),
+      ),
+    ).toEqual(['video']);
+    await expect(b.page.getByLabel('Screen share of Alice')).toBeVisible({ timeout: 20_000 });
+    await expect(b.page.locator('audio[data-testid^="share-audio-"]')).toHaveCount(0);
   });
 });

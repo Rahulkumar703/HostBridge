@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Participant } from '@hostbridge/shared';
 import type { RoomsApi } from '../api/roomsClient';
+import { RoomSwitches } from './RoomSwitches';
 
 interface OwnerPanelProps {
   code: string;
@@ -65,6 +66,7 @@ export function OwnerPanel({
     <section aria-label="Room owner controls" className="card grid gap-4 p-6">
       <p className="eyebrow">Owner</p>
       <h3 className="-mt-2 text-lg font-semibold tracking-tight">Room controls</h3>
+      <RoomSwitches code={code} rooms={rooms} getAccessToken={getAccessToken} />
       {failed && (
         <p role="alert" className="text-sm text-warn">
           Could not update the list or complete that action. Try again.

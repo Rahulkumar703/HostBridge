@@ -9,22 +9,31 @@ import {
   joinLinkCodeSchema,
   windowControlSchema,
   windowStateSchema,
+  alwaysOnTopPayloadSchema,
+  windowVisibilitySchema,
   pendingLinkResultSchema,
   copyTextSchema,
   captureSourcesResultSchema,
   selectCaptureSourceResultSchema,
   IPC,
+  logEntrySchema,
+  openLogsResultSchema,
   keymapSchema,
   setShortcutPayloadSchema,
   setShortcutResultSchema,
-  loadRefreshTokenResultSchema,
-  refreshTokenPayloadSchema,
-  saveRefreshTokenResultSchema,
+  refreshSessionResultSchema,
+  loginPayloadSchema,
+  registerPayloadSchema,
+  signInResultSchema,
   type HostBridgeApi,
 } from '@hostbridge/shared';
 
 // One method per IPC message. Never expose ipcRenderer itself.
 const api: HostBridgeApi = {
+  openLogs: async () => openLogsResultSchema.parse(await ipcRenderer.invoke(IPC.openLogs)),
+  log: async (entry) => {
+    await ipcRenderer.invoke(IPC.log, logEntrySchema.parse(entry));
+  },
   getAppInfo: async () => appInfoSchema.parse(await ipcRenderer.invoke(IPC.getAppInfo)),
   getConfig: async () => appConfigSchema.parse(await ipcRenderer.invoke(IPC.getConfig)),
   setContentProtection: async (enabled) =>
@@ -46,6 +55,22 @@ const api: HostBridgeApi = {
     ipcRenderer.on(IPC.windowState, handler);
     return () => {
       ipcRenderer.removeListener(IPC.windowState, handler);
+    };
+  },
+  getAlwaysOnTop: async () =>
+    alwaysOnTopPayloadSchema.parse(await ipcRenderer.invoke(IPC.getAlwaysOnTop)),
+  setAlwaysOnTop: async (on) =>
+    alwaysOnTopPayloadSchema.parse(
+      await ipcRenderer.invoke(IPC.setAlwaysOnTop, alwaysOnTopPayloadSchema.parse(on)),
+    ),
+  onWindowVisibility: (listener) => {
+    const handler = (_event: unknown, payload: unknown): void => {
+      const parsed = windowVisibilitySchema.safeParse(payload);
+      if (parsed.success) listener(parsed.data);
+    };
+    ipcRenderer.on(IPC.windowVisibility, handler);
+    return () => {
+      ipcRenderer.removeListener(IPC.windowVisibility, handler);
     };
   },
   setClickThrough: async (on) =>
@@ -88,12 +113,19 @@ const api: HostBridgeApi = {
     opacityPayloadSchema.parse(
       await ipcRenderer.invoke(IPC.setOpacity, opacityPayloadSchema.parse(opacity)),
     ),
-  saveRefreshToken: async (token) =>
-    saveRefreshTokenResultSchema.parse(
-      await ipcRenderer.invoke(IPC.saveRefreshToken, refreshTokenPayloadSchema.parse(token)),
+  login: async (email, password) =>
+    signInResultSchema.parse(
+      await ipcRenderer.invoke(IPC.login, loginPayloadSchema.parse({ email, password })),
     ),
-  loadRefreshToken: async () =>
-    loadRefreshTokenResultSchema.parse(await ipcRenderer.invoke(IPC.loadRefreshToken)),
+  register: async (email, password, displayName) =>
+    signInResultSchema.parse(
+      await ipcRenderer.invoke(
+        IPC.register,
+        registerPayloadSchema.parse({ email, password, displayName }),
+      ),
+    ),
+  refreshSession: async () =>
+    refreshSessionResultSchema.parse(await ipcRenderer.invoke(IPC.refreshSession)),
   clearRefreshToken: async () => {
     await ipcRenderer.invoke(IPC.clearRefreshToken);
   },
