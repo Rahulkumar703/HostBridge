@@ -45,6 +45,7 @@ import {
   VideoPlusIcon,
 } from './components/Icons';
 import { isStaged } from './components/layout';
+import { useUpdateStatus } from './components/useUpdateStatus';
 import type { SettingsOpenTab } from './components/SettingsDialog';
 import { describeError } from './realtime/errorMessages';
 import { useAutoHideError } from './hooks/useAutoHideError';
@@ -112,6 +113,8 @@ export default function App({ session, auth, rooms }: AppProps) {
       .then(setKeyEnabled)
       .catch(() => undefined);
   }, []);
+  const [updateStatus] = useUpdateStatus();
+  const updateReady = updateStatus.state === 'available' || updateStatus.state === 'downloaded';
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsOpenTab>('audio');
   const [roomLimit, setRoomLimit] = useState(false);
@@ -473,27 +476,39 @@ export default function App({ session, auth, rooms }: AppProps) {
                 <button
                   type="button"
                   onClick={() => {
-                    setSettingsTab('profile');
+                    setSettingsTab(updateReady ? 'about' : 'profile');
                     setSettingsOpen(true);
                   }}
-                  aria-label={`Signed in as ${account.user.displayName}`}
-                  title={account.user.displayName}
-                  className="ctl-glass h-11 w-11 text-lg font-semibold text-accent"
+                  aria-label={`Signed in as ${account.user.displayName}${updateReady ? '. An update is available' : ''}`}
+                  title={updateReady ? 'An update is available' : account.user.displayName}
+                  className="ctl-glass relative h-11 w-11 text-lg font-semibold text-accent"
                 >
                   {account.user.displayName.slice(0, 1).toUpperCase()}
+                  {updateReady && (
+                    <span
+                      aria-hidden
+                      className="absolute -right-1 -top-1 h-3 w-3 rounded-full bg-accent"
+                    />
+                  )}
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={() => {
-                    setSettingsTab('audio');
+                    setSettingsTab(updateReady ? 'about' : 'audio');
                     setSettingsOpen(true);
                   }}
-                  aria-label="Settings"
-                  title="Settings"
-                  className="ctl-glass h-11 w-11"
+                  aria-label={updateReady ? 'Settings, an update is available' : 'Settings'}
+                  title={updateReady ? 'An update is available' : 'Settings'}
+                  className="ctl-glass relative h-11 w-11"
                 >
                   <GearIcon />
+                  {updateReady && (
+                    <span
+                      aria-hidden
+                      className="absolute -right-1 -top-1 h-3 w-3 rounded-full bg-accent"
+                    />
+                  )}
                 </button>
               )}
             </div>

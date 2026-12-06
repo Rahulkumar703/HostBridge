@@ -486,3 +486,21 @@ export function InfoIcon() {
     </Svg>
   );
 }
+
+export function CheckCircleIcon() {
+  return (
+    <Svg>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M8 12.5l3 3 5-6" />
+    </Svg>
+  );
+}
+
+export function AlertIcon() {
+  return (
+    <Svg>
+      <path d="M12 3l10 18H2z" />
+      <path d="M12 10v5M12 18v.1" />
+    </Svg>
+  );
+}
