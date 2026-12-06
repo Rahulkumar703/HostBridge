@@ -13,7 +13,15 @@ asar: true
 # Native speech engine (ADR-0016): the addon and its DLLs must be real files, not inside app.asar.
 asarUnpack:
   - '**/node_modules/sherpa-onnx-*/**'
-publish: null
+# Auto-update feed (FR-22, ADR-0017): the public GitHub repository's Releases. The installer carries only
+# this address (written to resources/app-update.yml); no token. The channel is set per build by the pack
+# scripts (preprod -> preprod.yml, prod -> latest.yml), so a preprod app never updates to a prod build.
+# Builds never upload anything (`--publish never`): releases are made by hand.
+publish:
+  provider: github
+  owner: Rahulkumar703
+  repo: HostBridge
+  releaseType: release
 # Electron fuses (hardening flipped in the packaged exe). Found missing by the security review.
 # runAsNode off also removes process.fork in main; use utility processes instead.
 electronFuses:

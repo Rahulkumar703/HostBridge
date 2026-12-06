@@ -284,6 +284,9 @@ export function SubtitleBar({
         <p role="status" className="flex items-center gap-1.5 text-xs font-semibold">
           <span aria-hidden className="dot" />
           Subtitles on
+          {subtitles.status.state === 'on' && subtitles.status.engine === 'cloud' && (
+            <span className="pill ml-1 border-warn text-warn">Cloud · AssemblyAI</span>
+          )}
           {note && (
             <span
               role={failed ? 'alert' : undefined}

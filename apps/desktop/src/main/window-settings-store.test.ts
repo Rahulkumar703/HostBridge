@@ -80,8 +80,11 @@ describe('window settings store', () => {
   it('persists the subtitle model, defaults to Parakeet 110M, ignores bad values', async () => {
     expect(await loadSubtitleModel(file)).toBe('parakeet-110m');
     await saveOpacity(file, 0.5);
-    await saveSubtitleModel(file, 'parakeet-0.6b');
-    expect(await loadSubtitleModel(file)).toBe('parakeet-0.6b');
+    await saveSubtitleModel(file, 'parakeet-110m');
+    expect(await loadSubtitleModel(file)).toBe('parakeet-110m');
+    await writeFile(file, '{"subtitleModel":"parakeet-0.6b"}', 'utf8'); // removed model
+    expect(await loadSubtitleModel(file)).toBe('parakeet-110m');
+    await saveOpacity(file, 0.5);
     expect(await loadOpacity(file)).toBe(0.5);
     await writeFile(file, '{"subtitleModel":"../evil"}', 'utf8');
     expect(await loadSubtitleModel(file)).toBe('parakeet-110m');

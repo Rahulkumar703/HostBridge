@@ -43,7 +43,6 @@ const BADGE: Record<SubtitleModelEntry['state'], string> = {
 /** Card titles used in the chooser (the engine's own labels may be longer). */
 const TITLE: Record<SubtitleModelId, string> = {
   'parakeet-110m': 'Parakeet 110M',
-  'parakeet-0.6b': 'Parakeet 0.6B (most accurate, heavy)',
 };
 
 function ProgressBar({ entry }: { entry: SubtitleModelEntry }) {
@@ -149,12 +148,6 @@ function ModelCard({
         on
       </p>
 
-      {entry.id === 'parakeet-0.6b' && (
-        <p role="note" className="text-xs text-warn">
-          Heavy: about +~{entry.approxExtraMemoryMb} MB memory. It may stress small PCs.
-        </p>
-      )}
-
       {selected && needsDownload && !ready && !downloading && (
         <p className="text-xs">
           Will download first ({entry.downloadMb} MB) when you turn subtitles on.
@@ -248,8 +241,6 @@ export function SubtitleModelSettings({
 }) {
   const [state, setState] = useState<SubtitleModelsState | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
-  const [heavyAsk, setHeavyAsk] = useState(false);
-  const [heavyOk, setHeavyOk] = useState(false);
 
   useEffect(() => {
     let current = true;
@@ -290,10 +281,6 @@ export function SubtitleModelSettings({
   const anyDownloading = state.models.some((m) => m.state === 'downloading');
   const choose = (id: SubtitleModelId) => {
     if (id === state.selected) return;
-    if (id === 'parakeet-0.6b' && !heavyOk) {
-      setHeavyAsk(true);
-      return;
-    }
     void run(() => api.selectModel(id), 'Could not save your choice. Try again.');
   };
 
@@ -332,42 +319,6 @@ export function SubtitleModelSettings({
                 void run(() => api.removeModel(entry.id), 'Could not remove the model. Try again.')
               }
             />
-            {entry.id === 'parakeet-0.6b' && heavyAsk && (
-              <div
-                role="alertdialog"
-                aria-label="Use the heavy model?"
-                ref={(el) => el?.scrollIntoView?.({ block: 'nearest' })}
-                className="grid gap-2 rounded-field border border-warn p-3"
-              >
-                <p className="text-sm">
-                  Parakeet 0.6B uses about {entry.approxExtraMemoryMb} MB more memory. It may stress
-                  a small PC. Use it anyway?
-                </p>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => {
-                      setHeavyAsk(false);
-                      setHeavyOk(true);
-                      void run(
-                        () => api.selectModel('parakeet-0.6b'),
-                        'Could not save your choice.',
-                      );
-                    }}
-                  >
-                    Use it
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={() => setHeavyAsk(false)}
-                  >
-                    Not now
-                  </button>
-                </div>
-              </div>
-            )}
           </Fragment>
         ))}
       </div>

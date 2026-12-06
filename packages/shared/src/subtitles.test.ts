@@ -42,8 +42,8 @@ describe('subtitle schemas', () => {
     expect(subtitleStatusSchema.safeParse({ state: 'bogus' }).success).toBe(false);
   });
 
-  it('offers exactly the two Parakeet models, default 110M, and no zipformer', () => {
-    expect([...SUBTITLE_MODEL_IDS]).toEqual(['parakeet-110m', 'parakeet-0.6b']);
+  it('offers only the Parakeet 110M model, default 110M, and no zipformer', () => {
+    expect([...SUBTITLE_MODEL_IDS]).toEqual(['parakeet-110m']);
     expect(DEFAULT_SUBTITLE_MODEL).toBe('parakeet-110m');
     expect(subtitleModelIdSchema.safeParse('zipformer-en').success).toBe(false);
   });

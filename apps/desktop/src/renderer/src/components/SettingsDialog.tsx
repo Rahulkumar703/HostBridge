@@ -8,9 +8,13 @@ import type { KeyEnabled, Keymap, KeymapAction, SetShortcutResult } from '@hostb
 import { CloseIcon } from './Icons';
 import { Dropdown, type DropdownOption } from './Dropdown';
 import { MyRooms } from './MyRooms';
+import { UpdateSettings } from './UpdateSettings';
 
 const KeyMapping = lazy(() =>
   import('./KeyMapping').then((module) => ({ default: module.KeyMapping })),
+);
+const SubtitleCloudSettings = lazy(() =>
+  import('./SubtitleCloudSettings').then((module) => ({ default: module.SubtitleCloudSettings })),
 );
 const SubtitleModelSettings = lazy(() =>
   import('./SubtitleModelSettings').then((module) => ({ default: module.SubtitleModelSettings })),
@@ -426,10 +430,16 @@ export function SettingsDialog({
             )}
 
             {tab === 'subtitles' && (
-              <SubtitleModelSettings
-                api={window.hostbridge.subtitles}
-                subtitlesRunning={subtitlesRunning}
-              />
+              <>
+                <SubtitleModelSettings
+                  api={window.hostbridge.subtitles}
+                  subtitlesRunning={subtitlesRunning}
+                />
+                <SubtitleCloudSettings
+                  api={window.hostbridge.subtitles}
+                  subtitlesRunning={subtitlesRunning}
+                />
+              </>
             )}
 
             {tab === 'keys' && (
@@ -447,6 +457,9 @@ export function SettingsDialog({
           {tab === 'about' && (
             <dl>
               <Row term="Version">{info?.version ?? '…'}</Row>
+              <Row term="Updates">
+                <UpdateSettings version={info?.version ?? ''} inCall={inCall} />
+              </Row>
               <Row term="Platform">{info?.platform ?? '…'}</Row>
               <Row term="Hidden from screen capture">
                 {info ? (info.contentProtection ? 'On' : 'Off') : '…'}

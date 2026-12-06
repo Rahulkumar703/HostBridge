@@ -3,9 +3,9 @@ import { SUBTITLE_MODEL_IDS } from '@hostbridge/shared';
 import { MODEL_DEFINITIONS, VAD_FILE } from './model-catalog';
 
 describe('model catalog', () => {
-  it('has exactly the two Parakeet models and no zipformer', () => {
+  it('has exactly the Parakeet 110M model and no zipformer', () => {
     expect(Object.keys(MODEL_DEFINITIONS).sort()).toEqual([...SUBTITLE_MODEL_IDS].sort());
-    expect(Object.keys(MODEL_DEFINITIONS)).toEqual(['parakeet-110m', 'parakeet-0.6b']);
+    expect(Object.keys(MODEL_DEFINITIONS)).toEqual(['parakeet-110m']);
   });
 
   it('pins https base URLs at a 40-hex commit and 64-hex hashes on every file', () => {
@@ -19,7 +19,7 @@ describe('model catalog', () => {
     }
   });
 
-  it('adds the pinned Silero VAD file to both models', () => {
+  it('adds the pinned Silero VAD file to the model', () => {
     expect(VAD_FILE).toMatchObject({
       name: 'silero_vad.onnx',
       size: 643_854,
@@ -37,6 +37,6 @@ describe('model catalog', () => {
       for (const n of Object.values(d.names)) expect(d.files.some((f) => f.name === n)).toBe(true);
       dirs.add(d.dirName);
     }
-    expect(dirs.size).toBe(2);
+    expect(dirs.size).toBe(1);
   });
 });

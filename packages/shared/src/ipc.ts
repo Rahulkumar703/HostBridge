@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { roomCodeSchema } from './room-code';
 import { authUserSchema, loginRequestSchema, registerRequestSchema } from './auth';
 import type { SubtitlesApi } from './subtitles';
+import type { UpdatesApi } from './update';
 import type {
   KeyEnabled,
   Keymap,
@@ -54,6 +55,19 @@ export const IPC = {
   subtitlesModelInfo: 'subtitles:modelInfo',
   subtitlesGetTerms: 'subtitles:getTerms',
   subtitlesSetTerms: 'subtitles:setTerms',
+  subtitlesGetCloudState: 'subtitles:getCloudState',
+  subtitlesSetEngine: 'subtitles:setEngine',
+  subtitlesAddKey: 'subtitles:addKey',
+  subtitlesRenameKey: 'subtitles:renameKey',
+  subtitlesRemoveKey: 'subtitles:removeKey',
+  subtitlesMoveKey: 'subtitles:moveKey',
+  subtitlesRecheckKeys: 'subtitles:recheckKeys',
+  subtitlesCloudState: 'subtitles:cloudState',
+  updatesGetStatus: 'updates:getStatus',
+  updatesCheck: 'updates:check',
+  updatesDownload: 'updates:download',
+  updatesInstall: 'updates:install',
+  updatesStatus: 'updates:status',
 } as const;
 
 /**
@@ -222,6 +236,8 @@ export const selectCaptureSourceResultSchema = z.boolean();
 export interface HostBridgeApi {
   /** Local live subtitles (ADR-0016). */
   subtitles: SubtitlesApi;
+  /** App updates from GitHub Releases (ADR-0017). */
+  updates: UpdatesApi;
   getAppInfo(): Promise<AppInfo>;
   /** Adds one line to the app's log file. Never rejects the caller's flow; failures are ignored. */
   log(entry: LogEntry): Promise<void>;

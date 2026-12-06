@@ -13,14 +13,15 @@
     "build:preprod": "electron-vite build --mode preprod",
     "build:prod": "electron-vite build --mode prod",
     "pack:win": "node scripts/refuse-default-pack.mjs",
-    "pack:win:dev": "electron-vite build --mode dev && electron-builder --win --dir -c.directories.output=release-dev",
-    "pack:win:preprod": "node scripts/check-build-env.mjs preprod && electron-vite build --mode preprod && electron-builder --win nsis --config.directories.output=release-preprod",
-    "pack:win:prod": "node scripts/check-build-env.mjs prod && electron-vite build --mode prod && electron-builder --win nsis --config.directories.output=release-prod",
+    "pack:win:dev": "electron-vite build --mode dev && electron-builder --win --dir --publish never -c.directories.output=release-dev",
+    "pack:win:preprod": "node scripts/check-build-env.mjs preprod && electron-vite build --mode preprod && electron-builder --win nsis --publish never --config.publish.channel=preprod --config.directories.output=release-preprod",
+    "pack:win:prod": "node scripts/check-build-env.mjs prod && electron-vite build --mode prod && electron-builder --win nsis --publish never --config.publish.channel=latest --config.directories.output=release-prod",
     "pack:preprod": "pnpm pack:win:preprod",
     "pack:prod": "pnpm pack:win:prod",
-    "pack:win:test": "electron-vite build --mode dev && electron-builder --win --dir -c.directories.output=release-test -c.electronFuses.enableNodeCliInspectArguments=true"
+    "pack:win:test": "electron-vite build --mode dev && electron-builder --win --dir --publish never -c.directories.output=release-test -c.electronFuses.enableNodeCliInspectArguments=true"
   },
   "dependencies": {
+    "electron-updater": "6.8.12",
     "sherpa-onnx-node": "2.0.3"
   },
   "devDependencies": {

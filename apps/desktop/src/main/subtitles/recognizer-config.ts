@@ -15,8 +15,12 @@ export const VAD_THRESHOLD = 0.5;
 export const VAD_BUFFER_S = 60;
 /** Silence appended to each phrase before decoding, so the last word is not cut (seconds). */
 export const TRAILING_SILENCE_S = 0.4;
-/** Hotword boost; 3 fixed Kubernetes and PostgreSQL on both models in the spike. */
-export const HOTWORDS_SCORE = 3;
+/**
+ * Hotword boost. 3 fixed Kubernetes and PostgreSQL in the spike, but with about 300 built-in terms
+ * it also pulled ordinary words toward technical ones (user report 2026-12-06). 1.5 keeps the
+ * boost gentle; the text correction after decoding still fixes the clear cases.
+ */
+export const HOTWORDS_SCORE = 1.5;
 /** Hotwords need beam search; greedy search ignores them. */
 export const DECODING_METHOD = 'modified_beam_search';
 

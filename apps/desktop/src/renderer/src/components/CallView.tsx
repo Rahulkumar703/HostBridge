@@ -51,7 +51,7 @@ interface CallViewProps {
    * The subtitle panel: fixed height, in flow below the video row (the video shrinks for it).
    * It receives the room code pill to show in its header (null while the sidebar holds the code).
    */
-  subtitleBar?: (codePill: ReactNode) => ReactNode;
+  subtitleBar?: (codePill: ReactNode, controlsVisible: boolean) => ReactNode;
   /** The panel is showing: the floating code pill moves into it, so it never needs its own row. */
   subtitlesShown?: boolean;
   /** Set only for the room's owner: the room switches and the Remove buttons. */
@@ -246,6 +246,7 @@ export function CallView({
           />
         ) : null
       }
+      subtitlesShown={subtitlesShown}
       roomCode={codePill(
         'w-full justify-between gap-1.5 px-3 whitespace-nowrap [&_.font-mono]:tracking-wide',
       )}
@@ -429,6 +430,7 @@ export function CallView({
         !participantsOpen && subtitlesShown
           ? codePill('shrink-0 gap-1.5 px-2 py-0.5 text-xs [&_.font-mono]:tracking-wide')
           : null,
+        active,
       )}
       {remote.map((participant) => (
         <RemoteAudio key={participant.id} participant={participant} muted={soundMuted} />

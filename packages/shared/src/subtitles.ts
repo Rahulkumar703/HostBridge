@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { subtitleEngineSchema, type SubtitleCloudApi } from './subtitle-cloud';
 
 /** Audio the subtitle engine accepts: 16 kHz, mono, 16-bit signed samples (ADR-0016). */
 export const SUBTITLE_SAMPLE_RATE = 16_000;
@@ -66,7 +67,12 @@ export const subtitleStatusSchema = z.discriminatedUnion('state', [
   z.object({ state: z.literal('downloading'), percent: z.number().min(0).max(100) }),
   z.object({ state: z.literal('loading') }),
   /** `message` explains a fallback, for example "Using the fast model only". */
-  z.object({ state: z.literal('on'), message: z.string().max(300).optional() }),
+  z.object({
+    state: z.literal('on'),
+    message: z.string().max(300).optional(),
+    /** Which engine makes the text: 'cloud' means call audio is sent to AssemblyAI (ADR-0018). */
+    engine: subtitleEngineSchema.optional(),
+  }),
   z.object({ state: z.literal('error'), message: z.string().max(300) }),
 ]);
 export type SubtitleStatus = z.infer<typeof subtitleStatusSchema>;
@@ -90,7 +96,7 @@ export const subtitleModelInfoSchema = z.object({
 export type SubtitleModelInfo = z.infer<typeof subtitleModelInfoSchema>;
 
 /** Models the user can choose (ADR-0016). Ids are fixed in code; the page never sends a path or URL. */
-export const SUBTITLE_MODEL_IDS = ['parakeet-110m', 'parakeet-0.6b'] as const;
+export const SUBTITLE_MODEL_IDS = ['parakeet-110m'] as const;
 export const subtitleModelIdSchema = z.enum(SUBTITLE_MODEL_IDS);
 export type SubtitleModelId = z.infer<typeof subtitleModelIdSchema>;
 export const DEFAULT_SUBTITLE_MODEL: SubtitleModelId = 'parakeet-110m';
@@ -113,7 +119,7 @@ export const subtitleModelsStateSchema = z.object({
 export type SubtitleModelsState = z.infer<typeof subtitleModelsStateSchema>;
 
 /** The `window.hostbridge.subtitles` bridge. The audio port stays inside the preload. */
-export interface SubtitlesApi {
+export interface SubtitlesApi extends SubtitleCloudApi {
   /**
    * Downloads the selected model (and the voice activity model) if needed, starts the engine.
    * Progress arrives through onStatus.

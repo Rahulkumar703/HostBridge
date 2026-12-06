@@ -541,12 +541,12 @@ export default function App({ session, auth, rooms }: AppProps) {
               onPin={setPinnedId}
               locked={locked}
               subtitlesShown={subtitles.enabled}
-              subtitleBar={(codePill) => (
+              subtitleBar={(codePill, controlsVisible) => (
                 <SubtitleBar
                   subtitles={subtitles}
                   nameOf={subtitleNameOf}
                   codePill={codePill}
-                  className="mt-2 mb-[4.75rem]"
+                  className={`mt-2 transition-[margin] duration-300 ${controlsVisible ? 'mb-[4.75rem]' : 'mb-2'}`}
                 />
               )}
               owner={

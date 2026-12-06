@@ -18,11 +18,11 @@ describe('buildOfflineRecognizerConfig', () => {
     expect(c.modelConfig.tokens).toBe('t');
   });
 
-  it('enables hotwords: bpe units, bpe vocab, beam search and score 3', () => {
+  it('enables hotwords: bpe units, bpe vocab, beam search and a gentle score', () => {
     expect(c.modelConfig.modelingUnit).toBe('bpe');
     expect(c.modelConfig.bpeVocab).toBe('b');
     expect(c.decodingMethod).toBe('modified_beam_search');
-    expect(c.hotwordsScore).toBe(3);
+    expect(c.hotwordsScore).toBe(1.5);
   });
 });
 

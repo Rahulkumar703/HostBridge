@@ -12,8 +12,8 @@ const entry = (
   id,
   label: id,
   description: `About ${id}`,
-  downloadMb: id === 'parakeet-0.6b' ? 600 : 120,
-  approxExtraMemoryMb: id === 'parakeet-0.6b' ? 800 : 200,
+  downloadMb: 120,
+  approxExtraMemoryMb: 200,
   state: 'missing',
   installed: false,
   sizeBytes: 0,
@@ -30,7 +30,7 @@ const entry = (
 const initial = (over: Partial<Record<SubtitleModelId, Partial<SubtitleModelEntry>>> = {}) =>
   ({
     selected: 'parakeet-110m',
-    models: (['parakeet-110m', 'parakeet-0.6b'] as const).map((id) => entry(id, over[id])),
+    models: (['parakeet-110m'] as const).map((id) => entry(id, over[id])),
   }) satisfies SubtitleModelsState;
 
 function setup(first: SubtitleModelsState, running = false) {
@@ -70,17 +70,16 @@ describe('Subtitles model chooser', () => {
     expect(formatBytes(52_428_800)).toBe('50.0 MB');
   });
 
-  it('shows two cards with size, memory and status', async () => {
+  it('shows one card with size, memory and status', async () => {
     setup(initial());
     await screen.findByRole('radiogroup', { name: 'Subtitle model' });
-    expect(screen.getAllByRole('radio')).toHaveLength(2);
+    expect(screen.getAllByRole('radio')).toHaveLength(1);
     expect(card(/110M/).getAttribute('aria-checked')).toBe('true');
     expect(within(card(/110M/)).getByText('Recommended')).toBeTruthy();
     expect(within(card(/110M/)).getByText('Not installed')).toBeTruthy();
     expect(
       within(card(/110M/)).getByText(/120 MB · about \+200 MB while subtitles are on/),
     ).toBeTruthy();
-    expect(screen.getByText(/about \+~800 MB memory/)).toBeTruthy();
   });
 
   it('shows the download note for the missing selected model and downloads it', async () => {
@@ -89,23 +88,6 @@ describe('Subtitles model chooser', () => {
     expect(await screen.findByText(/Will download first \(120 MB\)/)).toBeTruthy();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: /Download now/ })));
     expect(api.downloadModel).toHaveBeenCalledWith('parakeet-110m');
-  });
-
-  it('asks to confirm the heavy model the first time only', async () => {
-    const { api } = setup(initial());
-    await screen.findAllByRole('radio');
-    fireEvent.click(card(/0\.6B/));
-    expect(api.selectModel).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
-    expect(api.selectModel).not.toHaveBeenCalled();
-    fireEvent.click(card(/0\.6B/));
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Use it' })));
-    expect(api.selectModel).toHaveBeenCalledWith('parakeet-0.6b');
-    await act(async () => fireEvent.click(card(/110M/)));
-    expect(api.selectModel).toHaveBeenLastCalledWith('parakeet-110m');
-    await act(async () => fireEvent.click(card(/0\.6B/)));
-    expect(screen.queryByRole('alertdialog')).toBeNull();
-    expect(api.selectModel).toHaveBeenLastCalledWith('parakeet-0.6b');
   });
 
   it('shows progress for one card and can cancel', async () => {
@@ -127,25 +109,21 @@ describe('Subtitles model chooser', () => {
     expect(screen.getByText('encoder.onnx')).toBeTruthy();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' })));
     expect(api.cancelDownload).toHaveBeenCalled();
-    expect(
-      (screen.getByRole('button', { name: /Download Parakeet 0\.6B/ }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(true);
   });
 
   it('asks before removing and cannot remove the model in use', async () => {
-    const ready = { 'parakeet-0.6b': { state: 'ready' as const, installed: true } };
-    const first = setup({ ...initial(ready), selected: 'parakeet-110m' });
+    const ready = { 'parakeet-110m': { state: 'ready' as const, installed: true } };
+    const first = setup(initial(ready));
     await screen.findAllByRole('radio');
-    fireEvent.click(screen.getByRole('button', { name: /Remove Parakeet 0\.6B/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Remove Parakeet 110M/ }));
     expect(first.api.removeModel).not.toHaveBeenCalled();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Yes, remove' })));
-    expect(first.api.removeModel).toHaveBeenCalledWith('parakeet-0.6b');
+    expect(first.api.removeModel).toHaveBeenCalledWith('parakeet-110m');
     cleanup();
-    setup({ ...initial(ready), selected: 'parakeet-0.6b' }, true);
+    setup(initial(ready), true);
     await screen.findAllByRole('radio');
     expect(
-      (screen.getByRole('button', { name: /Remove Parakeet 0\.6B/ }) as HTMLButtonElement).disabled,
+      (screen.getByRole('button', { name: /Remove Parakeet 110M/ }) as HTMLButtonElement).disabled,
     ).toBe(true);
     expect(
       screen.getByText('Applies next time you turn subtitles on.', { exact: false }),

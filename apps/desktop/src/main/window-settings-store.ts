@@ -7,9 +7,12 @@ import {
   KEYMAP_ACTIONS,
   keyEnabledSchema,
   opacityPayloadSchema,
+  subtitleEngineSchema,
+  DEFAULT_SUBTITLE_ENGINE,
   subtitleModelIdSchema,
   subtitleUserTermsSchema,
   type KeyEnabled,
+  type SubtitleEngine,
   type SubtitleModelId,
 } from '@hostbridge/shared';
 
@@ -53,6 +56,16 @@ export async function loadAlwaysOnTop(file: string): Promise<boolean> {
 export async function loadSubtitleModel(file: string): Promise<SubtitleModelId> {
   const parsed = subtitleModelIdSchema.safeParse((await readAll(file))['subtitleModel']);
   return parsed.success ? parsed.data : DEFAULT_SUBTITLE_MODEL;
+}
+
+/** The saved subtitle engine; 'local' (no audio leaves the PC) unless the user chose cloud. */
+export async function loadSubtitleEngine(file: string): Promise<SubtitleEngine> {
+  const parsed = subtitleEngineSchema.safeParse((await readAll(file))['subtitleEngine']);
+  return parsed.success ? parsed.data : DEFAULT_SUBTITLE_ENGINE;
+}
+
+export async function saveSubtitleEngine(file: string, engine: SubtitleEngine): Promise<void> {
+  await saveKey(file, 'subtitleEngine', subtitleEngineSchema.parse(engine));
 }
 
 /**

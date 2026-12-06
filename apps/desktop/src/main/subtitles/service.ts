@@ -1,14 +1,21 @@
 import type { MessagePortMain } from 'electron';
 import {
+  SUBTITLE_CLOUD_MODEL,
+  DEFAULT_SUBTITLE_ENGINE,
+  subtitleEngineSchema,
   subtitleModelIdSchema,
   subtitleModelsStateSchema,
   subtitleStatusSchema,
   subtitleUserTermsSchema,
+  type SubtitleEngine,
   type SubtitleModelId,
   type SubtitleModelsState,
   type SubtitleStatus,
 } from '@hostbridge/shared';
 import type { ModelManager } from './model-manager';
+import type { KeyManager } from './key-store';
+import type { MintResult } from './cloud-token';
+import type { CloudFailure } from './cloud-errors';
 
 /** The part of Electron's UtilityProcess the service uses. */
 export interface WorkerHandle {
@@ -47,6 +54,13 @@ export interface SubtitleServiceOptions {
   /** Removes data of models that no longer exist (through a ModelManager's remove). Best effort, once. */
   cleanupLegacy?: () => Promise<void>;
   log?: (message: string, data?: Record<string, string | number>) => void;
+  /** The user's AssemblyAI keys (ADR-0018). Without it the cloud engine is unavailable. */
+  keys?: KeyManager;
+  /** Trades a key for a temporary token (runs in main; the key never leaves it). */
+  mintToken?: (secret: string) => Promise<MintResult>;
+  /** The saved engine choice: 'local' unless the user chose cloud (must not throw). */
+  loadEngine?: () => Promise<SubtitleEngine>;
+  saveEngine?: (engine: SubtitleEngine) => Promise<void>;
   /** Stop the engine after the window was hidden this long (ms). Default 2 minutes. */
   hiddenStopMs?: number;
 }
@@ -61,6 +75,10 @@ export interface SubtitleService {
   listModels(): Promise<SubtitleModelsState>;
   /** Saves the choice; it applies when subtitles next start. Rejects unknown ids. */
   selectModel(id: SubtitleModelId): Promise<void>;
+  /** The saved engine; 'local' by default. */
+  getEngine(): Promise<SubtitleEngine>;
+  /** Cloud needs `confirmed` and at least one key. Applies when subtitles next start. */
+  setEngine(engine: SubtitleEngine, confirmed: boolean): Promise<void>;
   /** The user's terms. */
   getTerms(): Promise<string[]>;
   /** Validates and saves the terms and sends them to the running engine (next phrase). */
@@ -84,6 +102,7 @@ interface ActiveDownload {
   promise: Promise<void>;
 }
 
+const CLOUD_USED_UP = 'All cloud keys are used up. Using the local engine.';
 const NO_PROGRESS = { downloadedBytes: 0, totalBytes: 0, percent: 0, currentFile: '' };
 
 /** Lifecycle of the engine: model check and download, worker start, stop. Started lazily. */
@@ -116,6 +135,9 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
   let hiddenTimer: ReturnType<typeof setTimeout> | undefined;
   /** Bumped by every start and stop, so a late result of an old start is ignored. */
   let generation = 0;
+  let engine: SubtitleEngine | null = null;
+  let runningEngine: SubtitleEngine = 'local';
+  let startNote: string | undefined;
 
   const setStatus = (next: SubtitleStatus): void => {
     status = subtitleStatusSchema.parse(next);
@@ -153,7 +175,48 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
     return ok;
   }
 
+  async function getEngine(): Promise<SubtitleEngine> {
+    if (engine === null) {
+      const saved = subtitleEngineSchema.safeParse(await (options.loadEngine?.() ?? undefined));
+      engine = saved.success ? saved.data : DEFAULT_SUBTITLE_ENGINE;
+    }
+    return engine;
+  }
+
+  async function setEngine(next: SubtitleEngine, confirmed: boolean): Promise<void> {
+    const parsed = subtitleEngineSchema.parse(next);
+    if (parsed === 'cloud') {
+      // The privacy notice must have been accepted, and there must be a key to use.
+      if (confirmed !== true) throw new Error('Cloud subtitles need your confirmation');
+      const keys = options.keys;
+      if (!keys || (await keys.state()).keys.length === 0) throw new Error('Add a key first');
+    }
+    await options.saveEngine?.(parsed);
+    engine = parsed;
+  }
+
+  /** A temporary token for the worker. Skips keys AssemblyAI refuses; the secret stays here. */
+  async function answerTokenRequest(child: WorkerHandle, reqId: number): Promise<void> {
+    const reply = (m: Record<string, unknown>): void => {
+      if (worker === child) child.postMessage({ type: 'token', reqId, ...m });
+    };
+    const keys = options.keys;
+    const mint = options.mintToken;
+    if (!keys || !mint) return reply({ result: 'none' });
+    for (let i = 0; i < 25; i++) {
+      const key = await keys.acquire();
+      if (!key) return reply({ result: 'none' });
+      const minted = await mint(key.secret);
+      if (minted.ok) return reply({ result: 'ok', token: minted.token, keyId: key.id });
+      if (minted.failure === 'other' || minted.failure === 'token')
+        return reply({ result: 'later' });
+      await keys.report(key.id, minted.failure); // try the next key
+    }
+    return reply({ result: 'later' });
+  }
+
   function teardown(): void {
+    void options.keys?.flush();
     // Stopping subtitles ends a download that subtitles started; a Settings download goes on.
     if (download?.owner === 'start') download.controller.abort();
     worker?.kill();
@@ -332,16 +395,23 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
       if (!alive()) return;
       const chosen = byId.get(selected) ?? defaultModel;
       inUse = new Set([chosen.id]);
+      const wantCloud = (await getEngine()) === 'cloud';
+      const cloudUsable = wantCloud && (await (options.keys?.hasUsable() ?? false));
+      if (!alive()) return;
       const ready = await checkReady(chosen.id);
       if (!alive()) return;
-      startPlan = { before: 0, total: ready ? 0 : chosen.manager.totalBytes };
+      // Cloud mode needs no download; the local files are only a fallback if they are installed.
+      const needLocal = !cloudUsable;
+      startPlan = { before: 0, total: ready || !needLocal ? 0 : chosen.manager.totalBytes };
       startGen = mine;
       try {
-        if (!ready) await runDownload(chosen.id, 'start');
+        if (!ready && needLocal) await runDownload(chosen.id, 'start');
       } finally {
         if (startGen === mine) startGen = null;
       }
       if (!alive()) return;
+      startNote = wantCloud && !cloudUsable ? CLOUD_USED_UP : undefined;
+      runningEngine = cloudUsable ? 'cloud' : 'local';
       if (!port) throw new Error('Audio port missing');
       const userTerms = await getTerms();
       if (!alive()) return;
@@ -363,25 +433,65 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
         if (worker !== child || !alive()) return;
         const m = message as { type?: unknown; message?: unknown };
         if (m.type === 'ready') {
-          setStatus({ state: 'on' });
+          setStatus({
+            state: 'on',
+            engine: runningEngine,
+            ...(startNote ? { message: startNote } : {}),
+          });
+        } else if (m.type === 'fallback') {
+          runningEngine = 'local';
+          setStatus({ state: 'on', engine: 'local', message: CLOUD_USED_UP });
+        } else if (m.type === 'need-token') {
+          const reqId = (m as { reqId?: unknown }).reqId;
+          if (typeof reqId === 'number') void answerTokenRequest(child, reqId);
+        } else if (m.type === 'key-failure') {
+          const f = m as { keyId?: unknown; failure?: unknown };
+          if (
+            typeof f.keyId === 'string' &&
+            (f.failure === 'exhausted' || f.failure === 'invalid' || f.failure === 'rate')
+          ) {
+            void options.keys?.report(f.keyId, f.failure as CloudFailure);
+          }
+        } else if (m.type === 'usage') {
+          const u = m as { keyId?: unknown; audioSeconds?: unknown; billedSeconds?: unknown };
+          if (
+            typeof u.keyId === 'string' &&
+            typeof u.audioSeconds === 'number' &&
+            typeof u.billedSeconds === 'number' &&
+            Number.isFinite(u.audioSeconds + u.billedSeconds)
+          ) {
+            void options.keys?.addUsage(u.keyId, u.audioSeconds, u.billedSeconds);
+          }
         } else if (m.type === 'log') {
           options.log?.(String(m.message).slice(0, 200));
         } else if (m.type === 'error') {
           options.log?.('subtitle worker error', { message: String(m.message).slice(0, 200) });
           stop();
-          setStatus({ state: 'error', message: 'The subtitle engine could not start.' });
+          setStatus({
+            state: 'error',
+            message:
+              m.message === 'cloud-unavailable-no-local'
+                ? 'All cloud keys are used up and the local model is not downloaded. Download it in Settings > Subtitles.'
+                : 'The subtitle engine could not start.',
+          });
         }
       });
       const { manager, names, numThreads } = chosen;
+      const localFiles = (await checkReady(chosen.id)) // true after the download above
+        ? {
+            encoder: manager.pathOf(names.encoder),
+            decoder: manager.pathOf(names.decoder),
+            joiner: manager.pathOf(names.joiner),
+            tokens: manager.pathOf(names.tokens),
+            vad: manager.pathOf(names.vad),
+            numThreads,
+          }
+        : {};
       child.postMessage(
         {
           type: 'init',
-          encoder: manager.pathOf(names.encoder),
-          decoder: manager.pathOf(names.decoder),
-          joiner: manager.pathOf(names.joiner),
-          tokens: manager.pathOf(names.tokens),
-          vad: manager.pathOf(names.vad),
-          numThreads,
+          ...localFiles,
+          ...(cloudUsable ? { cloud: { model: SUBTITLE_CLOUD_MODEL, languages: [] } } : {}),
           userTerms,
         },
         [port],
@@ -441,6 +551,8 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
     removeModel,
     getTerms,
     setTerms,
+    getEngine,
+    setEngine,
     setWindowVisible(visible) {
       clearTimeout(hiddenTimer);
       if (!visible && status.state !== 'off') hiddenTimer = setTimeout(stop, hiddenStopMs);

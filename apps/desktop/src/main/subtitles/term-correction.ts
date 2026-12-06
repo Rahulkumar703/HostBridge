@@ -159,12 +159,11 @@ export function createTermCorrector(userTerms: readonly string[]): TermCorrector
     let bestD = 99;
     for (const t of targets) {
       if (t.lower[0] !== lower[0] || Math.abs(t.lower.length - lower.length) > 2) continue;
-      const maxD = t.lower.length >= 9 ? 2 : 1;
+      // Only a close spelling that also sounds alike is changed, so ordinary words stay as spoken.
+      const maxD = t.lower.length >= 10 ? 2 : 1;
       const d = boundedDistance(lower, t.lower, maxD);
       if (d > maxD || d === 0) continue;
-      const soundOk = sound === t.sound;
-      const ok = t.lower.length === 6 ? soundOk : t.lower.length >= 9 ? d === 1 || soundOk : true;
-      if (ok && d < bestD) {
+      if (sound === t.sound && d < bestD) {
         best = t.canonical;
         bestD = d;
       }

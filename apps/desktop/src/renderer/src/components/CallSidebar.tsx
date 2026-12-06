@@ -53,14 +53,24 @@ interface CallSidebarProps {
   isOwner: boolean;
   /** The room code row, shown at the top of the chat view only. */
   roomCode: ReactNode;
+  /** The subtitle bar sits right below: the sidebar then reaches it (no room kept for the control bar). */
+  subtitlesShown?: boolean;
 }
 
 /** The one right sidebar. The header icons choose what it shows (People or Chat). */
-export function CallSidebar({ tab, chat, people, controls, isOwner, roomCode }: CallSidebarProps) {
+export function CallSidebar({
+  tab,
+  chat,
+  people,
+  controls,
+  isOwner,
+  roomCode,
+  subtitlesShown = false,
+}: CallSidebarProps) {
   return (
     <aside
       aria-label={tab === 'chat' ? 'Chat' : 'Participants'}
-      className="flex min-h-0 w-64 shrink-0 flex-col gap-2 pb-20"
+      className={`flex min-h-0 w-64 shrink-0 flex-col gap-2 ${subtitlesShown ? '' : 'pb-20'}`}
     >
       {tab === 'chat' ? (
         <ChatPanel chat={chat} header={roomCode} isOwner={isOwner} />

@@ -9,3 +9,5 @@ export * from './keymap';
 export * from './room-code';
 export * from './rooms';
 export * from './subtitles';
+export * from './subtitle-cloud';
+export * from './update';

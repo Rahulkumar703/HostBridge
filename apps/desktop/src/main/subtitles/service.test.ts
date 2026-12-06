@@ -30,7 +30,6 @@ function manager(id: string, ensure: Ensure, remove = vi.fn(async () => undefine
 function setup(
   opts: {
     small?: Ensure;
-    big?: Ensure;
     saved?: SubtitleModelId;
     terms?: string[];
     cleanup?: () => Promise<void>;
@@ -47,12 +46,10 @@ function setup(
   };
   const fork = vi.fn(() => worker);
   const small = manager('small', opts.small ?? instant);
-  const big = manager('big', opts.big ?? instant);
   const names = { encoder: 'e', decoder: 'd', joiner: 'j', tokens: 't', vad: 'v' };
   const base = { approxExtraMemoryMb: 1, numThreads: 2, names, description: 'x' };
   const models: ServiceModel[] = [
     { id: 'parakeet-110m', label: 'Small', manager: small.m, ...base },
-    { id: 'parakeet-0.6b', label: 'Big', manager: big.m, ...base },
   ];
   let saved: SubtitleModelId = opts.saved ?? 'parakeet-110m';
   const saveSelected = vi.fn(async (id: SubtitleModelId) => void (saved = id));
@@ -84,7 +81,6 @@ function setup(
     fork,
     port,
     small,
-    big,
     saveSelected,
     saveTerms,
     cleanupLegacy,
@@ -109,18 +105,17 @@ describe('subtitle service', () => {
   });
 
   it('sends the selected model files, the VAD file, threads and terms to the worker', async () => {
-    const { service, worker, small } = setup({ saved: 'parakeet-0.6b', terms: ['Redis'] });
+    const { service, worker } = setup({ terms: ['Redis'] });
     await service.start();
     expect(initOf(worker)).toMatchObject({
       type: 'init',
-      encoder: 'd/big/e',
-      vad: 'd/big/v',
-      tokens: 'd/big/t',
+      encoder: 'd/small/e',
+      vad: 'd/small/v',
+      tokens: 'd/small/t',
       numThreads: 2,
       userTerms: ['Redis'],
     });
     expect(initOf(worker)).not.toHaveProperty('secondPass');
-    expect(await small.m.isReady()).toBe(false); // only the selected model is downloaded
   });
 
   it('reports an error when the download fails', async () => {
@@ -145,9 +140,9 @@ describe('subtitle service', () => {
   it('persists the selection, rejects unknown ids, defaults to the 110M model', async () => {
     const { service, saveSelected } = setup();
     expect((await service.listModels()).selected).toBe('parakeet-110m');
-    await service.selectModel('parakeet-0.6b');
-    expect(saveSelected).toHaveBeenCalledWith('parakeet-0.6b');
-    expect((await service.listModels()).selected).toBe('parakeet-0.6b');
+    await service.selectModel('parakeet-110m');
+    expect(saveSelected).toHaveBeenCalledWith('parakeet-110m');
+    await expect(service.selectModel('parakeet-0.6b' as never)).rejects.toThrow();
     await expect(service.selectModel('zipformer-en' as never)).rejects.toThrow();
     await expect(service.downloadModel('../x' as never)).rejects.toThrow();
     await expect(service.removeModel('x' as never)).rejects.toThrow();
@@ -165,48 +160,44 @@ describe('subtitle service', () => {
     expect(cleanupLegacy).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps a download state per model', async () => {
+  it('reports download progress and the installed state', async () => {
     let finish: () => void = () => undefined;
     const { service, infos } = setup({
-      big: (p) =>
+      small: (p) =>
         new Promise<void>((resolve) => {
           p(40, { downloadedBytes: 400, totalBytes: 1000, currentFile: 'enc' });
           finish = resolve;
         }),
     });
-    const done = service.downloadModel('parakeet-0.6b');
+    const done = service.downloadModel('parakeet-110m');
     await flush();
     await new Promise((r) => setTimeout(r, 250));
-    const mid = infos.at(-1)?.models;
-    expect(mid?.find((m) => m.id === 'parakeet-0.6b')).toMatchObject({
+    expect(infos.at(-1)?.models.find((m) => m.id === 'parakeet-110m')).toMatchObject({
       state: 'downloading',
       percent: 40,
     });
-    expect(mid?.find((m) => m.id === 'parakeet-110m')?.state).toBe('missing');
     await expect(service.downloadModel('parakeet-110m')).rejects.toThrow('already running');
     finish();
     await done;
-    const last = infos.at(-1)?.models;
-    expect(last?.find((m) => m.id === 'parakeet-0.6b')).toMatchObject({
+    expect(infos.at(-1)?.models.find((m) => m.id === 'parakeet-110m')).toMatchObject({
       state: 'ready',
       installed: true,
     });
-    expect(last?.find((m) => m.id === 'parakeet-110m')?.installed).toBe(false);
   });
 
   it('cancels a Settings download and goes back to missing', async () => {
     const { service } = setup({
-      big: (_p, signal) =>
+      small: (_p, signal) =>
         new Promise<void>((_res, rej) => {
           signal?.addEventListener('abort', () => rej(new Error('aborted')));
         }),
     });
-    const done = service.downloadModel('parakeet-0.6b');
+    const done = service.downloadModel('parakeet-110m');
     await flush();
     service.cancelDownload();
     await done;
     const state = await service.listModels();
-    expect(state.models.find((m) => m.id === 'parakeet-0.6b')?.state).toBe('missing');
+    expect(state.models.find((m) => m.id === 'parakeet-110m')?.state).toBe('missing');
   });
 
   it('goes off when a start download is cancelled', async () => {
@@ -224,10 +215,10 @@ describe('subtitle service', () => {
     expect(service.status()).toEqual({ state: 'off' });
   });
 
-  it('refuses to remove the model in use or while a download runs, allows an unused one', async () => {
+  it('refuses to remove the model in use or while a download runs', async () => {
     let finish: () => void = () => undefined;
     let calls = 0;
-    const { service, listeners, small, big } = setup({
+    const { service, listeners, small } = setup({
       small: (p) => {
         if (++calls > 1) return Promise.resolve();
         return new Promise<void>((resolve) => {
@@ -238,15 +229,13 @@ describe('subtitle service', () => {
     });
     const dl = service.downloadModel('parakeet-110m');
     await flush();
-    await expect(service.removeModel('parakeet-0.6b')).rejects.toThrow('download');
+    await expect(service.removeModel('parakeet-110m')).rejects.toThrow('download');
     finish();
     await dl;
     await service.start();
     listeners['message']?.({ type: 'ready' } as never);
     await expect(service.removeModel('parakeet-110m')).rejects.toThrow('using');
     expect(small.remove).not.toHaveBeenCalled();
-    await service.removeModel('parakeet-0.6b');
-    expect(big.remove).toHaveBeenCalledTimes(1);
     service.stop();
     await service.removeModel('parakeet-110m');
     expect(small.remove).toHaveBeenCalledTimes(1);

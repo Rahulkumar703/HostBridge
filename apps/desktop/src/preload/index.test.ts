@@ -38,9 +38,9 @@ describe('preload bridge', () => {
 
   it('exposes only functions and never ipcRenderer, send or invoke', () => {
     for (const [name, value] of Object.entries(api)) {
-      if (name === 'subtitles') {
+      if (name === 'subtitles' || name === 'updates') {
         for (const [inner, fn] of Object.entries(value as object)) {
-          expect(typeof fn, `subtitles.${inner}`).toBe('function');
+          expect(typeof fn, `${name}.${inner}`).toBe('function');
         }
       } else {
         expect(typeof value, name).toBe('function');
@@ -67,9 +67,14 @@ describe('preload bridge', () => {
       setKeyEnabled: ['toggleCaptureVisibility', true],
       selectCaptureSource: ['screen:1:0'],
       'subtitles.selectModel': ['parakeet-110m'],
-      'subtitles.downloadModel': ['parakeet-0.6b'],
+      'subtitles.downloadModel': ['parakeet-110m'],
       'subtitles.removeModel': ['parakeet-110m'],
       'subtitles.setTerms': [['Kafka']],
+      'subtitles.setEngine': ['local', false],
+      'subtitles.addKey': ['Account 1', 'k'.repeat(32)],
+      'subtitles.renameKey': ['abcdefgh-1234', 'New name'],
+      'subtitles.removeKey': ['abcdefgh-1234'],
+      'subtitles.moveKey': ['abcdefgh-1234', 'up'],
     };
     const subscribers = [
       'onWindowState',
@@ -81,12 +86,14 @@ describe('preload bridge', () => {
       'subtitles.onText',
       'subtitles.onListening',
       'subtitles.onModelInfo',
+      'subtitles.onCloudState',
+      'updates.onStatus',
     ];
     const flat: [string, (...a: unknown[]) => unknown][] = [];
     for (const [name, value] of Object.entries(api)) {
-      if (name === 'subtitles') {
+      if (name === 'subtitles' || name === 'updates') {
         for (const [inner, fn] of Object.entries(value as object)) {
-          flat.push([`subtitles.${inner}`, fn as (...a: unknown[]) => unknown]);
+          flat.push([`${name}.${inner}`, fn as (...a: unknown[]) => unknown]);
         }
       } else flat.push([name, value as (...a: unknown[]) => unknown]);
     }

@@ -30,7 +30,15 @@ import {
   registerPayloadSchema,
   signInResultSchema,
   subtitleStatusSchema,
+  updateStatusSchema,
+  type UpdateStatus,
   subtitleModelIdSchema,
+  subtitleCloudStateSchema,
+  subtitleKeyAddSchema,
+  subtitleKeyIdSchema,
+  subtitleKeyMoveSchema,
+  subtitleKeyRenameSchema,
+  subtitleSetEngineSchema,
   subtitleModelsStateSchema,
   subtitleTextSchema,
   subtitleListeningSchema,
@@ -57,6 +65,25 @@ function closeSubtitlePort(): void {
   subtitlePort?.close();
   subtitlePort = null;
 }
+
+const updates: HostBridgeApi['updates'] = {
+  getStatus: async () => updateStatusSchema.parse(await ipcRenderer.invoke(IPC.updatesGetStatus)),
+  check: async () => updateStatusSchema.parse(await ipcRenderer.invoke(IPC.updatesCheck)),
+  download: async () => updateStatusSchema.parse(await ipcRenderer.invoke(IPC.updatesDownload)),
+  install: async () => {
+    await ipcRenderer.invoke(IPC.updatesInstall);
+  },
+  onStatus: (listener) => {
+    const handler = (_event: unknown, payload: unknown): void => {
+      const parsed = updateStatusSchema.safeParse(payload);
+      if (parsed.success) listener(parsed.data as UpdateStatus);
+    };
+    ipcRenderer.on(IPC.updatesStatus, handler);
+    return () => {
+      ipcRenderer.removeListener(IPC.updatesStatus, handler);
+    };
+  },
+};
 
 const subtitles: HostBridgeApi['subtitles'] = {
   start: async () => {
@@ -140,11 +167,45 @@ const subtitles: HostBridgeApi['subtitles'] = {
       ipcRenderer.removeListener(IPC.subtitlesModelInfo, handler);
     };
   },
+  getCloudState: async () =>
+    subtitleCloudStateSchema.parse(await ipcRenderer.invoke(IPC.subtitlesGetCloudState)),
+  setEngine: async (engine, confirmed) => {
+    await ipcRenderer.invoke(
+      IPC.subtitlesSetEngine,
+      subtitleSetEngineSchema.parse({ engine, confirmed }),
+    );
+  },
+  addKey: async (label, key) => {
+    await ipcRenderer.invoke(IPC.subtitlesAddKey, subtitleKeyAddSchema.parse({ label, key }));
+  },
+  renameKey: async (id, label) => {
+    await ipcRenderer.invoke(IPC.subtitlesRenameKey, subtitleKeyRenameSchema.parse({ id, label }));
+  },
+  removeKey: async (id) => {
+    await ipcRenderer.invoke(IPC.subtitlesRemoveKey, subtitleKeyIdSchema.parse(id));
+  },
+  moveKey: async (id, direction) => {
+    await ipcRenderer.invoke(IPC.subtitlesMoveKey, subtitleKeyMoveSchema.parse({ id, direction }));
+  },
+  recheckKeys: async () => {
+    await ipcRenderer.invoke(IPC.subtitlesRecheckKeys);
+  },
+  onCloudState: (listener) => {
+    const handler = (_event: unknown, payload: unknown): void => {
+      const parsed = subtitleCloudStateSchema.safeParse(payload);
+      if (parsed.success) listener(parsed.data);
+    };
+    ipcRenderer.on(IPC.subtitlesCloudState, handler);
+    return () => {
+      ipcRenderer.removeListener(IPC.subtitlesCloudState, handler);
+    };
+  },
 };
 
 // One method per IPC message. Never expose ipcRenderer itself.
 const api: HostBridgeApi = {
   subtitles,
+  updates,
   openLogs: async () => openLogsResultSchema.parse(await ipcRenderer.invoke(IPC.openLogs)),
   log: async (entry) => {
     await ipcRenderer.invoke(IPC.log, logEntrySchema.parse(entry));

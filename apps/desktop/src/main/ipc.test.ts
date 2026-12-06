@@ -181,6 +181,20 @@ describe('IPC handlers', () => {
       IPC.subtitlesModelInfo,
       IPC.subtitlesGetTerms,
       IPC.subtitlesSetTerms,
+      IPC.subtitlesGetCloudState,
+      IPC.subtitlesSetEngine,
+      IPC.subtitlesAddKey,
+      IPC.subtitlesRenameKey,
+      IPC.subtitlesRemoveKey,
+      IPC.subtitlesMoveKey,
+      IPC.subtitlesRecheckKeys,
+      IPC.subtitlesCloudState,
+      // Update channels are registered by registerUpdateIpc (updater-ipc.ts); updatesStatus is an event.
+      IPC.updatesGetStatus,
+      IPC.updatesCheck,
+      IPC.updatesDownload,
+      IPC.updatesInstall,
+      IPC.updatesStatus,
     ];
     const expected = Object.values(IPC).filter((c) => !events.includes(c as never));
     expect([...h.handlers.keys()].sort()).toEqual([...expected].sort());

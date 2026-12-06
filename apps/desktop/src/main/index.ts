@@ -38,6 +38,9 @@ import { createMainWindow, loadMainWindow } from './window';
 import { floorOpacity, reclampToDisplay, retryOnce } from './window-recovery';
 import type { Rect } from './window-placement';
 import { createClickThrough, type ClickThrough } from './click-through';
+import { autoUpdater } from 'electron-updater';
+import { createUpdater, type UpdateDriver } from './updater';
+import { registerUpdateIpc } from './updater-ipc';
 import { isWindowKeyAction, registerWindowKeys, type WindowKeys } from './window-keys';
 
 /** Wait before the second try to register the global keys after resume or unlock (ms). */
@@ -270,6 +273,27 @@ if (!app.requestSingleInstanceLock()) {
       log.error('app', 'renderer gone', { reason: d.reason, exitCode: d.exitCode });
       crashRecovery.onGone(d.reason);
     });
+    // App updates from GitHub Releases (ADR-0017). Only an installed preprod or prod app checks;
+    // dev runs and test launches (own profile folder) never do. Any failure stays inside the updater.
+    const updatesOn =
+      app.isPackaged && config.env !== 'dev' && !app.commandLine.hasSwitch('user-data-dir');
+    if (updatesOn) {
+      autoUpdater.autoDownload = false; // the user chooses Download
+      autoUpdater.autoInstallOnAppQuit = true; // a downloaded update installs when the app closes
+      autoUpdater.allowPrerelease = false;
+      autoUpdater.allowDowngrade = false;
+      autoUpdater.logger = null; // our own log is used
+    }
+    const updater = createUpdater({
+      driver: updatesOn ? (autoUpdater as unknown as UpdateDriver) : null,
+      log,
+      onStatus: (status) => {
+        if (!win.isDestroyed()) win.webContents.send(IPC.updatesStatus, status);
+      },
+    });
+    registerUpdateIpc(win, updater);
+    updater.start();
+    app.on('will-quit', updater.stop);
     // Local subtitles (ADR-0016): nothing runs until the user switches them on.
     const subtitles = registerSubtitleIpc(win, log, settingsFile);
     win.webContents.on('did-start-loading', () => subtitles.stop()); // a reload drops the audio port

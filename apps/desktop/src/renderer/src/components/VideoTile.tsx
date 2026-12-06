@@ -321,13 +321,7 @@ function ShareTileView({
       aria-label={`Screen share of ${participant.name}`}
       className={`group card overflow-hidden rounded-tile ${maximized ? MAXIMIZED : 'relative h-full min-h-0 w-full'}`}
     >
-      <video
-        ref={videoRef}
-        autoPlay
-        playsInline
-        muted
-        className={`h-full w-full ${maximized ? 'object-cover' : 'object-contain'}`}
-      />
+      <video ref={videoRef} autoPlay playsInline muted className={`h-full w-full object-contain`} />
       {soundTrack && (
         <audio
           ref={soundRef}
