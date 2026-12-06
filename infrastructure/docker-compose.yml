@@ -69,7 +69,7 @@ services:
     # Secrets (JWT_SECRET, LiveKit key and secret) come from the same file `pnpm dev` uses.
     # The settings below replace anything in it that only makes sense on the host.
     env_file:
-      - ../apps/api/.env.local
+      - ${API_ENV_FILE:-../apps/api/.env.local}
     environment:
       HOSTBRIDGE_ENV: ${HOSTBRIDGE_ENV:-dev}
       API_HOST: 0.0.0.0
