@@ -46,7 +46,6 @@ export function ChatToggle({
 interface CallSidebarProps {
   tab: SidebarTab;
   chat: ChatSource;
-  locked: boolean;
   /** The people content (small video tiles). Not mounted while chat shows. */
   people: ReactNode;
   /** The owner's room switches, at the top of the people view (null for everyone else). */
@@ -57,22 +56,14 @@ interface CallSidebarProps {
 }
 
 /** The one right sidebar. The header icons choose what it shows (People or Chat). */
-export function CallSidebar({
-  tab,
-  chat,
-  locked,
-  people,
-  controls,
-  isOwner,
-  roomCode,
-}: CallSidebarProps) {
+export function CallSidebar({ tab, chat, people, controls, isOwner, roomCode }: CallSidebarProps) {
   return (
     <aside
       aria-label={tab === 'chat' ? 'Chat' : 'Participants'}
       className="flex min-h-0 w-64 shrink-0 flex-col gap-2 pb-20"
     >
       {tab === 'chat' ? (
-        <ChatPanel chat={chat} locked={locked} header={roomCode} isOwner={isOwner} />
+        <ChatPanel chat={chat} header={roomCode} isOwner={isOwner} />
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto [scrollbar-width:none]">
           {controls}

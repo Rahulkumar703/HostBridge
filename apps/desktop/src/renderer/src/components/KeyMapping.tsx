@@ -4,6 +4,7 @@ import {
   DEFAULT_KEYMAP,
   formatAccelerator,
   KEYMAP_ACTIONS,
+  type KeyEnabled,
   type Keymap,
   type KeymapAction,
   type SetShortcutResult,
@@ -25,6 +26,10 @@ const LABELS: Record<KeymapAction, { name: string; hint: string }> = {
     name: 'Click through the window on or off',
     hint: 'Mouse clicks pass to the window behind. Works from any app.',
   },
+  toggleCaptureVisibility: {
+    name: 'Show or hide this window in screen share',
+    hint: 'Works from any app.',
+  },
   opacityDown: {
     name: 'Window more transparent',
     hint: 'Steps of 10%, down to 30%. Works from any app.',
@@ -37,10 +42,15 @@ const PROBLEMS: Record<'invalid' | 'duplicate' | 'unavailable', string> = {
   unavailable: 'Another app is using that key. Try a different one.',
 };
 
+const UNAVAILABLE_ON = 'That key is used by another app. Pick a different key, then turn it on.';
+
 interface KeyMappingProps {
   keymap: Keymap;
   set(action: KeymapAction, accelerator: string | null): Promise<SetShortcutResult>;
   onChanged(keymap: Keymap): void;
+  enabled: KeyEnabled;
+  setEnabled(action: KeymapAction, enabled: boolean): Promise<{ ok: boolean }>;
+  onEnabledChanged(): void;
 }
 
 function Keys({ accelerator }: { accelerator: string }) {
@@ -61,7 +71,14 @@ function Keys({ accelerator }: { accelerator: string }) {
 }
 
 /** Every shortcut in one place, each one changeable. Press Esc while changing to cancel. */
-export function KeyMapping({ keymap, set, onChanged }: KeyMappingProps) {
+export function KeyMapping({
+  keymap,
+  set,
+  onChanged,
+  enabled,
+  setEnabled,
+  onEnabledChanged,
+}: KeyMappingProps) {
   const [capturing, setCapturing] = useState<KeymapAction | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -74,6 +91,17 @@ export function KeyMapping({ keymap, set, onChanged }: KeyMappingProps) {
     } catch {
       setProblem('Could not change that key. Try again.');
     }
+  }
+
+  async function toggle(action: KeymapAction) {
+    setProblem(null);
+    try {
+      const result = await setEnabled(action, !enabled[action]);
+      if (!result.ok) setProblem(UNAVAILABLE_ON);
+    } catch {
+      setProblem('Could not change that key. Try again.');
+    }
+    onEnabledChanged();
   }
 
   useEffect(() => {
@@ -112,15 +140,27 @@ export function KeyMapping({ keymap, set, onChanged }: KeyMappingProps) {
             key={action}
             className="flex flex-wrap items-center justify-between gap-3 rounded-field border border-line bg-bg p-4 shadow-inset"
           >
-            <div>
+            <div className={enabled[action] ? '' : 'opacity-60'}>
               <p className="font-medium">{LABELS[action].name}</p>
               <p className="text-sm text-muted">{LABELS[action].hint}</p>
             </div>
             <div className="flex items-center gap-3">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={enabled[action]}
+                aria-label={LABELS[action].name}
+                onClick={() => void toggle(action)}
+                className="btn btn-secondary px-3 py-1.5 text-sm"
+              >
+                {enabled[action] ? 'On' : 'Off'}
+              </button>
               {capturing === action ? (
                 <span className="text-accent">Press the new keys… (Esc to cancel)</span>
               ) : (
-                <Keys accelerator={keymap[action]} />
+                <span className={enabled[action] ? '' : 'opacity-60'}>
+                  <Keys accelerator={keymap[action]} />
+                </span>
               )}
               <button
                 type="button"

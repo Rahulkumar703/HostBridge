@@ -20,6 +20,9 @@ import {
   logEntrySchema,
   openLogsResultSchema,
   keymapSchema,
+  keyEnabledSchema,
+  setKeyEnabledPayloadSchema,
+  setKeyEnabledResultSchema,
   setShortcutPayloadSchema,
   setShortcutResultSchema,
   refreshSessionResultSchema,
@@ -27,11 +30,16 @@ import {
   registerPayloadSchema,
   signInResultSchema,
   subtitleStatusSchema,
+  subtitleModelIdSchema,
+  subtitleModelsStateSchema,
   subtitleTextSchema,
+  subtitleListeningSchema,
+  subtitleUserTermsSchema,
   subtitlePcmMessageSchema,
   type HostBridgeApi,
   type SubtitleStatus,
   type SubtitleText,
+  type SubtitleListening,
 } from '@hostbridge/shared';
 
 // The audio port to the subtitle engine lives here and never reaches the page (ADR-0016).
@@ -43,6 +51,7 @@ interface WebPort {
 }
 let subtitlePort: WebPort | null = null;
 const textListeners = new Set<(text: SubtitleText) => void>();
+const listeningListeners = new Set<(event: SubtitleListening) => void>();
 
 function closeSubtitlePort(): void {
   subtitlePort?.close();
@@ -54,6 +63,11 @@ const subtitles: HostBridgeApi['subtitles'] = {
     closeSubtitlePort();
     const { port1, port2 } = new MessageChannel() as unknown as { port1: WebPort; port2: never };
     port1.onmessage = (event): void => {
+      const listening = subtitleListeningSchema.safeParse(event.data);
+      if (listening.success) {
+        for (const listener of listeningListeners) listener(listening.data);
+        return;
+      }
       const parsed = subtitleTextSchema.safeParse(event.data);
       if (parsed.success) for (const listener of textListeners) listener(parsed.data);
     };
@@ -89,6 +103,41 @@ const subtitles: HostBridgeApi['subtitles'] = {
     textListeners.add(listener);
     return () => {
       textListeners.delete(listener);
+    };
+  },
+  onListening: (listener) => {
+    listeningListeners.add(listener);
+    return () => {
+      listeningListeners.delete(listener);
+    };
+  },
+  getTerms: async () =>
+    subtitleUserTermsSchema.parse(await ipcRenderer.invoke(IPC.subtitlesGetTerms)),
+  setTerms: async (terms) => {
+    await ipcRenderer.invoke(IPC.subtitlesSetTerms, subtitleUserTermsSchema.parse(terms));
+  },
+  listModels: async () =>
+    subtitleModelsStateSchema.parse(await ipcRenderer.invoke(IPC.subtitlesListModels)),
+  selectModel: async (id) => {
+    await ipcRenderer.invoke(IPC.subtitlesSelectModel, subtitleModelIdSchema.parse(id));
+  },
+  downloadModel: async (id) => {
+    await ipcRenderer.invoke(IPC.subtitlesDownloadModel, subtitleModelIdSchema.parse(id));
+  },
+  cancelDownload: async () => {
+    await ipcRenderer.invoke(IPC.subtitlesCancelDownload);
+  },
+  removeModel: async (id) => {
+    await ipcRenderer.invoke(IPC.subtitlesRemoveModel, subtitleModelIdSchema.parse(id));
+  },
+  onModelInfo: (listener) => {
+    const handler = (_event: unknown, payload: unknown): void => {
+      const parsed = subtitleModelsStateSchema.safeParse(payload);
+      if (parsed.success) listener(parsed.data);
+    };
+    ipcRenderer.on(IPC.subtitlesModelInfo, handler);
+    return () => {
+      ipcRenderer.removeListener(IPC.subtitlesModelInfo, handler);
     };
   },
 };
@@ -209,6 +258,14 @@ const api: HostBridgeApi = {
       await ipcRenderer.invoke(
         IPC.setShortcut,
         setShortcutPayloadSchema.parse({ action, accelerator }),
+      ),
+    ),
+  getKeyEnabled: async () => keyEnabledSchema.parse(await ipcRenderer.invoke(IPC.getKeyEnabled)),
+  setKeyEnabled: async (action, enabled) =>
+    setKeyEnabledResultSchema.parse(
+      await ipcRenderer.invoke(
+        IPC.setKeyEnabled,
+        setKeyEnabledPayloadSchema.parse({ action, enabled }),
       ),
     ),
   selectCaptureSource: async (id) =>

@@ -87,6 +87,8 @@ test('starts with secure defaults and shows app info', async () => {
     'copySubtitleText',
     'getKeymap',
     'setShortcut',
+    'getKeyEnabled',
+    'setKeyEnabled',
     'selectCaptureSource',
   ]);
 });

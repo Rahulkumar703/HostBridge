@@ -1,11 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import {
-  applyText,
-  EMPTY_TEXT,
-  isSourceIdle,
-  lineToText,
-  linesToText,
-} from '../subtitles/subtitleText';
+import { applyText, EMPTY_TEXT, isSourceIdle, linesToText } from '../subtitles/subtitleText';
 import type {
   SubtitleLine,
   SubtitleStatus,
@@ -28,6 +22,8 @@ export interface SubtitlesApi {
   enabled: boolean;
   status: SubtitleStatus;
   lines: readonly SubtitleLine[];
+  /** Source ids that are speaking right now (never stored; cleared when subtitles go off). */
+  listening: readonly string[];
   shareSound: boolean;
   voices: boolean;
   setEnabled(on: boolean): void;
@@ -36,8 +32,11 @@ export interface SubtitlesApi {
   /** True when the source has no unfinished line. Stable identity; reads the latest lines. */
   isIdle(sourceId: string): boolean;
   pushPcm(sourceId: string, pcm: Int16Array): void;
-  copyLine(line: SubtitleLine): Promise<boolean>;
   copyAll(): Promise<boolean>;
+  /** Copies one finished sentence (text only, no speaker name). False if unknown or unfinished. */
+  copyLine(lineId: number): Promise<boolean>;
+  /** The newest line that was copied on its own when it was finished (null before any). */
+  autoCopiedId: number | null;
 }
 
 /** The default bridge from the preload API, if the engine exposes it. */
@@ -61,6 +60,9 @@ export function useSubtitles({
       action === 'clear' ? EMPTY_TEXT : applyText(state, action),
     EMPTY_TEXT,
   );
+  const [listening, setListening] = useState<readonly string[]>([]);
+  const [autoCopiedId, setAutoCopiedId] = useState<number | null>(null);
+  const autoDone = useRef(new Set<number>());
   const linesRef = useRef(text.lines);
   linesRef.current = text.lines;
   const nameRef = useRef(nameOf);
@@ -74,6 +76,15 @@ export function useSubtitles({
     let cancelled = false;
     const offStatus = adapter.onStatus((next) => setStatus(next));
     const offText = adapter.onText((event) => dispatch(event));
+    const offListening = adapter.onListening((event) =>
+      setListening((prev) => {
+        const has = prev.includes(event.sourceId);
+        if (event.speaking === has) return prev;
+        return event.speaking
+          ? [...prev, event.sourceId]
+          : prev.filter((id) => id !== event.sourceId);
+      }),
+    );
     adapter
       .getStatus()
       .then((current) => {
@@ -87,9 +98,13 @@ export function useSubtitles({
       cancelled = true;
       offStatus();
       offText();
+      offListening();
+      setListening([]);
       void adapter.stop().catch(() => undefined);
       setStatus({ state: 'off' });
       dispatch('clear');
+      autoDone.current.clear();
+      setAutoCopiedId(null);
     };
   }, [adapter, enabled]);
 
@@ -115,12 +130,27 @@ export function useSubtitles({
       return false;
     }
   }, []);
-  const copyLine = useCallback(
-    (line: SubtitleLine) => copy(lineToText(nameRef.current(line.sourceId), line)),
-    [copy],
-  );
+  // Each line is copied once, when it is finished: never partial or empty text, never again on a
+  // re-render or a correction. A failed copy stays silent.
+  useEffect(() => {
+    if (!enabled) return;
+    for (const line of text.lines) {
+      if (!line.final || line.text.trim() === '' || autoDone.current.has(line.id)) continue;
+      autoDone.current.add(line.id);
+      void copy(line.text).then((ok) => {
+        if (ok) setAutoCopiedId(line.id);
+      });
+    }
+  }, [text.lines, enabled, copy]);
   const copyAll = useCallback(
     () => copy(linesToText(linesRef.current, (id) => nameRef.current(id))),
+    [copy],
+  );
+  const copyLine = useCallback(
+    async (lineId: number) => {
+      const line = linesRef.current.find((item) => item.id === lineId);
+      return line?.final ? copy(line.text) : false;
+    },
     [copy],
   );
 
@@ -130,6 +160,7 @@ export function useSubtitles({
       enabled,
       status,
       lines: text.lines,
+      listening,
       shareSound,
       voices,
       setEnabled,
@@ -137,21 +168,24 @@ export function useSubtitles({
       setVoices,
       isIdle,
       pushPcm,
-      copyLine,
       copyAll,
+      copyLine,
+      autoCopiedId,
     }),
     [
       adapter,
       enabled,
       status,
       text.lines,
+      listening,
       shareSound,
       voices,
       setEnabled,
       isIdle,
       pushPcm,
-      copyLine,
       copyAll,
+      copyLine,
+      autoCopiedId,
     ],
   );
 }

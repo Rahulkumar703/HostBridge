@@ -26,6 +26,15 @@
   --color-danger: #ff5a52;
   --color-warn: #ffb020;
   --color-ok: #5fd39a;
+  /* Subtitle line colours (8, none red or amber): cool and soft, readable on the near-black surface. */
+  --color-sub-0: #7fd6e8;
+  --color-sub-1: #a9b8ff;
+  --color-sub-2: #c9a6ff;
+  --color-sub-3: #f0a6e0;
+  --color-sub-4: #8fe3b8;
+  --color-sub-5: #c4e57a;
+  --color-sub-6: #8ec5ff;
+  --color-sub-7: #7fe0d0;
   /* Pure black, only for letterboxing a full-window video and for dimming overlays. */
   --color-video: #000;
   --color-scrim: #000;
@@ -163,4 +172,44 @@
 }
 .titlebar-nodrag {
   -webkit-app-region: no-drag;
+}
+
+/* Subtitle list: a very thin scrollbar that only shows on hover or focus, and (when older lines
+   are scrolled out of view) a soft fade at the top so they melt away. */
+.sub-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+.sub-scroll:hover,
+.sub-scroll:focus-visible {
+  scrollbar-color: var(--color-line) transparent;
+}
+.sub-fade {
+  mask-image: linear-gradient(to bottom, transparent 0, #000 28px);
+}
+
+/* One colour per subtitle line (index stored on the line); names stay as text. */
+.sub-c0 {
+  color: var(--color-sub-0);
+}
+.sub-c1 {
+  color: var(--color-sub-1);
+}
+.sub-c2 {
+  color: var(--color-sub-2);
+}
+.sub-c3 {
+  color: var(--color-sub-3);
+}
+.sub-c4 {
+  color: var(--color-sub-4);
+}
+.sub-c5 {
+  color: var(--color-sub-5);
+}
+.sub-c6 {
+  color: var(--color-sub-6);
+}
+.sub-c7 {
+  color: var(--color-sub-7);
 }

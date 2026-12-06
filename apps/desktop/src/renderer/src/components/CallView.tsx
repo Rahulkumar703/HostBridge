@@ -19,7 +19,15 @@ import {
   playReconnecting,
   RECONNECT_TONE_INTERVAL_MS,
 } from '../realtime/reconnectTone';
-import { CameraIcon, MicIcon, PhoneDownIcon, ScreenIcon, CheckIcon, CopyIcon } from './Icons';
+import {
+  CameraIcon,
+  MicIcon,
+  PhoneDownIcon,
+  ScreenIcon,
+  SpeakerIcon,
+  CheckIcon,
+  CopyIcon,
+} from './Icons';
 import { CallSidebar, type SidebarTab } from './CallSidebar';
 import type { ChatSource } from './chatSource';
 import { FitCell } from './FitCell';
@@ -39,8 +47,13 @@ interface CallViewProps {
   onPin(participantId: string | null): void;
   /** Locked view: hovering never brings the buttons, code or share messages back. */
   locked: boolean;
-  /** The subtitle bar, positioned by its own classes over the video area. */
-  subtitleBar?: ReactNode;
+  /**
+   * The subtitle panel: fixed height, in flow below the video row (the video shrinks for it).
+   * It receives the room code pill to show in its header (null while the sidebar holds the code).
+   */
+  subtitleBar?: (codePill: ReactNode) => ReactNode;
+  /** The panel is showing: the floating code pill moves into it, so it never needs its own row. */
+  subtitlesShown?: boolean;
   /** Set only for the room's owner: the room switches and the Remove buttons. */
   owner: { code: string; rooms: RoomsApi; getAccessToken(): Promise<string | null> } | null;
   onToggleMicrophone(): void;
@@ -78,6 +91,7 @@ export function CallView({
   onPin,
   locked,
   subtitleBar,
+  subtitlesShown = false,
   owner,
   onToggleMicrophone,
   onToggleCamera,
@@ -94,6 +108,8 @@ export function CallView({
   /** Which tile fills the whole window: `cam:<id>` or `share:<id>`. */
   const [maxKey, setMaxKey] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  /** All incoming sound silenced on this PC only; call UI state, gone when the call view closes. */
+  const [soundMuted, setSoundMuted] = useState(false);
   const toggleMax = (key: string) => setMaxKey((current) => (current === key ? null : key));
   // Stable identities, so a memoized tile re-renders only when what it shows changes.
   const toggleCam = useStableCallback((id: string) => toggleMax(`cam:${id}`));
@@ -221,7 +237,7 @@ export function CallView({
       chat={chat}
       isOwner={owner !== null}
       controls={
-        owner && !locked ? (
+        owner ? (
           <RoomSwitches
             code={owner.code}
             rooms={owner.rooms}
@@ -233,7 +249,6 @@ export function CallView({
       roomCode={codePill(
         'w-full justify-between gap-1.5 px-3 whitespace-nowrap [&_.font-mono]:tracking-wide',
       )}
-      locked={locked}
       // Built only while the people tab shows, so no tile decodes video behind the chat.
       people={
         sidebarTab === 'people'
@@ -248,12 +263,11 @@ export function CallView({
                   onToggleMaximize={toggleCam}
                   canShare={participant.shareAvailable && !participant.isLocal}
                   onToggleShare={toggleShareStable}
-                  canPin={canPinNow}
+                  canPin={canPin}
                   pinned={participant.id === pinned?.id}
                   onPin={pinStable}
-                  hideLabel={locked}
                   subtitlesOn={subtitleIds.includes(participant.id)}
-                  onRemove={owner && !locked ? removeStable : undefined}
+                  onRemove={owner ? removeStable : undefined}
                 />
               ))
           : null
@@ -286,7 +300,7 @@ export function CallView({
       {/* Room code: a floating pill that fades with the control bar, so video gets the full height.
           On a narrow window it sits above the control bar instead of beside it, so they never overlap.
           While the sidebar is open the code is a row at the top of the chat view (none in the people view). */}
-      {!participantsOpen && (
+      {!participantsOpen && !subtitlesShown && (
         <div
           className={`pointer-events-none absolute right-1 bottom-2 z-40 transition-opacity duration-300 focus-within:opacity-100 max-[1000px]:bottom-[5.5rem] ${active ? 'opacity-100' : 'opacity-0'}`}
         >
@@ -345,6 +359,7 @@ export function CallView({
                   participant={participant}
                   onUnwatch={unwatchStable}
                   showControls={active}
+                  muted={soundMuted}
                   maximized={maxKey === `share:${participant.id}`}
                   onToggleMaximize={toggleShareMax}
                 />
@@ -410,9 +425,13 @@ export function CallView({
           {sidebar}
         </div>
       )}
-      {subtitleBar}
+      {subtitleBar?.(
+        !participantsOpen && subtitlesShown
+          ? codePill('shrink-0 gap-1.5 px-2 py-0.5 text-xs [&_.font-mono]:tracking-wide')
+          : null,
+      )}
       {remote.map((participant) => (
-        <RemoteAudio key={participant.id} participant={participant} />
+        <RemoteAudio key={participant.id} participant={participant} muted={soundMuted} />
       ))}
 
       {/* Floating control bar: shows on movement, hides when idle, takes no space of its own.
@@ -432,6 +451,16 @@ export function CallView({
             className={`ctl ${state.micEnabled ? 'ctl-on' : ''}`}
           >
             <MicIcon off={!state.micEnabled} />
+          </button>
+          <button
+            type="button"
+            onClick={() => setSoundMuted((current) => !current)}
+            aria-pressed={!soundMuted}
+            aria-label={soundMuted ? 'Unmute call sound' : 'Mute call sound'}
+            title={soundMuted ? 'Unmute call sound' : 'Mute call sound'}
+            className={`ctl ${soundMuted ? '' : 'ctl-on'}`}
+          >
+            <SpeakerIcon off={soundMuted} />
           </button>
           <button
             type="button"

@@ -20,7 +20,16 @@ import { createKeymapService } from './keymap-service';
 import { loadKeymap, saveKeymap } from './keymap-store';
 import { createLogger } from './logger';
 import { createSecureStore } from './secure-store';
-import { createWindowSettingsSink, loadAlwaysOnTop, loadOpacity } from './window-settings-store';
+import {
+  createWindowSettingsSink,
+  loadAlwaysOnTop,
+  loadCaptureHidden,
+  loadKeyEnabled,
+  loadOpacity,
+  saveKeyEnabled,
+} from './window-settings-store';
+import { createCaptureVisibility } from './capture-visibility';
+import { createKeyEnabledService } from './key-enabled-service';
 import { applySecurity } from './security';
 import { registerToggleShortcut } from './shortcuts';
 import { createAlwaysOnTop } from './always-on-top';
@@ -117,11 +126,19 @@ if (!app.requestSingleInstanceLock()) {
     applySecurity(config);
     const settingsFile = join(app.getPath('userData'), 'window-settings.json');
     const windowSettings = createWindowSettingsSink(settingsFile);
+    const savedKeyEnabled = await loadKeyEnabled(settingsFile);
+    const savedCaptureHidden = await loadCaptureHidden(settingsFile);
     const win = createMainWindow(
       await loadOpacity(settingsFile),
       await loadAlwaysOnTop(settingsFile),
+      savedCaptureHidden,
     );
     mainWindow = win;
+    // Hidden from screen capture or not (saved; on by default, D-04). Applied again on every show.
+    const captureVisibility = createCaptureVisibility(win, savedCaptureHidden, (hidden) =>
+      windowSettings.saveCaptureHidden(hidden),
+    );
+    win.on('show', captureVisibility.reapply);
     const workAreaFor = (bounds: Rect): Rect => screen.getDisplayMatching(bounds).workArea;
     // A saved or remembered position may be on a screen that is gone: start inside a screen.
     floorOpacity(win);
@@ -130,7 +147,12 @@ if (!app.requestSingleInstanceLock()) {
     screen.on('display-removed', reclamp);
     screen.on('display-metrics-changed', reclamp);
     // Hide/show key (D-03). Start Menu launch also brings the window back (single instance).
-    const toggle = registerToggleShortcut(win, globalShortcut, initialKeymap.toggleWindow);
+    const toggle = registerToggleShortcut(
+      win,
+      globalShortcut,
+      initialKeymap.toggleWindow,
+      savedKeyEnabled.toggleWindow,
+    );
     app.on('will-quit', toggle.unregister);
     // Click-through (D-29): off at every start; can only be switched on while its key works.
     let registeredKeys: WindowKeys | null = null;
@@ -150,6 +172,10 @@ if (!app.requestSingleInstanceLock()) {
         win.webContents.send(IPC.opacityChanged, opacity); // the Settings slider follows
       },
       () => clickThroughControl.toggle(),
+      {
+        onToggleCaptureVisibility: () => void captureVisibility.toggle(),
+        enabled: savedKeyEnabled,
+      },
     );
     registeredKeys = windowKeys;
     app.on('will-quit', windowKeys.unregister);
@@ -192,6 +218,18 @@ if (!app.requestSingleInstanceLock()) {
           : toggle.rebind(accelerator),
       persist: (map) => saveKeymap(keymapFile, map),
     });
+    const keyEnabled = createKeyEnabledService(savedKeyEnabled, {
+      applyGlobal: (action, on) =>
+        isWindowKeyAction(action) ? windowKeys.setEnabled(action, on) : toggle.setEnabled(on),
+      persist: (map) => saveKeyEnabled(settingsFile, map),
+      onChanged: (action, on) => {
+        if (on) return;
+        // Without its key, click-through could not be turned off; without the hide/show key the
+        // window cannot be hidden, so make sure it is shown (FR-10).
+        if (action === 'toggleClickThrough') clickThroughControl.set(false);
+        if (action === 'toggleWindow' && !win.isVisible()) win.show();
+      },
+    });
     registerIpcHandlers(
       win,
       config,
@@ -202,6 +240,8 @@ if (!app.requestSingleInstanceLock()) {
       clickThroughControl,
       log,
       alwaysOnTop,
+      captureVisibility,
+      keyEnabled,
     ); // before the UI loads, so its first call has a handler
     // If the page process dies, load the join screen again once; if it keeps dying, say so (a call is lost).
     const crashRecovery = createCrashRecovery({
@@ -231,7 +271,7 @@ if (!app.requestSingleInstanceLock()) {
       crashRecovery.onGone(d.reason);
     });
     // Local subtitles (ADR-0016): nothing runs until the user switches them on.
-    const subtitles = registerSubtitleIpc(win, log);
+    const subtitles = registerSubtitleIpc(win, log, settingsFile);
     win.webContents.on('did-start-loading', () => subtitles.stop()); // a reload drops the audio port
     // The page decodes video only while the window is really visible (hide() keeps the page "visible").
     const sendVisibility = (): void => {

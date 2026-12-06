@@ -577,7 +577,11 @@ export class CallSession implements CallSessionApi {
   }
 
   private set(partial: Partial<CallState>): void {
-    this.state = { ...this.state, ...partial };
+    const next = { ...this.state, ...partial };
+    if (partial.error && partial.error !== this.state.error) {
+      next.errorSeq = (this.state.errorSeq ?? 0) + 1;
+    }
+    this.state = next;
     for (const listener of [...this.listeners]) listener();
   }
 }

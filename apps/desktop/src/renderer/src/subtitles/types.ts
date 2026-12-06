@@ -11,6 +11,10 @@ export interface SubtitleLine {
   sourceId: string;
   text: string;
   final: boolean;
+  /** Palette index 0 to 7, set once when the line is created and never changed. */
+  color: number;
+  /** Sequence number of the latest event; a correction (`replaces`) matches it. */
+  seq?: number;
 }
 
 /** `share:<participantId>` is a shared screen's sound, `mic:<participantId>` a microphone. */

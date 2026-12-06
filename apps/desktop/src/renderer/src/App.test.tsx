@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, within, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_KEYMAP, type HostBridgeApi } from '@hostbridge/shared';
+import { DEFAULT_KEYMAP, DEFAULT_KEY_ENABLED, type HostBridgeApi } from '@hostbridge/shared';
 import App from './App';
 import { ApiError } from './api/apiClient';
 import type { RoomsApi } from './api/roomsClient';
@@ -154,6 +154,15 @@ function setBridge(overrides: Partial<HostBridgeApi> = {}): void {
       onStatus: () => () => undefined,
       pushPcm: () => undefined,
       onText: () => () => undefined,
+      onListening: () => () => undefined,
+      getTerms: async () => [],
+      setTerms: async () => undefined,
+      listModels: async () => ({ selected: 'parakeet-110m' as const, models: [] }),
+      selectModel: async () => undefined,
+      downloadModel: async () => undefined,
+      cancelDownload: async () => undefined,
+      removeModel: async () => undefined,
+      onModelInfo: () => () => undefined,
     },
     log: async () => undefined,
     openLogs: async () => true,
@@ -183,10 +192,12 @@ function setBridge(overrides: Partial<HostBridgeApi> = {}): void {
     setClickThrough: async (on: boolean) => on,
     onClickThroughChange: () => () => undefined,
     controlWindow: async () => undefined,
-    getWindowState: async () => ({ maximized: false }),
+    getWindowState: async () => ({ maximized: false, captureHidden: true }),
     onWindowState: () => () => undefined,
     takePendingJoinCode: async () => null,
     onJoinLink: () => () => undefined,
+    getKeyEnabled: vi.fn(async () => ({ ...DEFAULT_KEY_ENABLED })),
+    setKeyEnabled: vi.fn(async () => ({ ok: true as const, enabled: { ...DEFAULT_KEY_ENABLED } })),
     getKeymap: vi.fn(async () => ({ ...DEFAULT_KEYMAP })),
     setShortcut: vi.fn(async () => ({ ok: true as const, keymap: { ...DEFAULT_KEYMAP } })),
     ...overrides,
@@ -874,15 +885,15 @@ describe('call screen', () => {
     expect((screen.getByLabelText('Message everyone') as HTMLTextAreaElement).value).toBe('👍');
   });
 
-  it('keeps messages readable but hides the composer while locked', () => {
+  it('keeps the composer available while the view is locked', () => {
     renderApp();
     session.set(inCall());
     session.chat.set({ unread: 2 });
     fireEvent.click(screen.getByRole('button', { name: 'Chat, 2 unread' }));
     fireEvent.click(screen.getByRole('button', { name: 'Lock view' }));
     expect(screen.getByRole('log')).toBeTruthy();
-    expect(screen.queryByLabelText('Message everyone')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Add emoji' })).toBeNull();
+    expect(screen.getByLabelText('Message everyone')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add emoji' })).toBeTruthy();
   });
 
   it('puts the capture indicator first in the header icon group', async () => {
@@ -891,17 +902,18 @@ describe('call screen', () => {
     session.set(inCall());
     const header = screen.getByRole('banner');
     const buttons = within(header).getAllByRole('button');
-    expect(buttons[0]?.getAttribute('aria-label')).toMatch(/screen capture/);
+    expect(buttons[0]?.getAttribute('aria-label')).toMatch(/screen share/);
   });
 
-  it('hides the Pin buttons while the view is locked, and the pin itself stays', () => {
+  it('hides the stage Pin button while the view is locked, keeps the sidebar ones, and the pin stays', () => {
     renderApp();
     session.set(inCall());
     fireEvent.click(screen.getByRole('button', { name: 'Pin Sam' }));
     expect(screen.getByRole('button', { name: 'Unpin Sam' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Lock view' }));
-    expect(screen.queryByRole('button', { name: /^(Un)?[Pp]in / })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Unpin Sam' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Pin Rahul' })).toBeTruthy();
     expect(screen.getByLabelText('Pinned person')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Unlock view' }));
@@ -1343,7 +1355,7 @@ describe('room owner in the sidebar', () => {
     );
   });
 
-  it('shows none of it to someone who is not the owner, and hides it while locked', async () => {
+  it('shows none of it to someone who is not the owner, and keeps it while locked', async () => {
     await enter(false);
     expect(screen.queryByRole('switch')).toBeNull();
     expect(screen.queryByRole('button', { name: /^Remove / })).toBeNull();
@@ -1352,8 +1364,7 @@ describe('room owner in the sidebar', () => {
     await enter(true);
     expect(screen.getAllByRole('switch')).toHaveLength(2);
     fireEvent.click(screen.getByRole('button', { name: 'Lock view' }));
-    expect(screen.queryByRole('switch')).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Remove / })).toBeNull();
+    expect(screen.getAllByRole('switch')).toHaveLength(2);
   });
 
   it('disables the composer for guests while the chat is closed, but not for the owner', async () => {

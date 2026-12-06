@@ -29,3 +29,16 @@ Run with the app's `createModelManager` and real network (Node `fetch` instead o
 
 ## Not measured
 Packaged build; shared-screen-sound source; 3 simultaneous streams; group calls; CPU with natural speech and silences; accuracy (word error rate) on compressed call audio; subtitles delay from speech to text; 2-hour soak with subtitles on; stop of the utility process after 2 minutes hidden.
+
+## Parakeet second-pass spike (2026-12-06, plain node, 1 thread, i7-10750H, 3 short clean clips, not a real call)
+
+Measured by a previous agent (scripts in the session scratchpad, not in the repo).
+
+| Model | Download | Load | RSS | Peak private | Speed | Errors / words | Casing and punctuation | Verdict |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Streaming zipformer (baseline) | n/a | 2.7 s | 167 MB | 160 MB | n/a | 0 / 56 | no | current model |
+| Parakeet TDT 0.6B v2 int8 | 482 MB | 2.6 s | 718 MB | 1238 MB | 6.6 s clip 1.13 s wall (0.80 s with 2 threads); 16.7 s clip 2.9 s (1.9 s, CPU 4.0 s) | 2 / 56 | yes | No: about +950 MB, delay 2 to 3 s on long utterances |
+| Parakeet TDT transducer 110M int8 | 108 MB | 1.3 s | 216 MB | 464 MB (about +250 MB over baseline) | 6.6 s clip 0.29 s; 16.7 s clip 0.79 s | 1 / 56 | yes, on most | Plausible as optional second pass for punctuation and casing; no measured accuracy gain on this tiny set |
+| Parakeet tdt_ctc 110M | 104 MB | about the same | about the same | about the same | about the same speed | not recorded | not recorded | Skip: worse in noise |
+
+Caveats: the tiny clean test set cannot show accuracy differences; plain node is not an Electron utility process; memory includes about 36 MB node baseline.

@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   acceleratorFromKeyEvent,
   DEFAULT_KEYMAP,
+  DEFAULT_KEY_ENABLED,
+  setKeyEnabledPayloadSchema,
+  setKeyEnabledResultSchema,
   formatAccelerator,
   isValidAccelerator,
   keymapSchema,
@@ -106,5 +109,41 @@ describe('schemas', () => {
     expect(setShortcutResultSchema.parse({ ok: false, reason: 'duplicate' })).toBeTruthy();
     expect(() => setShortcutResultSchema.parse({ ok: false, reason: 'nope' })).toThrow();
     expect(setShortcutResultSchema.parse({ ok: true, keymap: DEFAULT_KEYMAP })).toBeTruthy();
+  });
+});
+
+describe('key enabled switches', () => {
+  it('defaults every mapping to on except the capture-visibility key', () => {
+    for (const action of KEYMAP_ACTIONS) {
+      expect(DEFAULT_KEY_ENABLED[action], action).toBe(action !== 'toggleCaptureVisibility');
+    }
+  });
+
+  it('gives the capture key a valid default that no other mapping uses', () => {
+    const key = DEFAULT_KEYMAP.toggleCaptureVisibility;
+    expect(key).toBe('Control+Alt+H');
+    expect(isValidAccelerator(key)).toBe(true);
+    expect(KEYMAP_ACTIONS.filter((a) => DEFAULT_KEYMAP[a] === key)).toEqual([
+      'toggleCaptureVisibility',
+    ]);
+  });
+
+  it('validates the set payload and result', () => {
+    expect(
+      setKeyEnabledPayloadSchema.safeParse({ action: 'toggleWindow', enabled: false }).success,
+    ).toBe(true);
+    expect(setKeyEnabledPayloadSchema.safeParse({ action: 'nope', enabled: true }).success).toBe(
+      false,
+    );
+    expect(
+      setKeyEnabledPayloadSchema.safeParse({ action: 'toggleWindow', enabled: 1 }).success,
+    ).toBe(false);
+    expect(
+      setKeyEnabledResultSchema.safeParse({
+        ok: false,
+        reason: 'unavailable',
+        enabled: DEFAULT_KEY_ENABLED,
+      }).success,
+    ).toBe(true);
   });
 });

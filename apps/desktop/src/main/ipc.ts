@@ -23,9 +23,13 @@ import {
   alwaysOnTopPayloadSchema,
   loginPayloadSchema,
   registerPayloadSchema,
+  setKeyEnabledPayloadSchema,
   setShortcutPayloadSchema,
   type Schema,
+  type WindowState,
 } from '@hostbridge/shared';
+import type { CaptureVisibility } from './capture-visibility';
+import type { KeyEnabledService } from './key-enabled-service';
 import { dirname } from 'node:path';
 import type { AppLinkService } from './app-links';
 import type { AlwaysOnTop } from './always-on-top';
@@ -201,20 +205,21 @@ export function registerIpcHandlers(
   clickThrough: ClickThrough,
   log: Logger,
   alwaysOnTop: AlwaysOnTop,
+  captureVisibility: CaptureVisibility,
+  keyEnabled: KeyEnabledService,
 ): void {
   handle(win, IPC.getAppInfo, noPayloadSchema, () => ({
     name: APP_NAME,
     version: app.getVersion(),
     platform: process.platform,
-    contentProtection: win.isContentProtected(),
+    contentProtection: captureVisibility.get(),
     opacity: win.getOpacity(),
     clickThrough: clickThrough.get(),
   }));
 
-  handle(win, IPC.setContentProtection, contentProtectionPayloadSchema, (enabled) => {
-    win.setContentProtection(enabled);
-    return win.isContentProtected();
-  });
+  handle(win, IPC.setContentProtection, contentProtectionPayloadSchema, (enabled) =>
+    captureVisibility.set(enabled),
+  );
 
   handle(win, IPC.setOpacity, opacityPayloadSchema, (opacity) => {
     win.setOpacity(opacity);
@@ -230,12 +235,17 @@ export function registerIpcHandlers(
     else if (win.isMaximized()) win.unmaximize();
     else win.maximize();
   });
-  handle(win, IPC.getWindowState, noPayloadSchema, () => ({ maximized: win.isMaximized() }));
+  const windowState = (): WindowState => ({
+    maximized: win.isMaximized(),
+    captureHidden: captureVisibility.get(),
+  });
+  handle(win, IPC.getWindowState, noPayloadSchema, windowState);
   const sendWindowState = (): void => {
-    if (!win.isDestroyed()) win.webContents.send(IPC.windowState, { maximized: win.isMaximized() });
+    if (!win.isDestroyed()) win.webContents.send(IPC.windowState, windowState());
   };
   win.on('maximize', sendWindowState);
   win.on('unmaximize', sendWindowState);
+  captureVisibility.subscribe(sendWindowState); // the key and Settings both end up here
 
   handle(win, IPC.takePendingLink, noPayloadSchema, () => appLinks.takePending());
 
@@ -266,6 +276,11 @@ export function registerIpcHandlers(
   handle(win, IPC.getKeymap, noPayloadSchema, () => keymap.get());
   handle(win, IPC.setShortcut, setShortcutPayloadSchema, ({ action, accelerator }) =>
     keymap.set(action, accelerator),
+  );
+
+  handle(win, IPC.getKeyEnabled, noPayloadSchema, () => keyEnabled.get());
+  handle(win, IPC.setKeyEnabled, setKeyEnabledPayloadSchema, ({ action, enabled }) =>
+    keyEnabled.set(action, enabled),
   );
 
   const refresher = createSessionRefresher(config.apiUrl, store);

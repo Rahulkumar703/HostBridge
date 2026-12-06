@@ -16,9 +16,11 @@ import {
   acceleratorFromKeyEvent,
   formatAccelerator,
   DEFAULT_KEYMAP,
+  DEFAULT_KEY_ENABLED,
   normalizeAccelerator,
   type AppConfig,
   type AppInfo,
+  type KeyEnabled,
   type Keymap,
   type KeymapAction,
 } from '@hostbridge/shared';
@@ -43,6 +45,7 @@ import {
 import { isStaged } from './components/layout';
 import type { SettingsTab } from './components/SettingsDialog';
 import { describeError } from './realtime/errorMessages';
+import { useAutoHideError } from './hooks/useAutoHideError';
 import type { CallSessionApi } from './realtime/callSession';
 import type { DeviceKind, VideoResolution } from './realtime/types';
 
@@ -71,6 +74,7 @@ function describeCreateError(error: unknown): string {
 
 export default function App({ session, auth, rooms }: AppProps) {
   const state = useSyncExternalStore(session.subscribe, session.getState);
+  const shownError = useAutoHideError(state);
   const account = useSyncExternalStore(auth.subscribe, auth.getState);
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [info, setInfo] = useState<AppInfo | null>(null);
@@ -99,6 +103,13 @@ export default function App({ session, auth, rooms }: AppProps) {
   const [pinnedId, setPinnedId] = useState<string | null>(null);
   const [locked, setLocked] = useState(false);
   const [keymap, setKeymap] = useState<Keymap>({ ...DEFAULT_KEYMAP });
+  const [keyEnabled, setKeyEnabled] = useState<KeyEnabled>({ ...DEFAULT_KEY_ENABLED });
+  const refreshKeyEnabled = useCallback(() => {
+    window.hostbridge
+      .getKeyEnabled()
+      .then(setKeyEnabled)
+      .catch(() => undefined);
+  }, []);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('audio');
   const [roomLimit, setRoomLimit] = useState(false);
@@ -129,11 +140,23 @@ export default function App({ session, auth, rooms }: AppProps) {
         if (!cancelled) setKeymap(result);
       })
       .catch(() => undefined); // the defaults stay
+    refreshKeyEnabled();
     void auth.restore();
     return () => {
       cancelled = true;
     };
-  }, [auth]);
+  }, [auth, refreshKeyEnabled]);
+
+  // The hide-from-capture key (or Settings) changed the state: the indicator follows.
+  useEffect(
+    () =>
+      window.hostbridge.onWindowState((windowState) =>
+        setInfo((current) =>
+          current ? { ...current, contentProtection: windowState.captureHidden } : current,
+        ),
+      ),
+    [],
+  );
 
   const inCall = state.status === 'connected' || state.status === 'reconnecting';
   const connecting = state.status === 'connecting';
@@ -250,6 +273,7 @@ export default function App({ session, auth, rooms }: AppProps) {
       const pressed = acceleratorFromKeyEvent(event);
       if (!pressed) return;
       const match = (action: KeymapAction) =>
+        keyEnabled[action] &&
         normalizeAccelerator(pressed) === normalizeAccelerator(keymap[action]);
       if (match('toggleMicrophone')) void session.toggleMicrophone();
       else if (match('toggleCamera')) void session.toggleCamera();
@@ -259,7 +283,7 @@ export default function App({ session, auth, rooms }: AppProps) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [inCall, settingsOpen, keymap, session]);
+  }, [inCall, settingsOpen, keymap, keyEnabled, session]);
 
   // Owner controls belong to a call; they go away when the call ends for any reason.
   useEffect(() => {
@@ -364,12 +388,12 @@ export default function App({ session, auth, rooms }: AppProps) {
           }
         >
           <header className="flex shrink-0 items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
+            <div className="flex shrink-0 items-center gap-3">
               <LogoMark />
               <h1 className="text-lg font-semibold tracking-tight">HostBridge</h1>
               {inCall && <MeetingTimer chat={session.chat} />}
             </div>
-            <div className="flex items-center gap-3 text-sm">
+            <div className="flex min-w-0 items-center gap-3 text-sm">
               {info && (
                 <button
                   type="button"
@@ -379,18 +403,23 @@ export default function App({ session, auth, rooms }: AppProps) {
                   }}
                   aria-label={
                     info.contentProtection
-                      ? 'Hidden from screen capture. Open privacy settings'
-                      : 'Visible in screen capture. Open privacy settings'
+                      ? 'Hidden from screen share. Open privacy settings'
+                      : 'Visible in screen share. Open privacy settings'
                   }
                   title={
-                    info.contentProtection
-                      ? 'Hidden from screen capture'
-                      : 'Visible in screen capture'
+                    info.contentProtection ? 'Hidden from screen share' : 'Visible in screen share'
                   }
                   className={`pill gap-1.5 px-2.5 py-1 text-xs ${info.contentProtection ? 'text-ok' : 'text-danger'}`}
                 >
                   <ShieldIcon off={!info.contentProtection} />
-                  <span>{info.contentProtection ? 'Hidden' : 'Visible'}</span>
+                  <span className="min-[900px]:hidden">
+                    {info.contentProtection ? 'Hidden' : 'Visible'}
+                  </span>
+                  <span className="hidden min-[900px]:inline">
+                    {info.contentProtection
+                      ? 'Hidden from screen share'
+                      : 'Visible in screen share'}
+                  </span>
                 </button>
               )}
               {inCall && (
@@ -473,9 +502,9 @@ export default function App({ session, auth, rooms }: AppProps) {
             </p>
           )}
 
-          {state.error && (
+          {shownError && (
             <p role="alert" className={alertClass}>
-              {describeError(state.error)}
+              {describeError(shownError)}
             </p>
           )}
 
@@ -511,13 +540,15 @@ export default function App({ session, auth, rooms }: AppProps) {
               pinnedId={pinnedId}
               onPin={setPinnedId}
               locked={locked}
-              subtitleBar={
+              subtitlesShown={subtitles.enabled}
+              subtitleBar={(codePill) => (
                 <SubtitleBar
                   subtitles={subtitles}
                   nameOf={subtitleNameOf}
-                  className={`absolute inset-x-2 z-30 bottom-[4.75rem] ${participantsOpen ? '' : 'max-[1000px]:bottom-[8.5rem]'}`}
+                  codePill={codePill}
+                  className="mt-2 mb-[4.75rem]"
                 />
-              }
+              )}
               owner={
                 ownedCode !== null && ownedCode === roomCode && account.user
                   ? { code: ownedCode, rooms, getAccessToken: auth.getAccessToken }
@@ -623,11 +654,15 @@ export default function App({ session, auth, rooms }: AppProps) {
                 user={account.user}
                 info={info}
                 initialTab={settingsTab}
+                subtitlesRunning={subtitles.enabled}
                 devices={devices}
                 keymap={{
                   value: keymap,
                   set: (action, accelerator) => window.hostbridge.setShortcut(action, accelerator),
                   onChanged: setKeymap,
+                  enabled: keyEnabled,
+                  setEnabled: (action, enabled) => window.hostbridge.setKeyEnabled(action, enabled),
+                  onEnabledChanged: refreshKeyEnabled,
                 }}
                 myRooms={
                   account.status === 'signedIn'

@@ -31,8 +31,13 @@ describe('ipc contracts', () => {
     for (const bad of ['maximize', 'quit', '', 1, null, undefined]) {
       expect(windowControlSchema.safeParse(bad).success).toBe(false);
     }
-    expect(windowStateSchema.safeParse({ maximized: true }).success).toBe(true);
-    expect(windowStateSchema.safeParse({ maximized: 'yes' }).success).toBe(false);
+    expect(windowStateSchema.safeParse({ maximized: true, captureHidden: false }).success).toBe(
+      true,
+    );
+    expect(windowStateSchema.safeParse({ maximized: true }).success).toBe(false);
+    expect(windowStateSchema.safeParse({ maximized: 'yes', captureHidden: true }).success).toBe(
+      false,
+    );
   });
 
   it('accepts a valid app info payload', () => {

@@ -122,6 +122,8 @@ export interface CallState {
   selectedDevices: SelectedDevices;
   videoResolution: VideoResolution;
   error: CallError | null;
+  /** Counts every error that is set, so the same error twice in a row is still a new event. */
+  errorSeq?: number;
 }
 
 export type RoomStatusEvent =

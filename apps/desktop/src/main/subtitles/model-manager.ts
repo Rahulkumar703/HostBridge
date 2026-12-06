@@ -6,44 +6,14 @@ import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 
-/**
- * English streaming model, int8 (ADR-0016). Source: Hugging Face repository
- * csukuangfj/sherpa-onnx-streaming-zipformer-en-2023-06-26 at the fixed commit below, so the
- * files cannot change under us. The SHA-256 values were computed by us from the files at this
- * commit (2026-12-06) and match the Git LFS hashes Hugging Face lists for the three .onnx files.
- */
-export const MODEL_REVISION = '672fbf1b30579d6585301139bb363f42a0ad4a24';
-export const MODEL_BASE_URL = `https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-2023-06-26/resolve/${MODEL_REVISION}/`;
-
 export interface ModelFile {
-  /** File name in the repository and in our model folder. */
+  /** File name in the model folder (and in the repository, unless `url` is set). */
   readonly name: string;
   readonly size: number;
   readonly sha256: string;
+  /** Full https URL when the file does not live under the model's base URL (the VAD file). */
+  readonly url?: string;
 }
-
-export const MODEL_FILES: readonly ModelFile[] = [
-  {
-    name: 'encoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx',
-    size: 71_083_163,
-    sha256: '563fde436d16cf7607cf408cd6b30909819d03162652ef389c2450ced3f45ac1',
-  },
-  {
-    name: 'decoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx',
-    size: 1_307_236,
-    sha256: '98da299f471e38bb4e1a8df579b8cc9122d6039576a77e357b3c60f17dd83b02',
-  },
-  {
-    name: 'joiner-epoch-99-avg-1-chunk-16-left-128.int8.onnx',
-    size: 259_335,
-    sha256: 'd944208d660d67c8d72cd2acaeac971fa5ceb8c80e76c1968148846fedd6e297',
-  },
-  {
-    name: 'tokens.txt',
-    size: 5_048,
-    sha256: '49e3c2646595fd907228b3c6787069658f67b17377c60aeb8619c4551b2316fb',
-  },
-];
 
 export class ModelError extends Error {}
 
@@ -53,18 +23,39 @@ export interface ModelManagerOptions {
   /** Folder under userData where the files are kept. */
   dir: string;
   fetchFn: FetchFn;
-  files?: readonly ModelFile[];
-  baseUrl?: string;
+  files: readonly ModelFile[];
+  baseUrl: string;
+  /** Shown in Settings. */
+  modelName: string;
+  /** Pinned commit of the Hugging Face repository (shown in Settings). */
+  revision: string;
   /** Abort a download that receives no data for this long (ms). Default 30 s. */
   stallTimeoutMs?: number;
 }
 
+export interface ModelProgressDetail {
+  /** Bytes fetched so far, over the files that were missing. */
+  downloadedBytes: number;
+  /** Bytes to fetch in total (the missing files). */
+  totalBytes: number;
+  currentFile: string;
+}
+
 export interface ModelManager {
   readonly dir: string;
+  readonly modelName: string;
+  readonly revision: string;
+  /** Size of the complete model (sum of the pinned files). */
+  readonly totalBytes: number;
   /** True if every file exists with the right size and SHA-256. */
   isReady(): Promise<boolean>;
   /** Downloads what is missing or wrong. `onProgress` gets 0 to 100 over all files. */
-  ensure(onProgress: (percent: number) => void, signal?: AbortSignal): Promise<void>;
+  ensure(
+    onProgress: (percent: number, detail?: ModelProgressDetail) => void,
+    signal?: AbortSignal,
+  ): Promise<void>;
+  /** Deletes the model folder (only this app's folder). */
+  remove(): Promise<void>;
   /** Full path of a model file (only names from the pinned list). */
   pathOf(name: string): string;
 }
@@ -76,8 +67,8 @@ export async function sha256OfFile(path: string): Promise<string> {
 }
 
 export function createModelManager(options: ModelManagerOptions): ModelManager {
-  const files = options.files ?? MODEL_FILES;
-  const baseUrl = options.baseUrl ?? MODEL_BASE_URL;
+  const files = options.files;
+  const baseUrl = options.baseUrl;
   const stallMs = options.stallTimeoutMs ?? 30_000;
   const pathOf = (name: string): string => {
     if (!files.some((f) => f.name === name)) throw new ModelError('Unknown model file');
@@ -99,7 +90,7 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
     onBytes: (n: number) => void,
     signal?: AbortSignal,
   ): Promise<void> {
-    const url = new URL(file.name, baseUrl);
+    const url = new URL(file.url ?? file.name, baseUrl);
     if (url.protocol !== 'https:') throw new ModelError('Model download must use https');
     // One signal per attempt: the caller's stop, or a stall (no bytes for stallMs).
     const stall = new AbortController();
@@ -166,6 +157,9 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
 
   return {
     dir: options.dir,
+    modelName: options.modelName,
+    revision: options.revision,
+    totalBytes: files.reduce((sum, f) => sum + f.size, 0),
     pathOf,
     async isReady() {
       for (const file of files) if (!(await fileOk(file))) return false;
@@ -178,15 +172,18 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
       const total = missing.reduce((sum, f) => sum + f.size, 0);
       let done = 0;
       let lastPercent = -1;
-      const report = (): void => {
+      let current = '';
+      const report = (force = false): void => {
         const percent = total === 0 ? 100 : Math.min(100, Math.floor((done / total) * 100));
-        if (percent !== lastPercent) {
+        if (force || percent !== lastPercent) {
           lastPercent = percent;
-          onProgress(percent);
+          onProgress(percent, { downloadedBytes: done, totalBytes: total, currentFile: current });
         }
       };
       report();
       for (const file of missing) {
+        current = file.name;
+        report(true);
         await download(
           file,
           (n) => {
@@ -196,6 +193,9 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
           signal,
         );
       }
+    },
+    async remove() {
+      await rm(options.dir, { recursive: true, force: true });
     },
   };
 }

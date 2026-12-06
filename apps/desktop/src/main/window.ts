@@ -4,7 +4,11 @@ import { APP_HOST, APP_SCHEME, DEFAULT_SETTINGS } from '@hostbridge/shared';
 import { buildEditMenuTemplate } from './context-menu';
 import { getDevUrl } from './trust';
 
-export function createMainWindow(opacity = 1, alwaysOnTop = true): BrowserWindow {
+export function createMainWindow(
+  opacity = 1,
+  alwaysOnTop = true,
+  captureHidden: boolean = DEFAULT_SETTINGS.contentProtection,
+): BrowserWindow {
   const win = new BrowserWindow({
     width: 960,
     height: 676, // 640 of content below the 36 px title bar
@@ -38,8 +42,8 @@ export function createMainWindow(opacity = 1, alwaysOnTop = true): BrowserWindow
     if (template) Menu.buildFromTemplate(template).popup({ window: win });
   });
 
-  // Capture exclusion is on by default (D-04). Applied before the window is first shown.
-  win.setContentProtection(DEFAULT_SETTINGS.contentProtection);
+  // Capture exclusion: the saved choice (on by default, D-04). Applied before the window is first shown.
+  win.setContentProtection(captureHidden);
   win.setOpacity(opacity);
   win.once('ready-to-show', () => win.show());
   return win;

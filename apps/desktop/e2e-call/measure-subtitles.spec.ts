@@ -5,7 +5,7 @@ import { expect, test, type ElectronApplication } from '@playwright/test';
 import { joinCall, launchClient, ownerCreatesRoom } from './helpers';
 
 // Subtitles on vs off, 1:1 audio call (ADR-0016 budget: +150 MB private memory, one core at 25%).
-// Run: HOSTBRIDGE_MEASURE_SUBTITLES=1 HOSTBRIDGE_MODEL_DIR=<folder with the 4 model files> \
+// Run: HOSTBRIDGE_MEASURE_SUBTITLES=1 HOSTBRIDGE_MODEL_DIR=<folder with the 4 model files plus silero_vad.onnx> \
 //   HOSTBRIDGE_SPEECH_WAV=<16 kHz mono wav> pnpm exec playwright test \
 //   -c apps/desktop/playwright.call.config.ts measure-subtitles
 // Peer B publishes the wav as its microphone (Chromium fake capture file); A listens and is measured.
@@ -77,7 +77,7 @@ test('1:1 audio call, subtitles off then on, real speech from the peer', async (
   );
   const a = await launchClient({
     prepareUserData: (userData) => {
-      const target = join(userData, 'models', 'subtitles-en');
+      const target = join(userData, 'models', 'subtitles-parakeet-110m');
       mkdirSync(target, { recursive: true });
       cpSync(modelDir, target, { recursive: true });
     },

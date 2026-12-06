@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_SUBTITLE_MODEL,
   SUBTITLE_MAX_CHUNK_SAMPLES,
+  SUBTITLE_MODEL_IDS,
+  subtitleListeningSchema,
+  subtitleModelIdSchema,
+  subtitleUserTermsSchema,
   subtitlePcmMessageSchema,
   subtitleStatusSchema,
   subtitleTextSchema,
@@ -35,5 +40,32 @@ describe('subtitle schemas', () => {
     );
     expect(subtitleStatusSchema.safeParse({ state: 'on' }).success).toBe(true);
     expect(subtitleStatusSchema.safeParse({ state: 'bogus' }).success).toBe(false);
+  });
+
+  it('offers exactly the two Parakeet models, default 110M, and no zipformer', () => {
+    expect([...SUBTITLE_MODEL_IDS]).toEqual(['parakeet-110m', 'parakeet-0.6b']);
+    expect(DEFAULT_SUBTITLE_MODEL).toBe('parakeet-110m');
+    expect(subtitleModelIdSchema.safeParse('zipformer-en').success).toBe(false);
+  });
+
+  it('validates the listening event', () => {
+    expect(
+      subtitleListeningSchema.safeParse({ type: 'listening', sourceId: 'a', speaking: true })
+        .success,
+    ).toBe(true);
+    expect(subtitleListeningSchema.safeParse({ sourceId: 'a', speaking: true }).success).toBe(
+      false,
+    );
+    expect(
+      subtitleTextSchema.safeParse({ type: 'listening', sourceId: 'a', speaking: true }).success,
+    ).toBe(false);
+  });
+
+  it('limits user terms to 200 items of 60 characters', () => {
+    expect(subtitleUserTermsSchema.safeParse(['Kafka']).success).toBe(true);
+    expect(subtitleUserTermsSchema.safeParse(Array(200).fill('a')).success).toBe(true);
+    expect(subtitleUserTermsSchema.safeParse(Array(201).fill('a')).success).toBe(false);
+    expect(subtitleUserTermsSchema.safeParse(['x'.repeat(61)]).success).toBe(false);
+    expect(subtitleUserTermsSchema.safeParse([1]).success).toBe(false);
   });
 });

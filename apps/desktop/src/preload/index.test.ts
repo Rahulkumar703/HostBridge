@@ -64,7 +64,12 @@ describe('preload bridge', () => {
       copyText: ['ABC'],
       copySubtitleText: ['hello'],
       setShortcut: ['toggleClickThrough', null],
+      setKeyEnabled: ['toggleCaptureVisibility', true],
       selectCaptureSource: ['screen:1:0'],
+      'subtitles.selectModel': ['parakeet-110m'],
+      'subtitles.downloadModel': ['parakeet-0.6b'],
+      'subtitles.removeModel': ['parakeet-110m'],
+      'subtitles.setTerms': [['Kafka']],
     };
     const subscribers = [
       'onWindowState',
@@ -74,6 +79,8 @@ describe('preload bridge', () => {
       'onWindowVisibility',
       'subtitles.onStatus',
       'subtitles.onText',
+      'subtitles.onListening',
+      'subtitles.onModelInfo',
     ];
     const flat: [string, (...a: unknown[]) => unknown][] = [];
     for (const [name, value] of Object.entries(api)) {
@@ -103,8 +110,18 @@ describe('preload bridge', () => {
     await expect(api['copyText']?.('')).rejects.toThrow();
     await expect(api['copyText']?.('a'.repeat(65))).rejects.toThrow();
     await expect(api['copySubtitleText']?.('a'.repeat(4001))).rejects.toThrow();
+    await expect(api['setKeyEnabled']?.('nope', true)).rejects.toThrow();
+    await expect(api['setKeyEnabled']?.('toggleWindow', 'yes')).rejects.toThrow();
     await expect(api['login']?.('not-an-email', 'x')).rejects.toThrow();
     await expect(api['register']?.('o@example.com', 'short', 'Olly')).rejects.toThrow();
+    const sub = api['subtitles'] as unknown as Record<string, (id: unknown) => Promise<void>>;
+    for (const name of ['selectModel', 'downloadModel', 'removeModel']) {
+      await expect(sub[name]?.('../../evil')).rejects.toThrow();
+    }
+    const terms = sub['setTerms'] as unknown as (t: unknown) => Promise<void>;
+    await expect(terms(Array(201).fill('a'))).rejects.toThrow();
+    await expect(terms(['x'.repeat(61)])).rejects.toThrow();
+    await expect(terms('Kafka')).rejects.toThrow();
     expect(h.invoked.length).toBe(before);
   });
 });

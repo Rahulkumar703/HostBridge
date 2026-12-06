@@ -8,7 +8,7 @@ let pushState: (state: WindowState) => void = () => undefined;
 const unsubscribe = vi.fn();
 const controlWindow = vi.fn<(action: string) => Promise<void>>(async () => undefined);
 
-function setBridge(state: WindowState = { maximized: false }) {
+function setBridge(state: WindowState = { maximized: false, captureHidden: true }) {
   const api = {
     controlWindow,
     getWindowState: async () => state,
@@ -55,11 +55,11 @@ describe('title bar', () => {
   });
 
   it('offers Restore while maximized and follows changes from main', async () => {
-    setBridge({ maximized: true });
+    setBridge({ maximized: true, captureHidden: true });
     render(<TitleBar />);
     await settle();
     expect(screen.getByRole('button', { name: 'Restore window' })).toBeTruthy();
-    act(() => pushState({ maximized: false }));
+    act(() => pushState({ maximized: false, captureHidden: true }));
     expect(screen.getByRole('button', { name: 'Maximize window' })).toBeTruthy();
   });
 

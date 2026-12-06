@@ -3,7 +3,15 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createModelManager, MODEL_FILES, MODEL_BASE_URL, type ModelFile } from './model-manager';
+import {
+  createModelManager as create,
+  type ModelFile,
+  type ModelManagerOptions,
+} from './model-manager';
+
+const createModelManager = (
+  o: Partial<ModelManagerOptions> & Pick<ModelManagerOptions, 'dir' | 'fetchFn'>,
+) => create({ files, baseUrl: 'https://example.com/m/', modelName: 't', revision: 'r', ...o });
 
 const sha = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
 const body = Buffer.from('hello model');
@@ -21,10 +29,19 @@ const respond = (data: Buffer, status = 200): Response =>
   new Response(new Uint8Array(data), { status });
 
 describe('model manager', () => {
-  it('pins https URLs and 64-hex hashes', () => {
-    expect(MODEL_BASE_URL.startsWith('https://huggingface.co/')).toBe(true);
-    expect(MODEL_BASE_URL).toMatch(/\/resolve\/[0-9a-f]{40}\/$/);
-    for (const f of MODEL_FILES) expect(f.sha256).toMatch(/^[0-9a-f]{64}$/);
+  it('downloads a file that has its own https URL from that URL', async () => {
+    const urls: string[] = [];
+    const m = createModelManager({
+      dir,
+      files: [{ ...files[0]!, url: 'https://other.example.com/x/a.onnx' }],
+      fetchFn: async (url) => {
+        urls.push(url);
+        return respond(body);
+      },
+    });
+    await m.ensure(() => undefined);
+    expect(urls).toEqual(['https://other.example.com/x/a.onnx']);
+    expect(await m.isReady()).toBe(true);
   });
 
   it('downloads, checks and renames; reports progress to 100', async () => {

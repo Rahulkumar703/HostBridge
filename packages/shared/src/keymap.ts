@@ -15,6 +15,7 @@ export const KEYMAP_ACTIONS = [
   'opacityUp',
   'opacityDown',
   'toggleClickThrough',
+  'toggleCaptureVisibility',
 ] as const;
 export type KeymapAction = (typeof KEYMAP_ACTIONS)[number];
 
@@ -30,6 +31,7 @@ export const GLOBAL_KEYMAP_ACTIONS = [
   'opacityUp',
   'opacityDown',
   'toggleClickThrough',
+  'toggleCaptureVisibility',
 ] as const satisfies readonly KeymapAction[];
 export type GlobalKeymapAction = (typeof GLOBAL_KEYMAP_ACTIONS)[number];
 
@@ -52,7 +54,50 @@ export const DEFAULT_KEYMAP: Readonly<Record<KeymapAction, string>> = {
   opacityUp: 'Control+Alt+=',
   opacityDown: 'Control+Alt+-',
   toggleClickThrough: 'Control+Alt+T',
+  /** H for "hide from screen share". Not used by another default key; rarely taken by other apps. */
+  toggleCaptureVisibility: 'Control+Alt+H',
 };
+
+/**
+ * Per-mapping on/off switch. A disabled mapping has no key registered (global) or handled (in-app)
+ * and can never conflict. Everything is on except the capture-visibility key, which the user opts into.
+ */
+export const DEFAULT_KEY_ENABLED: Readonly<Record<KeymapAction, boolean>> = {
+  toggleWindow: true,
+  toggleMicrophone: true,
+  toggleCamera: true,
+  toggleLock: true,
+  moveToCorner: true,
+  cycleSize: true,
+  nudgeLeft: true,
+  nudgeRight: true,
+  nudgeUp: true,
+  nudgeDown: true,
+  opacityUp: true,
+  opacityDown: true,
+  toggleClickThrough: true,
+  toggleCaptureVisibility: false,
+};
+
+export type KeyEnabled = Record<KeymapAction, boolean>;
+export const keyEnabledSchema = z.record(
+  z.enum(KEYMAP_ACTIONS),
+  z.boolean(),
+) as z.ZodType<KeyEnabled>;
+
+/** `keymap:setEnabled` payload. */
+export const setKeyEnabledPayloadSchema = z.object({
+  action: z.enum(KEYMAP_ACTIONS),
+  enabled: z.boolean(),
+});
+export type SetKeyEnabledPayload = z.infer<typeof setKeyEnabledPayloadSchema>;
+
+/** `unavailable`: another app owns the key (the mapping stays off), or the choice could not be saved. */
+export const setKeyEnabledResultSchema = z.discriminatedUnion('ok', [
+  z.object({ ok: z.literal(true), enabled: keyEnabledSchema }),
+  z.object({ ok: z.literal(false), reason: z.literal('unavailable'), enabled: keyEnabledSchema }),
+]);
+export type SetKeyEnabledResult = z.infer<typeof setKeyEnabledResultSchema>;
 
 export const keymapActionSchema = z.enum(KEYMAP_ACTIONS);
 

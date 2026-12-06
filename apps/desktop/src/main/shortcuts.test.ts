@@ -33,6 +33,26 @@ describe('registerToggleShortcut', () => {
     expect(win.focus).toHaveBeenCalledTimes(1);
   });
 
+  it('frees the key when switched off, registers it again when switched on', () => {
+    const t = setup();
+    const toggle = registerToggleShortcut(t.win, t.registry);
+    expect(toggle.setEnabled(false)).toBe(true);
+    expect(toggle.registered).toBe(false);
+    expect(t.registry.unregister).toHaveBeenCalledTimes(1);
+    expect(toggle.reregister()).toBe(false); // off on purpose: not registered again
+    expect(t.registry.register).toHaveBeenCalledTimes(1);
+    expect(toggle.setEnabled(true)).toBe(true);
+    expect(toggle.registered).toBe(true);
+  });
+
+  it('starts unregistered when disabled, and stays off if the key is taken on enable', () => {
+    const t = setup(false);
+    const toggle = registerToggleShortcut(t.win, t.registry, 'Control+\\', false);
+    expect(t.registry.register).not.toHaveBeenCalled();
+    expect(toggle.setEnabled(true)).toBe(false);
+    expect(toggle.registered).toBe(false);
+  });
+
   it('registers the key again after sleep, and reports when it cannot', () => {
     const t = setup();
     const toggle = registerToggleShortcut(t.win, t.registry);

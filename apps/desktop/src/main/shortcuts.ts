@@ -26,6 +26,11 @@ export interface ToggleShortcut {
    */
   rebind(accelerator: string): boolean;
   /**
+   * Switches the mapping on or off. Off frees the key (the window then cannot be hidden by key);
+   * on registers it, false (and it stays off) if another app owns it.
+   */
+  setEnabled(enabled: boolean): boolean;
+  /**
    * Registers the key again (after sleep or a screen lock Windows may have dropped it, or another
    * app released it). Returns whether the key is registered afterwards.
    */
@@ -51,6 +56,7 @@ export function registerToggleShortcut(
   win: Hideable,
   registry: ShortcutRegistry,
   accelerator: string = DEFAULT_TOGGLE_KEY,
+  initiallyEnabled = true,
 ): ToggleShortcut {
   const toggle = (): void => {
     if (win.isVisible() && !win.isMinimized()) {
@@ -62,13 +68,30 @@ export function registerToggleShortcut(
     }
   };
   let current = accelerator;
-  let registered = tryRegister(registry, current, toggle);
+  let enabled = initiallyEnabled;
+  let registered = enabled && tryRegister(registry, current, toggle);
 
   return {
     get registered() {
       return registered;
     },
+    setEnabled(on) {
+      enabled = on;
+      if (!on) {
+        if (registered) registry.unregister(current);
+        registered = false;
+        return true;
+      }
+      if (registered) return true;
+      registered = tryRegister(registry, current, toggle);
+      if (!registered) enabled = false;
+      return registered;
+    },
     rebind(next) {
+      if (!enabled) {
+        current = next; // used when the mapping is switched on
+        return true;
+      }
       if (registered && next === current) return true;
       const previous = current;
       const hadPrevious = registered;
@@ -83,6 +106,7 @@ export function registerToggleShortcut(
       return false;
     },
     reregister() {
+      if (!enabled) return false; // off on purpose: nothing to restore
       if (registered) registry.unregister(current);
       registered = tryRegister(registry, current, toggle);
       return registered;

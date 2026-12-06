@@ -45,7 +45,16 @@ const store = {
   load: vi.fn(async () => null),
   clear: vi.fn(async () => undefined),
 };
-const settings = { saveOpacity: vi.fn(), saveAlwaysOnTop: vi.fn() };
+const settings = { saveOpacity: vi.fn(), saveAlwaysOnTop: vi.fn(), saveCaptureHidden: vi.fn() };
+const capture = {
+  get: vi.fn(() => true),
+  set: vi.fn((on: boolean) => on),
+  subscribe: vi.fn(() => () => undefined),
+};
+const keyEnabled = {
+  get: vi.fn(() => ({})),
+  set: vi.fn(async () => ({ ok: true, enabled: {} })),
+};
 const alwaysOnTop = { get: vi.fn(() => true), set: vi.fn((on: boolean) => on) };
 const links = { takePending: vi.fn(() => null) };
 const clickThrough = { get: vi.fn(() => false), set: vi.fn((on: boolean) => on) };
@@ -71,6 +80,7 @@ const validPayloads: Record<string, unknown> = {
   [IPC.copyText]: 'ABC',
   [IPC.copySubtitleText]: 'hello there',
   [IPC.setShortcut]: { action: 'toggleClickThrough', accelerator: null },
+  [IPC.setKeyEnabled]: { action: 'toggleCaptureVisibility', enabled: true },
   [IPC.login]: { email: 'o@example.com', password: 'a-password' },
   [IPC.register]: { email: 'o@example.com', password: 'a-long-password', displayName: 'Olly' },
 };
@@ -86,6 +96,13 @@ const badPayloads: Record<string, unknown[]> = {
   [IPC.copyText]: [123, '', 'x'.repeat(65), undefined],
   [IPC.copySubtitleText]: [123, '', undefined],
   [IPC.setShortcut]: [{}, { action: 'nope', accelerator: null }, 'x', undefined],
+  [IPC.setKeyEnabled]: [
+    {},
+    { action: 'nope', enabled: true },
+    { action: 'toggleWindow', enabled: 'yes' },
+    { action: 'toggleWindow' },
+    undefined,
+  ],
   [IPC.login]: [
     {},
     'text',
@@ -111,6 +128,7 @@ const noPayload = [
   IPC.clearRefreshToken,
   IPC.listCaptureSources,
   IPC.getKeymap,
+  IPC.getKeyEnabled,
   IPC.takePendingLink,
   IPC.getWindowState,
   IPC.openLogs,
@@ -136,6 +154,8 @@ describe('IPC handlers', () => {
       clickThrough as never,
       log as never,
       alwaysOnTop as never,
+      capture as never,
+      keyEnabled as never,
     );
   });
 
@@ -153,6 +173,14 @@ describe('IPC handlers', () => {
       IPC.subtitlesStart,
       IPC.subtitlesStop,
       IPC.subtitlesGetStatus,
+      IPC.subtitlesListModels,
+      IPC.subtitlesSelectModel,
+      IPC.subtitlesDownloadModel,
+      IPC.subtitlesCancelDownload,
+      IPC.subtitlesRemoveModel,
+      IPC.subtitlesModelInfo,
+      IPC.subtitlesGetTerms,
+      IPC.subtitlesSetTerms,
     ];
     const expected = Object.values(IPC).filter((c) => !events.includes(c as never));
     expect([...h.handlers.keys()].sort()).toEqual([...expected].sort());
@@ -166,6 +194,15 @@ describe('IPC handlers', () => {
     expect(win.setOpacity).toHaveBeenCalledWith(0.9);
     expect(h.writeText).toHaveBeenCalledWith('ABC');
     expect(alwaysOnTop.set).toHaveBeenCalledWith(false);
+    expect(capture.set).toHaveBeenCalledWith(true);
+    expect(keyEnabled.set).toHaveBeenCalledWith('toggleCaptureVisibility', true);
+  });
+
+  it('reports the capture state in the window state', async () => {
+    await expect(call(IPC.getWindowState, good)).resolves.toEqual({
+      maximized: false,
+      captureHidden: true,
+    });
   });
 
   it('rejects malformed payloads on every channel that takes one', async () => {
@@ -177,7 +214,8 @@ describe('IPC handlers', () => {
         ).rejects.toThrow();
       }
     }
-    expect(win.setContentProtection).not.toHaveBeenCalled();
+    expect(capture.set).not.toHaveBeenCalled();
+    expect(keyEnabled.set).not.toHaveBeenCalled();
     expect(win.setOpacity).not.toHaveBeenCalled();
     expect(h.writeText).not.toHaveBeenCalled();
     expect(store.save).not.toHaveBeenCalled();
@@ -204,6 +242,8 @@ describe('IPC handlers', () => {
       clickThrough as never,
       log as never,
       alwaysOnTop as never,
+      capture as never,
+      keyEnabled as never,
     );
     try {
       for (const channel of [IPC.login, IPC.register]) {
@@ -252,6 +292,8 @@ describe('IPC handlers', () => {
     }
     (webContents as { mainFrame: unknown }).mainFrame = mainFrame;
     expect(win.setOpacity).not.toHaveBeenCalled();
+    expect(capture.set).not.toHaveBeenCalled();
+    expect(keyEnabled.set).not.toHaveBeenCalled();
     expect(store.save).not.toHaveBeenCalled();
     expect(h.writeText).not.toHaveBeenCalled();
   });
@@ -271,6 +313,8 @@ describe('display media request handler', () => {
       clickThrough as never,
       log as never,
       alwaysOnTop as never,
+      capture as never,
+      keyEnabled as never,
     );
   });
 

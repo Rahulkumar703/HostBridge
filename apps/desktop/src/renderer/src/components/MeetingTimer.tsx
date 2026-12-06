@@ -33,7 +33,7 @@ export function MeetingTimer({ chat }: { chat: ChatSource }) {
     <span
       role="timer"
       aria-label="Time in the call"
-      className="pill px-3 py-1 font-mono text-xs text-muted tabular-nums"
+      className="pill shrink-0 whitespace-nowrap px-3 py-1 font-mono text-xs text-muted tabular-nums"
     >
       {formatElapsed(Math.max(0, now - startedAt))}
     </span>

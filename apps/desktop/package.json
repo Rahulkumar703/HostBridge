@@ -1,6 +1,6 @@
 {
   "name": "@hostbridge/desktop",
-  "version": "0.3.6",
+  "version": "0.3.8",
   "private": true,
   "description": "HostBridge desktop app",
   "main": "./out/main/index.js",

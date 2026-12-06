@@ -2,7 +2,13 @@ import { z } from 'zod';
 import { roomCodeSchema } from './room-code';
 import { authUserSchema, loginRequestSchema, registerRequestSchema } from './auth';
 import type { SubtitlesApi } from './subtitles';
-import type { Keymap, KeymapAction, SetShortcutResult } from './keymap';
+import type {
+  KeyEnabled,
+  Keymap,
+  KeymapAction,
+  SetKeyEnabledResult,
+  SetShortcutResult,
+} from './keymap';
 
 /** IPC channel names, `domain:action`. Every channel needs a schema here before it is used. */
 export const IPC = {
@@ -18,6 +24,8 @@ export const IPC = {
   copySubtitleText: 'clipboard:copySubtitleText',
   getKeymap: 'keymap:get',
   setShortcut: 'keymap:set',
+  getKeyEnabled: 'keymap:getEnabled',
+  setKeyEnabled: 'keymap:setEnabled',
   setContentProtection: 'app:setContentProtection',
   setOpacity: 'app:setOpacity',
   opacityChanged: 'app:opacityChanged',
@@ -38,6 +46,14 @@ export const IPC = {
   subtitlesGetStatus: 'subtitles:getStatus',
   subtitlesStatus: 'subtitles:status',
   subtitlesPort: 'subtitles:port',
+  subtitlesListModels: 'subtitles:listModels',
+  subtitlesSelectModel: 'subtitles:selectModel',
+  subtitlesDownloadModel: 'subtitles:downloadModel',
+  subtitlesCancelDownload: 'subtitles:cancelDownload',
+  subtitlesRemoveModel: 'subtitles:removeModel',
+  subtitlesModelInfo: 'subtitles:modelInfo',
+  subtitlesGetTerms: 'subtitles:getTerms',
+  subtitlesSetTerms: 'subtitles:setTerms',
 } as const;
 
 /**
@@ -77,7 +93,11 @@ export const pendingLinkResultSchema = roomCodeSchema.nullable();
 export const windowControlSchema = z.enum(['minimize', 'toggleMaximize', 'close']);
 export type WindowControl = z.infer<typeof windowControlSchema>;
 /** Whether the window is maximized (the title bar shows Maximize or Restore). */
-export const windowStateSchema = z.object({ maximized: z.boolean() });
+export const windowStateSchema = z.object({
+  maximized: z.boolean(),
+  /** True while the window is hidden from screen capture (content protection). */
+  captureHidden: z.boolean(),
+});
 export type WindowState = z.infer<typeof windowStateSchema>;
 
 /** On or off for keeping the window above other windows. Returns the state in effect. */
@@ -255,4 +275,12 @@ export interface HostBridgeApi {
   getKeymap(): Promise<Keymap>;
   /** Remaps one action; `null` resets it to its default. */
   setShortcut(action: KeymapAction, accelerator: string | null): Promise<SetShortcutResult>;
+  /** Which mappings are switched on. A switched-off mapping has no key and never conflicts. */
+  getKeyEnabled(): Promise<KeyEnabled>;
+  /**
+   * Switches one mapping on or off and remembers it. Switching on fails (`ok: false`) if another app
+   * owns the key; the mapping then stays off. The result always carries the state now in effect.
+   * In-app mappings (mic, camera, lock) are only stored: the page must honour `enabled`.
+   */
+  setKeyEnabled(action: KeymapAction, enabled: boolean): Promise<SetKeyEnabledResult>;
 }

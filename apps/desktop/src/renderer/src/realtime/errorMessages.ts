@@ -49,6 +49,30 @@ export function describeError(error: CallError): string {
   }
 }
 
+/** How long a transient device error stays on screen. */
+export const DEVICE_ERROR_HIDE_MS = 6000;
+
+/**
+ * Camera, microphone and screen-share capture failures. They pass: the person tries again.
+ * Connection, room and limit errors are not transient and stay until the person acts.
+ */
+export function isTransientDeviceError(error: CallError): boolean {
+  switch (error.kind) {
+    case 'device_lost':
+    case 'device_failed':
+    case 'share_failed':
+    case 'share_ended':
+      return true;
+    case 'permission_denied':
+    case 'no_device':
+    case 'device_in_use':
+    case 'unknown':
+      return error.device !== undefined;
+    default:
+      return false;
+  }
+}
+
 export function describeStatus(status: ConnectionStatus): string {
   switch (status) {
     case 'connecting':

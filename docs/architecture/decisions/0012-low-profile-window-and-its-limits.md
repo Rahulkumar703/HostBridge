@@ -68,3 +68,13 @@ All rows in the table stay. They serve the original goal of an unobtrusive app a
 - Capture exclusion with real third-party capture tools (AC-03, Q-18).
 - A minimized or hidden window coming back on a real desktop, multi-monitor included.
 - After uninstall nothing is left: no registry key, no shortcut, no running process.
+
+## Addendum 2026-12-06: key on/off switches and a capture-visibility key
+
+Requirements: F4 (hide from capture, toggleable), F6 (user-configurable global keys), F7. Decisions: D-04 (capture exclusion is on by default; unchanged), D-21, D-29. This is a **recommendation implemented on request**, not a new product decision.
+
+- **Per-mapping switch (decision, requested):** every key mapping has an on/off switch, saved in `window-settings.json` as `keyEnabled`. Missing entries (older files) use the defaults: all existing mappings on, the new one off. An off global mapping is unregistered, so it cannot conflict. Switching one on registers it; if another app owns the key it stays off and the answer is `ok: false, reason: 'unavailable'`. In-app mappings (mic, camera, lock) are only stored; the page must honour them.
+- **Safety:** switching click-through off also turns click-through off. Switching the hide/show key off shows the window if it is hidden (FR-10). While hide/show is off, `reregister` reports "not registered", so recovery shows the window.
+- **New key `toggleCaptureVisibility`, default `Control+Alt+H`, default off (recommendation):** flips the existing capture exclusion (`setContentProtection`) for the main window only. The choice is saved (`captureHidden`), applied before the window is first shown, and applied again on every `show`. The state is `captureHidden` in the window state; the UI must show it (the existing Hidden/Visible pill). Nothing is disguised: it only changes whether other apps can capture HostBridge's own window.
+- **Default kept at "hidden from capture" (D-04).** The request said "default visible"; that conflicts with D-04 confirmed on 2026-12-05, so the default was not changed. Flip `DEFAULT_SETTINGS.contentProtection` in `packages/shared/src/constants.ts` if you decide otherwise.
+- **Windows behaviour (Electron docs, checked 2026-12-06, https://www.electronjs.org/docs/latest/api/browser-window):** uses `SetWindowDisplayAffinity` with `WDA_EXCLUDEFROMCAPTURE`. Windows 10 version 2004 and later remove the window from capture; older versions show a black window. It takes effect at the next desktop composition, so a capture started right away may still include the window. Remote Desktop clients still show the window.

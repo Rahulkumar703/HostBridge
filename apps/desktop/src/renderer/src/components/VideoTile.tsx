@@ -257,7 +257,17 @@ function VideoTileView({
 export const VideoTile = memo(VideoTileView, sameProps);
 
 /** Plays a remote participant's audio. Renders nothing visible. */
-export function RemoteAudio({ participant }: { participant: ParticipantView }) {
+export function RemoteAudio({
+  participant,
+  muted = false,
+}: {
+  participant: ParticipantView;
+  /**
+   * Silences playback here only. The track stays attached and the element keeps playing, because
+   * the subtitle feeder reads the same remote track and needs it flowing.
+   */
+  muted?: boolean;
+}) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const track = participant.audioTrack;
 
@@ -270,7 +280,9 @@ export function RemoteAudio({ participant }: { participant: ParticipantView }) {
     };
   }, [track]);
 
-  return track ? <audio ref={audioRef} autoPlay data-testid={`audio-${participant.id}`} /> : null;
+  return track ? (
+    <audio ref={audioRef} autoPlay muted={muted} data-testid={`audio-${participant.id}`} />
+  ) : null;
 }
 
 /** A watched screen share. Only rendered while the viewer chose Watch, so nothing is decoded otherwise. */
@@ -280,8 +292,11 @@ function ShareTileView({
   maximized = false,
   showControls = true,
   onToggleMaximize,
+  muted = false,
 }: {
   participant: ParticipantView;
+  /** Silences the share's computer sound here (the track stays attached for subtitles). */
+  muted?: boolean;
   onUnwatch(participantId: string): void;
   /** The text button fades with the control bar (false while idle). */
   showControls?: boolean;
@@ -314,7 +329,12 @@ function ShareTileView({
         className={`h-full w-full ${maximized ? 'object-cover' : 'object-contain'}`}
       />
       {soundTrack && (
-        <audio ref={soundRef} autoPlay data-testid={`share-audio-${participant.id}`} />
+        <audio
+          ref={soundRef}
+          autoPlay
+          muted={muted}
+          data-testid={`share-audio-${participant.id}`}
+        />
       )}
       {onToggleMaximize && (
         <ExpandButton maximized={maximized} onToggle={() => onToggleMaximize(participant.id)} />

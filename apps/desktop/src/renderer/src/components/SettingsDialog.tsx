@@ -4,7 +4,7 @@ import { useTabKeys } from '../hooks/useTabKeys';
 import type { AppInfo } from '@hostbridge/shared';
 import type { RoomsApi } from '../api/roomsClient';
 import type { CallState, DeviceKind, DeviceLists, VideoResolution } from '../realtime/types';
-import type { Keymap, KeymapAction, SetShortcutResult } from '@hostbridge/shared';
+import type { KeyEnabled, Keymap, KeymapAction, SetShortcutResult } from '@hostbridge/shared';
 import { CloseIcon } from './Icons';
 import { Dropdown, type DropdownOption } from './Dropdown';
 import { MyRooms } from './MyRooms';
@@ -12,12 +12,24 @@ import { MyRooms } from './MyRooms';
 const KeyMapping = lazy(() =>
   import('./KeyMapping').then((module) => ({ default: module.KeyMapping })),
 );
+const SubtitleModelSettings = lazy(() =>
+  import('./SubtitleModelSettings').then((module) => ({ default: module.SubtitleModelSettings })),
+);
 const OwnerPanel = lazy(() =>
   import('./OwnerPanel').then((module) => ({ default: module.OwnerPanel })),
 );
 
 export type SettingsTab =
-  'audio' | 'video' | 'window' | 'privacy' | 'profile' | 'myrooms' | 'room' | 'keys' | 'about';
+  | 'audio'
+  | 'video'
+  | 'window'
+  | 'privacy'
+  | 'subtitles'
+  | 'profile'
+  | 'myrooms'
+  | 'room'
+  | 'keys'
+  | 'about';
 
 interface SettingsDialogProps {
   state: CallState;
@@ -44,6 +56,9 @@ interface SettingsDialogProps {
     value: Keymap;
     set(action: KeymapAction, accelerator: string | null): Promise<SetShortcutResult>;
     onChanged(keymap: Keymap): void;
+    enabled: KeyEnabled;
+    setEnabled(action: KeymapAction, enabled: boolean): Promise<{ ok: boolean }>;
+    onEnabledChanged(): void;
   };
   devices: {
     list(): Promise<DeviceLists>;
@@ -51,6 +66,8 @@ interface SettingsDialogProps {
     setResolution(resolution: VideoResolution): void;
   };
   initialTab?: SettingsTab;
+  /** Subtitles are on in the call: the model cannot be removed now. */
+  subtitlesRunning?: boolean;
   onToggleMicrophone(): void;
   onToggleCamera(): void;
   onToggleContentProtection(): void;
@@ -133,6 +150,7 @@ export function SettingsDialog({
   keymap,
   devices,
   initialTab = 'audio',
+  subtitlesRunning = false,
   onToggleMicrophone,
   onToggleCamera,
   onToggleContentProtection,
@@ -179,6 +197,7 @@ export function SettingsDialog({
     { id: 'video', label: 'Video' },
     { id: 'window', label: 'Window' },
     { id: 'privacy', label: 'Privacy' },
+    { id: 'subtitles', label: 'Subtitles' },
     ...(user ? [{ id: 'profile' as const, label: 'Profile' }] : []),
     ...(myRooms ? [{ id: 'myrooms' as const, label: 'My rooms' }] : []),
     ...(owner ? [{ id: 'room' as const, label: 'Room controls' }] : []),
@@ -365,7 +384,7 @@ export function SettingsDialog({
           {tab === 'privacy' && (
             <>
               <Switch
-                label="Hide from screen capture"
+                label="Hide from screen share"
                 hint="Other people cannot see this window in a screen share or recording."
                 on={info?.contentProtection ?? true}
                 onChange={onToggleContentProtection}
@@ -406,8 +425,22 @@ export function SettingsDialog({
               />
             )}
 
+            {tab === 'subtitles' && (
+              <SubtitleModelSettings
+                api={window.hostbridge.subtitles}
+                subtitlesRunning={subtitlesRunning}
+              />
+            )}
+
             {tab === 'keys' && (
-              <KeyMapping keymap={keymap.value} set={keymap.set} onChanged={keymap.onChanged} />
+              <KeyMapping
+                keymap={keymap.value}
+                set={keymap.set}
+                onChanged={keymap.onChanged}
+                enabled={keymap.enabled}
+                setEnabled={keymap.setEnabled}
+                onEnabledChanged={keymap.onEnabledChanged}
+              />
             )}
           </Suspense>
 

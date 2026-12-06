@@ -72,15 +72,13 @@ function Row({ item, ownerIdentity }: { item: ChatItem; ownerIdentity: string | 
 
 interface ChatPanelProps {
   chat: ChatSource;
-  /** Locked view: messages stay readable, but there is no composer. */
-  locked: boolean;
   /** Rendered above the messages (the room code row). */
   header?: ReactNode;
   /** The room's owner can still chat while the chat is closed for others. */
   isOwner?: boolean;
 }
 
-function ChatPanelImpl({ chat, locked, header, isOwner = false }: ChatPanelProps) {
+function ChatPanelImpl({ chat, header, isOwner = false }: ChatPanelProps) {
   const { items, chatClosed, ownerIdentity } = useSyncExternalStore(
     chat.subscribe,
     chat.getSnapshot,
@@ -98,14 +96,14 @@ function ChatPanelImpl({ chat, locked, header, isOwner = false }: ChatPanelProps
   }, [chat]);
 
   useEffect(() => {
-    if (!locked && !blocked) input.current?.focus();
-  }, [locked, blocked]);
+    if (!blocked) input.current?.focus();
+  }, [blocked]);
 
   // Follow the newest message unless the reader scrolled up.
   useLayoutEffect(() => {
     const el = list.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [items, locked]);
+  }, [items]);
 
   function onScroll() {
     const el = list.current;
@@ -156,7 +154,7 @@ function ChatPanelImpl({ chat, locked, header, isOwner = false }: ChatPanelProps
           <Row key={item.id} item={item} ownerIdentity={ownerIdentity} />
         ))}
       </ul>
-      {!locked && (
+      {
         <div className="flex shrink-0 flex-col gap-1">
           {blocked && (
             <p role="status" className="text-xs text-muted">
@@ -199,7 +197,7 @@ function ChatPanelImpl({ chat, locked, header, isOwner = false }: ChatPanelProps
             </p>
           )}
         </div>
-      )}
+      }
     </div>
   );
 }

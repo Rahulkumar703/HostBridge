@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { applyText, EMPTY_TEXT, linesToText, MAX_LINES, type TextState } from './subtitleText';
+import {
+  applyText,
+  pickColor,
+  EMPTY_TEXT,
+  linesToText,
+  MAX_LINES,
+  type TextState,
+} from './subtitleText';
 import { prioritize, selectStreams } from './streamSelection';
 
 const ev = (sourceId: string, seq: number, text: string, final = false) => ({
@@ -33,6 +40,17 @@ describe('text assembly', () => {
     expect(state.lines.map((l) => l.text)).toEqual(['one', 'two', 'three']);
   });
 
+  it('replaces a final line in place when a correction arrives', () => {
+    const before = run([ev('mic:a', 1, 'hello world', true), ev('mic:a', 2, 'next')]);
+    const id = before.lines[0]?.id;
+    const after = applyText(before, { ...ev('mic:a', 1, 'Hello, world.', true), replaces: true });
+    expect(after.lines.map((l) => l.text)).toEqual(['Hello, world.', 'next']);
+    expect(after.lines[0]?.id).toBe(id);
+    expect(after.lines[1]?.final).toBe(false);
+    const unknown = applyText(after, { ...ev('mic:a', 9, 'x', true), replaces: true });
+    expect(unknown).toBe(after);
+  });
+
   it('ignores a late partial and drops an empty final', () => {
     const late = run([ev('mic:a', 5, 'new'), ev('mic:a', 4, 'old')]);
     expect(late.lines[0]?.text).toBe('new');
@@ -40,9 +58,18 @@ describe('text assembly', () => {
   });
 
   it('keeps only the last lines', () => {
-    const state = run(Array.from({ length: 10 }, (_, i) => ev('mic:a', i, `line ${i}`, true)));
+    const total = MAX_LINES + 10;
+    const state = run(Array.from({ length: total }, (_, i) => ev('mic:a', i, `line ${i}`, true)));
+    expect(MAX_LINES).toBe(100);
     expect(state.lines).toHaveLength(MAX_LINES);
-    expect(state.lines.at(-1)?.text).toBe('line 9');
+    expect(state.lines.at(-1)?.text).toBe(`line ${total - 1}`);
+  });
+
+  it('keeps one line (same id) from first partial to final', () => {
+    const partial = run([ev('mic:a', 1, 'hel')]);
+    const done = applyText(partial, ev('mic:a', 2, 'Hello.', true));
+    expect(done.lines).toHaveLength(1);
+    expect(done.lines[0]?.id).toBe(partial.lines[0]?.id);
   });
 
   it('copies plain text with names from the caller', () => {
@@ -88,5 +115,13 @@ describe('stream selection', () => {
 
   it('drops sources that are gone', () => {
     expect(selectStreams(['mic:a', 'mic:b'], ['mic:b'], () => false)).toEqual(['mic:b']);
+  });
+});
+
+describe('pickColor', () => {
+  it('cycles by id and never repeats the previous colour', () => {
+    expect(pickColor(3, undefined)).toBe(3);
+    expect(pickColor(8, 7)).toBe(0);
+    expect(pickColor(11, 3)).toBe(4);
   });
 });

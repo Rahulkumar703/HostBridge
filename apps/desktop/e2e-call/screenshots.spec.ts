@@ -182,6 +182,13 @@ test('screenshots of Settings (each tab) and the share picker at the minimum siz
       const tab = tabs.nth(i);
       const label = ((await tab.textContent()) ?? `tab${i}`).trim().replace(/\s+/g, '-');
       await tab.click();
+      if (label === 'Subtitles') {
+        await expect(dialog.getByRole('radiogroup', { name: 'Subtitle model' })).toBeVisible();
+        // Two model cards, and the technical words box is reachable (the dialog body scrolls).
+        await expect(dialog.getByRole('radio')).toHaveCount(2);
+        await dialog.getByLabel(/spell right/).scrollIntoViewIfNeeded();
+        await expect(dialog.getByLabel(/spell right/)).toBeVisible();
+      }
       await a.page.waitForTimeout(300);
       await a.page.screenshot({ path: join(outDir, `5-settings-${i}-${label}.png`) });
       const pageScrolls = await a.page.evaluate(

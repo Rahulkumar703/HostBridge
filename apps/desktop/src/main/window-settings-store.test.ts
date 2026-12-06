@@ -2,12 +2,21 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_KEY_ENABLED } from '@hostbridge/shared';
 import {
   createWindowSettingsSink,
   loadAlwaysOnTop,
+  loadCaptureHidden,
+  loadKeyEnabled,
+  saveCaptureHidden,
+  saveKeyEnabled,
   loadOpacity,
+  loadSubtitleModel,
+  loadSubtitleTerms,
+  saveSubtitleTerms,
   saveAlwaysOnTop,
   saveOpacity,
+  saveSubtitleModel,
 } from './window-settings-store';
 
 let dir: string;
@@ -66,5 +75,72 @@ describe('window settings store', () => {
     expect(await loadOpacity(file)).toBe(0.6);
     await saveOpacity(file, 0.8);
     expect(await loadAlwaysOnTop(file)).toBe(false);
+  });
+
+  it('persists the subtitle model, defaults to Parakeet 110M, ignores bad values', async () => {
+    expect(await loadSubtitleModel(file)).toBe('parakeet-110m');
+    await saveOpacity(file, 0.5);
+    await saveSubtitleModel(file, 'parakeet-0.6b');
+    expect(await loadSubtitleModel(file)).toBe('parakeet-0.6b');
+    expect(await loadOpacity(file)).toBe(0.5);
+    await writeFile(file, '{"subtitleModel":"../evil"}', 'utf8');
+    expect(await loadSubtitleModel(file)).toBe('parakeet-110m');
+    await expect(saveSubtitleModel(file, 'x' as never)).rejects.toThrow();
+  });
+
+  it('migrates a stored zipformer-en selection to parakeet-110m', async () => {
+    await writeFile(file, '{"subtitleModel":"zipformer-en"}', 'utf8');
+    expect(await loadSubtitleModel(file)).toBe('parakeet-110m');
+  });
+
+  it('migrates older settings without keyEnabled: all on, capture key off', async () => {
+    await writeFile(file, '{"opacity":0.8,"alwaysOnTop":true}', 'utf8');
+    expect(await loadKeyEnabled(file)).toEqual(DEFAULT_KEY_ENABLED);
+    const loaded = await loadKeyEnabled(file);
+    expect(loaded.toggleWindow).toBe(true);
+    expect(loaded.toggleClickThrough).toBe(true);
+    expect(loaded.toggleCaptureVisibility).toBe(false);
+  });
+
+  it('keeps valid keyEnabled entries and defaults the missing or invalid ones', async () => {
+    await writeFile(
+      file,
+      '{"keyEnabled":{"nudgeLeft":false,"toggleCaptureVisibility":true,"opacityUp":"no","bogus":false}}',
+      'utf8',
+    );
+    const loaded = await loadKeyEnabled(file);
+    expect(loaded.nudgeLeft).toBe(false);
+    expect(loaded.toggleCaptureVisibility).toBe(true);
+    expect(loaded.opacityUp).toBe(true);
+    expect(loaded).not.toHaveProperty('bogus');
+    for (const content of ['not json', '{"keyEnabled":[1]}', '{"keyEnabled":null}']) {
+      await writeFile(file, content, 'utf8');
+      expect(await loadKeyEnabled(file), content).toEqual(DEFAULT_KEY_ENABLED);
+    }
+  });
+
+  it('saves keyEnabled and the capture choice without losing other settings', async () => {
+    await saveOpacity(file, 0.6);
+    await saveKeyEnabled(file, { ...DEFAULT_KEY_ENABLED, toggleCaptureVisibility: true });
+    await saveCaptureHidden(file, false);
+    expect((await loadKeyEnabled(file)).toggleCaptureVisibility).toBe(true);
+    expect(await loadCaptureHidden(file)).toBe(false);
+    expect(await loadOpacity(file)).toBe(0.6);
+  });
+
+  it('keeps the D-04 default (hidden from capture) when nothing valid is saved', async () => {
+    expect(await loadCaptureHidden(file)).toBe(true);
+    await writeFile(file, '{"captureHidden":"no"}', 'utf8');
+    expect(await loadCaptureHidden(file)).toBe(true);
+  });
+
+  it('persists subtitle terms, defaults to an empty list, rejects invalid data', async () => {
+    expect(await loadSubtitleTerms(file)).toEqual([]);
+    await saveSubtitleTerms(file, ['Kafka', 'Vite']);
+    expect(await loadSubtitleTerms(file)).toEqual(['Kafka', 'Vite']);
+    await expect(saveSubtitleTerms(file, Array(201).fill('a'))).rejects.toThrow();
+    await expect(saveSubtitleTerms(file, ['x'.repeat(61)])).rejects.toThrow();
+    await writeFile(file, '{"subtitleUserTerms":"nope"}', 'utf8');
+    expect(await loadSubtitleTerms(file)).toEqual([]);
   });
 });

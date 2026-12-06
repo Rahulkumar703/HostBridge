@@ -1,6 +1,17 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { opacityPayloadSchema } from '@hostbridge/shared';
+import {
+  DEFAULT_KEY_ENABLED,
+  DEFAULT_SETTINGS,
+  DEFAULT_SUBTITLE_MODEL,
+  KEYMAP_ACTIONS,
+  keyEnabledSchema,
+  opacityPayloadSchema,
+  subtitleModelIdSchema,
+  subtitleUserTermsSchema,
+  type KeyEnabled,
+  type SubtitleModelId,
+} from '@hostbridge/shared';
 
 /** What the IPC layer needs from the window settings file. */
 export interface WindowSettingsSink {
@@ -8,6 +19,8 @@ export interface WindowSettingsSink {
   saveOpacity(opacity: number): void;
   /** Remembers the always-on-top choice (written at once; it changes rarely). */
   saveAlwaysOnTop(on: boolean): void;
+  /** Remembers whether the window is hidden from screen capture. */
+  saveCaptureHidden(hidden: boolean): void;
 }
 
 async function readAll(file: string): Promise<Record<string, unknown>> {
@@ -33,6 +46,52 @@ export async function loadAlwaysOnTop(file: string): Promise<boolean> {
   return typeof value === 'boolean' ? value : true;
 }
 
+/**
+ * The saved subtitle model choice; the default if there is none or it is not valid. The removed
+ * streaming model ('zipformer-en') becomes the default.
+ */
+export async function loadSubtitleModel(file: string): Promise<SubtitleModelId> {
+  const parsed = subtitleModelIdSchema.safeParse((await readAll(file))['subtitleModel']);
+  return parsed.success ? parsed.data : DEFAULT_SUBTITLE_MODEL;
+}
+
+/**
+ * Which key mappings are switched on. Missing file, missing entries (older settings) or non-boolean
+ * values fall back to DEFAULT_KEY_ENABLED. Never throws.
+ */
+export async function loadKeyEnabled(file: string): Promise<KeyEnabled> {
+  const raw = (await readAll(file))['keyEnabled'];
+  const merged: KeyEnabled = { ...DEFAULT_KEY_ENABLED };
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return merged;
+  const data = raw as Record<string, unknown>;
+  for (const action of KEYMAP_ACTIONS) {
+    if (typeof data[action] === 'boolean') merged[action] = data[action];
+  }
+  return merged;
+}
+
+export const saveKeyEnabled = (file: string, enabled: KeyEnabled): Promise<void> =>
+  saveKey(file, 'keyEnabled', keyEnabledSchema.parse(enabled));
+
+/** Whether the window is hidden from screen capture; D-04 default (on) if none or not valid. */
+export async function loadCaptureHidden(file: string): Promise<boolean> {
+  const value = (await readAll(file))['captureHidden'];
+  return typeof value === 'boolean' ? value : DEFAULT_SETTINGS.contentProtection;
+}
+
+export const saveCaptureHidden = (file: string, hidden: boolean): Promise<void> =>
+  saveKey(file, 'captureHidden', hidden);
+
+/** The user's own subtitle terms; an empty list if there are none or they are not valid. */
+export async function loadSubtitleTerms(file: string): Promise<string[]> {
+  const parsed = subtitleUserTermsSchema.safeParse((await readAll(file))['subtitleUserTerms']);
+  return parsed.success ? parsed.data : [];
+}
+
+export async function saveSubtitleTerms(file: string, terms: string[]): Promise<void> {
+  await saveKey(file, 'subtitleUserTerms', subtitleUserTermsSchema.parse(terms));
+}
+
 /** Changes one key, keeping the others. Writes to a temporary file, then renames it over the real one. */
 async function saveKey(file: string, key: string, value: unknown): Promise<void> {
   const current = await readAll(file);
@@ -46,6 +105,10 @@ export const saveOpacity = (file: string, opacity: number): Promise<void> =>
   saveKey(file, 'opacity', opacity);
 export const saveAlwaysOnTop = (file: string, on: boolean): Promise<void> =>
   saveKey(file, 'alwaysOnTop', on);
+
+export async function saveSubtitleModel(file: string, id: SubtitleModelId): Promise<void> {
+  await saveKey(file, 'subtitleModel', subtitleModelIdSchema.parse(id));
+}
 
 /** Debounced writer for the opacity; all writes run one after another so none loses another's key. */
 export function createWindowSettingsSink(file: string, delayMs = 400): WindowSettingsSink {
@@ -64,6 +127,9 @@ export function createWindowSettingsSink(file: string, delayMs = 400): WindowSet
     },
     saveAlwaysOnTop(on) {
       queue(() => saveAlwaysOnTop(file, on));
+    },
+    saveCaptureHidden(hidden) {
+      queue(() => saveCaptureHidden(file, hidden));
     },
   };
 }

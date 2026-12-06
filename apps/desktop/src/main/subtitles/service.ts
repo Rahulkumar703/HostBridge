@@ -1,5 +1,13 @@
 import type { MessagePortMain } from 'electron';
-import { subtitleStatusSchema, type SubtitleStatus } from '@hostbridge/shared';
+import {
+  subtitleModelIdSchema,
+  subtitleModelsStateSchema,
+  subtitleStatusSchema,
+  subtitleUserTermsSchema,
+  type SubtitleModelId,
+  type SubtitleModelsState,
+  type SubtitleStatus,
+} from '@hostbridge/shared';
 import type { ModelManager } from './model-manager';
 
 /** The part of Electron's UtilityProcess the service uses. */
@@ -10,11 +18,34 @@ export interface WorkerHandle {
   kill(): boolean;
 }
 
+/** One selectable model: its description, its pinned files and the manager that downloads them. */
+export interface ServiceModel {
+  id: SubtitleModelId;
+  label: string;
+  description: string;
+  approxExtraMemoryMb: number;
+  numThreads: number;
+  /** Which pinned file is which. */
+  names: { encoder: string; decoder: string; joiner: string; tokens: string; vad: string };
+  manager: ModelManager;
+}
+
 export interface SubtitleServiceOptions {
-  models: ModelManager;
+  /** The selectable models (all use the same pipeline). The first is the default. */
+  models: readonly ServiceModel[];
   /** Starts the utility process. */
   fork: () => WorkerHandle;
   onStatus: (status: SubtitleStatus) => void;
+  /** Model state for the Settings tab (throttled by the service). */
+  onModelInfo?: (state: SubtitleModelsState) => void;
+  /** The saved choice (must not throw; unknown values become the default). */
+  loadSelected: () => Promise<SubtitleModelId>;
+  saveSelected: (id: SubtitleModelId) => Promise<void>;
+  /** The user's own terms (must not throw; invalid data becomes an empty list). */
+  loadTerms?: () => Promise<string[]>;
+  saveTerms?: (terms: string[]) => Promise<void>;
+  /** Removes data of models that no longer exist (through a ModelManager's remove). Best effort, once. */
+  cleanupLegacy?: () => Promise<void>;
   log?: (message: string, data?: Record<string, string | number>) => void;
   /** Stop the engine after the window was hidden this long (ms). Default 2 minutes. */
   hiddenStopMs?: number;
@@ -27,15 +58,61 @@ export interface SubtitleService {
   stop(): void;
   status(): SubtitleStatus;
   setWindowVisible(visible: boolean): void;
+  listModels(): Promise<SubtitleModelsState>;
+  /** Saves the choice; it applies when subtitles next start. Rejects unknown ids. */
+  selectModel(id: SubtitleModelId): Promise<void>;
+  /** The user's terms. */
+  getTerms(): Promise<string[]>;
+  /** Validates and saves the terms and sends them to the running engine (next phrase). */
+  setTerms(terms: string[]): Promise<void>;
+  /** Downloads one model without starting recognition. No-op if ready; rejects if one runs. */
+  downloadModel(id: SubtitleModelId): Promise<void>;
+  cancelDownload(): void;
+  /** Rejects while that model is in use or a download is active. */
+  removeModel(id: SubtitleModelId): Promise<void>;
 }
+
+const INFO_INTERVAL_MS = 200;
+const MB = 1_000_000;
+
+class DownloadCancelled extends Error {}
+
+interface ActiveDownload {
+  id: SubtitleModelId;
+  owner: 'start' | 'user';
+  controller: AbortController;
+  promise: Promise<void>;
+}
+
+const NO_PROGRESS = { downloadedBytes: 0, totalBytes: 0, percent: 0, currentFile: '' };
 
 /** Lifecycle of the engine: model check and download, worker start, stop. Started lazily. */
 export function createSubtitleService(options: SubtitleServiceOptions): SubtitleService {
   const hiddenStopMs = options.hiddenStopMs ?? 120_000;
+  const byId = new Map(options.models.map((m) => [m.id, m]));
+  const first = options.models[0];
+  if (!first) throw new Error('No subtitle model configured');
+  const defaultModel: ServiceModel = first;
+  let selected: SubtitleModelId = defaultModel.id;
+  let terms: string[] | null = null;
+  let legacyDone = false;
+  let selectedLoaded = false;
   let status: SubtitleStatus = { state: 'off' };
   let worker: WorkerHandle | null = null;
   let port: MessagePortMain | null = null;
-  let abort: AbortController | null = null;
+  let download: ActiveDownload | null = null;
+  let progress = NO_PROGRESS;
+  const modelError = new Map<SubtitleModelId, string>();
+  /** Missing key = not checked yet. Set after a check, a finished download or a removal. */
+  const readyCache = new Map<SubtitleModelId, boolean>();
+  /** Models the running engine uses (they cannot be removed). Empty while off. */
+  let inUse = new Set<SubtitleModelId>();
+  /** Generation of a start() that waits for the download (its status follows the progress). */
+  let startGen: number | null = null;
+  /** Byte weights of a start()'s downloads, so the status percent covers all of them. */
+  let startPlan = { before: 0, total: 0 };
+  let lastInfoAt = 0;
+  let infoTimer: ReturnType<typeof setTimeout> | undefined;
   let hiddenTimer: ReturnType<typeof setTimeout> | undefined;
   /** Bumped by every start and stop, so a late result of an old start is ignored. */
   let generation = 0;
@@ -45,11 +122,43 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
     options.onStatus(status);
   };
 
+  function model(id: SubtitleModelId): ServiceModel {
+    const found = byId.get(subtitleModelIdSchema.parse(id));
+    if (!found) throw new Error('Unknown subtitle model');
+    return found;
+  }
+
+  async function loadSelection(): Promise<void> {
+    if (selectedLoaded) return;
+    if (!legacyDone) {
+      legacyDone = true;
+      // The removed streaming model's folder, deleted through the app's own manager.
+      await options.cleanupLegacy?.().catch((error: unknown) => {
+        options.log?.('legacy model cleanup failed', { error: String(error).slice(0, 200) });
+      });
+    }
+    const saved = await options.loadSelected();
+    selectedLoaded = true;
+    selected = byId.has(saved) ? saved : defaultModel.id;
+  }
+
+  async function checkReady(id: SubtitleModelId): Promise<boolean> {
+    let ok = readyCache.get(id);
+    if (ok === undefined) {
+      ok = await model(id).manager.isReady();
+      // A download that ran meanwhile has the newer answer.
+      if (!readyCache.has(id)) readyCache.set(id, ok);
+      ok = readyCache.get(id) ?? ok;
+    }
+    return ok;
+  }
+
   function teardown(): void {
-    abort?.abort();
-    abort = null;
+    // Stopping subtitles ends a download that subtitles started; a Settings download goes on.
+    if (download?.owner === 'start') download.controller.abort();
     worker?.kill();
     worker = null;
+    inUse = new Set();
     try {
       port?.close();
     } catch {
@@ -63,20 +172,179 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
     clearTimeout(hiddenTimer);
     teardown();
     if (status.state !== 'off') setStatus({ state: 'off' });
+    emitModelInfo(true);
+  }
+
+  function snapshot(): SubtitleModelsState {
+    return subtitleModelsStateSchema.parse({
+      selected,
+      models: options.models.map((m) => {
+        const { manager } = m;
+        const downloading = download?.id === m.id;
+        const installed = !downloading && readyCache.get(m.id) === true;
+        const error = modelError.get(m.id);
+        const state = downloading
+          ? 'downloading'
+          : installed
+            ? 'ready'
+            : error !== undefined
+              ? 'error'
+              : 'missing';
+        return {
+          id: m.id,
+          label: m.label,
+          description: m.description,
+          downloadMb: Math.round(manager.totalBytes / MB),
+          approxExtraMemoryMb: m.approxExtraMemoryMb,
+          state,
+          installed,
+          sizeBytes: manager.totalBytes,
+          modelName: manager.modelName,
+          revision: manager.revision,
+          folder: manager.dir,
+          downloadedBytes: downloading
+            ? progress.downloadedBytes
+            : installed
+              ? manager.totalBytes
+              : 0,
+          totalBytes: downloading ? progress.totalBytes : manager.totalBytes,
+          percent: downloading ? progress.percent : installed ? 100 : 0,
+          currentFile: downloading ? progress.currentFile : '',
+          ...(state === 'error' && error !== undefined ? { message: error } : {}),
+        };
+      }),
+    });
+  }
+
+  /** Sends the model state; progress events are limited to about 5 per second. */
+  function emitModelInfo(force: boolean): void {
+    if (!options.onModelInfo) return;
+    const send = (): void => {
+      lastInfoAt = Date.now();
+      options.onModelInfo?.(snapshot());
+    };
+    const wait = INFO_INTERVAL_MS - (Date.now() - lastInfoAt);
+    if (force || wait <= 0) {
+      clearTimeout(infoTimer);
+      infoTimer = undefined;
+      send();
+    } else if (!infoTimer) {
+      infoTimer = setTimeout(() => {
+        infoTimer = undefined;
+        send();
+      }, wait);
+    }
+  }
+
+  /** One download at a time, shared by start() and downloadModel(). Joins a running one of the same model. */
+  async function runDownload(id: SubtitleModelId, owner: 'start' | 'user'): Promise<void> {
+    while (download) {
+      if (download.id === id) return download.promise;
+      await download.promise.catch(() => undefined); // another model's download: wait for it
+    }
+    const entry: ActiveDownload = {
+      id,
+      owner,
+      controller: new AbortController(),
+      promise: Promise.resolve(),
+    };
+    download = entry;
+    modelError.delete(id);
+    progress = NO_PROGRESS;
+    entry.promise = (async () => {
+      try {
+        emitModelInfo(true);
+        await model(id).manager.ensure((percent, detail) => {
+          progress = { ...progress, ...detail, percent };
+          if (startGen !== null && startGen === generation) {
+            const overall =
+              startPlan.total > 0 && detail
+                ? Math.floor(((startPlan.before + detail.downloadedBytes) / startPlan.total) * 100)
+                : percent;
+            setStatus({ state: 'downloading', percent: Math.min(100, overall) });
+          }
+          emitModelInfo(false);
+        }, entry.controller.signal);
+        readyCache.set(id, true);
+      } catch (error) {
+        if (entry.controller.signal.aborted) throw new DownloadCancelled();
+        modelError.set(id, friendlyError(error));
+        options.log?.('model download failed', { error: String(error).slice(0, 200) });
+        throw error;
+      } finally {
+        download = null;
+        emitModelInfo(true);
+      }
+    })();
+    return entry.promise;
+  }
+
+  async function downloadModel(id: SubtitleModelId): Promise<void> {
+    model(id);
+    if (download) throw new Error('A model download is already running');
+    if (await checkReady(id)) return;
+    if (download) throw new Error('A model download is already running');
+    try {
+      await runDownload(id, 'user');
+    } catch (error) {
+      if (error instanceof DownloadCancelled) return;
+      throw error;
+    }
+  }
+
+  function cancelDownload(): void {
+    download?.controller.abort();
+  }
+
+  async function removeModel(id: SubtitleModelId): Promise<void> {
+    const m = model(id);
+    if (download) throw new Error('Cannot remove a model while a download is running');
+    if (status.state !== 'off' && status.state !== 'error' && inUse.has(id)) {
+      throw new Error('Cannot remove a model that subtitles are using');
+    }
+    await m.manager.remove();
+    readyCache.set(id, false);
+    modelError.delete(id);
+    emitModelInfo(true);
+  }
+
+  async function listModels(): Promise<SubtitleModelsState> {
+    await loadSelection();
+    for (const m of options.models) if (!download) await checkReady(m.id);
+    return snapshot();
+  }
+
+  async function selectModel(id: SubtitleModelId): Promise<void> {
+    model(id);
+    await loadSelection();
+    await options.saveSelected(id);
+    selected = id;
+    emitModelInfo(true);
   }
 
   async function start(): Promise<void> {
     if (status.state !== 'off' && status.state !== 'error') return;
     const mine = ++generation;
     const alive = (): boolean => mine === generation;
-    abort = new AbortController();
     try {
       setStatus({ state: 'downloading', percent: 0 });
-      await options.models.ensure((percent) => {
-        if (alive()) setStatus({ state: 'downloading', percent });
-      }, abort.signal);
+      await loadSelection();
+      if (!alive()) return;
+      const chosen = byId.get(selected) ?? defaultModel;
+      inUse = new Set([chosen.id]);
+      const ready = await checkReady(chosen.id);
+      if (!alive()) return;
+      startPlan = { before: 0, total: ready ? 0 : chosen.manager.totalBytes };
+      startGen = mine;
+      try {
+        if (!ready) await runDownload(chosen.id, 'start');
+      } finally {
+        if (startGen === mine) startGen = null;
+      }
       if (!alive()) return;
       if (!port) throw new Error('Audio port missing');
+      const userTerms = await getTerms();
+      if (!alive()) return;
       setStatus({ state: 'loading' });
       const child = options.fork();
       worker = child;
@@ -94,36 +362,64 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
       child.on('message', (message) => {
         if (worker !== child || !alive()) return;
         const m = message as { type?: unknown; message?: unknown };
-        if (m.type === 'ready') setStatus({ state: 'on' });
-        else if (m.type === 'error') {
+        if (m.type === 'ready') {
+          setStatus({ state: 'on' });
+        } else if (m.type === 'log') {
+          options.log?.(String(m.message).slice(0, 200));
+        } else if (m.type === 'error') {
           options.log?.('subtitle worker error', { message: String(m.message).slice(0, 200) });
           stop();
           setStatus({ state: 'error', message: 'The subtitle engine could not start.' });
         }
       });
-      const { models } = options;
+      const { manager, names, numThreads } = chosen;
       child.postMessage(
         {
           type: 'init',
-          encoder: models.pathOf(ENCODER),
-          decoder: models.pathOf(DECODER),
-          joiner: models.pathOf(JOINER),
-          tokens: models.pathOf(TOKENS),
+          encoder: manager.pathOf(names.encoder),
+          decoder: manager.pathOf(names.decoder),
+          joiner: manager.pathOf(names.joiner),
+          tokens: manager.pathOf(names.tokens),
+          vad: manager.pathOf(names.vad),
+          numThreads,
+          userTerms,
         },
         [port],
       );
     } catch (error) {
       if (!alive()) return;
+      if (error instanceof DownloadCancelled) {
+        generation++;
+        teardown();
+        setStatus({ state: 'off' });
+        return;
+      }
       options.log?.('subtitle start failed', { error: String(error).slice(0, 200) });
       teardown();
-      setStatus({
-        state: 'error',
-        message:
-          error instanceof Error && error.message.includes('integrity')
-            ? 'The speech model download was damaged. Try again.'
-            : 'Could not get the speech model. Check the internet connection and try again.',
-      });
+      setStatus({ state: 'error', message: friendlyError(error) });
     }
+  }
+
+  async function getTerms(): Promise<string[]> {
+    if (terms === null) {
+      const loaded = subtitleUserTermsSchema.safeParse(await (options.loadTerms?.() ?? []));
+      terms = loaded.success ? loaded.data : [];
+    }
+    return [...terms];
+  }
+
+  async function setTerms(next: string[]): Promise<void> {
+    const parsed = subtitleUserTermsSchema.parse(next);
+    await options.saveTerms?.(parsed);
+    terms = parsed;
+    // The worker rebuilds hotwords and the corrector; they apply from the next phrase.
+    if (worker) worker.postMessage({ type: 'terms', userTerms: parsed });
+  }
+
+  function friendlyError(error: unknown): string {
+    return error instanceof Error && error.message.includes('integrity')
+      ? 'The speech model download was damaged. Try again.'
+      : 'Could not get the speech model. Check the internet connection and try again.';
   }
 
   return {
@@ -138,14 +434,16 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
     start,
     stop,
     status: () => status,
+    listModels,
+    selectModel,
+    downloadModel,
+    cancelDownload,
+    removeModel,
+    getTerms,
+    setTerms,
     setWindowVisible(visible) {
       clearTimeout(hiddenTimer);
       if (!visible && status.state !== 'off') hiddenTimer = setTimeout(stop, hiddenStopMs);
     },
   };
 }
-
-const ENCODER = 'encoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx';
-const DECODER = 'decoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx';
-const JOINER = 'joiner-epoch-99-avg-1-chunk-16-left-128.int8.onnx';
-const TOKENS = 'tokens.txt';

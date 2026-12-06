@@ -2,13 +2,21 @@
 import { act, cleanup, render, screen, fireEvent } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useSubtitles } from '../hooks/useSubtitles';
+import type { SubtitleListening } from '@hostbridge/shared';
 import type { SubtitleStatus, SubtitlesAdapter, SubtitleTextEvent } from '../subtitles/types';
 import { SubtitleBar, SubtitleToggle } from './SubtitleControls';
 
 function fakeAdapter() {
   let onText: (e: SubtitleTextEvent) => void = () => undefined;
   let onStatus: (s: SubtitleStatus) => void = () => undefined;
+  let onListening: (e: SubtitleListening) => void = () => undefined;
   const adapter: SubtitlesAdapter = {
+    onListening: (cb) => {
+      onListening = cb;
+      return () => undefined;
+    },
+    getTerms: vi.fn(async () => []),
+    setTerms: vi.fn(async () => undefined),
     start: vi.fn(async () => undefined),
     stop: vi.fn(async () => undefined),
     getStatus: vi.fn(async () => ({ state: 'off' }) as SubtitleStatus),
@@ -17,6 +25,14 @@ function fakeAdapter() {
       return () => undefined;
     },
     pushPcm: vi.fn(),
+    listModels: vi.fn(async () => {
+      throw new Error('unused');
+    }),
+    selectModel: vi.fn(async () => undefined),
+    downloadModel: vi.fn(async () => undefined),
+    cancelDownload: vi.fn(async () => undefined),
+    removeModel: vi.fn(async () => undefined),
+    onModelInfo: () => () => undefined,
     onText: (cb) => {
       onText = cb;
       return () => undefined;
@@ -24,6 +40,8 @@ function fakeAdapter() {
   };
   return {
     adapter,
+    listening: (sourceId: string, speaking: boolean) =>
+      onListening({ type: 'listening', sourceId, speaking }),
     text: (e: SubtitleTextEvent) => onText(e),
     status: (s: SubtitleStatus) => onStatus(s),
   };
@@ -66,6 +84,28 @@ describe('subtitle controls', () => {
     expect(screen.getByRole('alert').textContent).not.toContain('raw detail');
   });
 
+  it('shows Listening while a source speaks and clears it on stop and on off', async () => {
+    const f = fakeAdapter();
+    render(<Harness adapter={f.adapter} copy={async () => undefined} />);
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Turn subtitles on' })),
+    );
+    await act(async () => f.status({ state: 'on' }));
+    expect(screen.queryByText(/Ann is listening|Listening…/)).toBeNull();
+    await act(async () => f.listening('mic:a', true));
+    expect(screen.getByText('Listening… Ann')).toBeTruthy();
+    await act(async () => f.listening('mic:a', false));
+    expect(screen.queryByText('Listening… Ann')).toBeNull();
+    await act(async () => f.listening('mic:a', true));
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Turn subtitles off' })),
+    );
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Turn subtitles on' })),
+    );
+    expect(screen.queryByText('Listening… Ann')).toBeNull();
+  });
+
   it('has the two switches, shared sound on by default', async () => {
     const f = fakeAdapter();
     render(<Harness adapter={f.adapter} copy={async () => undefined} />);
@@ -78,7 +118,7 @@ describe('subtitle controls', () => {
     expect(voices.getAttribute('aria-checked')).toBe('true');
   });
 
-  it('copies one line and all lines as plain text, and clears on leave', async () => {
+  it('auto-copies each finished line once, never partial text, with no copy button', async () => {
     const f = fakeAdapter();
     const copy = vi.fn(async () => undefined);
     const { rerender } = render(<Harness adapter={f.adapter} copy={copy} />);
@@ -90,16 +130,139 @@ describe('subtitle controls', () => {
       f.text({ sourceId: 'mic:a', seq: 1, text: 'hello', final: true });
       f.text({ sourceId: 'mic:b', seq: 1, text: 'there', final: false });
     });
+    expect(screen.queryByRole('button', { name: /copy sentence/i })).toBeNull();
+    expect(copy).toHaveBeenCalledTimes(1);
+    expect(copy).toHaveBeenLastCalledWith('hello');
+    // A correction or re-render does not copy again.
     await act(async () =>
-      fireEvent.click(screen.getByRole('button', { name: 'Copy line from Ann' })),
+      f.text({ sourceId: 'mic:a', seq: 1, text: 'hello!', final: true, replaces: true }),
     );
-    expect(copy).toHaveBeenLastCalledWith('Ann: hello');
-    await act(async () =>
-      fireEvent.click(screen.getByRole('button', { name: 'Copy all subtitles' })),
-    );
-    expect(copy).toHaveBeenLastCalledWith('Ann: hello\nGuest: there');
+    rerender(<Harness adapter={f.adapter} copy={copy} />);
+    expect(copy).toHaveBeenCalledTimes(1);
+    await act(async () => f.text({ sourceId: 'mic:b', seq: 2, text: 'there.', final: true }));
+    expect(copy).toHaveBeenCalledTimes(2);
+    expect(copy).toHaveBeenLastCalledWith('there.');
+    expect(screen.getByText('Auto-copied')).toBeTruthy();
     rerender(<Harness adapter={f.adapter} copy={copy} inCall={false} />);
     expect(screen.queryByText('Subtitles on')).toBeNull();
     expect(f.adapter.stop).toHaveBeenCalled();
+  });
+
+  it('stays silent when the automatic copy fails', async () => {
+    const f = fakeAdapter();
+    const copy = vi.fn(async () => {
+      throw new Error('denied');
+    });
+    render(<Harness adapter={f.adapter} copy={copy} />);
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Turn subtitles on' })),
+    );
+    await act(async () => f.text({ sourceId: 'mic:a', seq: 1, text: 'hello', final: true }));
+    expect(copy).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Auto-copied')).toBeNull();
+  });
+
+  it('copies a line again when it is clicked and shows Copied', async () => {
+    const f = fakeAdapter();
+    const copy = vi.fn(async () => undefined);
+    render(<Harness adapter={f.adapter} copy={copy} />);
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Turn subtitles on' })),
+    );
+    await act(async () => f.text({ sourceId: 'mic:a', seq: 1, text: 'hello', final: true }));
+    const line = screen.getByRole('button', { name: /hello/ });
+    await act(async () => fireEvent.click(line));
+    expect(copy).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Copied')).toBeTruthy();
+  });
+
+  it('gives each line a palette colour that differs from the previous line', async () => {
+    const f = fakeAdapter();
+    render(<Harness adapter={f.adapter} copy={async () => undefined} />);
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Turn subtitles on' })),
+    );
+    await act(async () => {
+      for (let i = 1; i <= 10; i += 1) {
+        f.text({ sourceId: 'mic:a', seq: i, text: `line ${i}`, final: true });
+      }
+    });
+    const colours = screen
+      .getAllByRole('listitem')
+      .map((item) => /sub-c\d/.exec(item.innerHTML)?.[0]);
+    expect(colours.every(Boolean)).toBe(true);
+    colours.forEach((c, i) => i > 0 && expect(c).not.toBe(colours[i - 1]));
+  });
+
+  it('shows the speaker name once for consecutive lines and joins partial and final', async () => {
+    const f = fakeAdapter();
+    render(<Harness adapter={f.adapter} copy={async () => undefined} />);
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Turn subtitles on' })),
+    );
+    await act(async () => {
+      f.text({ sourceId: 'mic:a', seq: 1, text: 'hel', final: false });
+      f.text({ sourceId: 'mic:a', seq: 2, text: 'Hello.', final: true });
+      f.text({ sourceId: 'mic:a', seq: 3, text: 'Second one.', final: true });
+    });
+    expect(screen.getAllByText('Ann:')).toHaveLength(1);
+  });
+
+  it('starts a new line after a pause, keeping consecutive finals separate', async () => {
+    const f = fakeAdapter();
+    render(<Harness adapter={f.adapter} copy={async () => undefined} />);
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Turn subtitles on' })),
+    );
+    await act(async () => {
+      f.text({ sourceId: 'mic:a', seq: 1, text: 'first part', final: false });
+      f.text({ sourceId: 'mic:a', seq: 2, text: 'First sentence.', final: true });
+      f.text({ sourceId: 'mic:a', seq: 3, text: 'after', final: false });
+    });
+    const items = screen.getAllByRole('listitem');
+    expect(items).toHaveLength(2);
+    expect(items[0]?.textContent).toContain('First sentence.');
+    expect(items[1]?.textContent).toContain('after');
+    expect(items[1]?.textContent).not.toContain('First sentence.');
+  });
+
+  it('resizes with the keyboard, within limits, and resets on double-click', async () => {
+    const f = fakeAdapter();
+    render(<Harness adapter={f.adapter} copy={async () => undefined} />);
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Turn subtitles on' })),
+    );
+    const handle = screen.getByRole('separator', { name: 'Resize subtitles' });
+    const now = () => Number(handle.getAttribute('aria-valuenow'));
+    const max = Number(handle.getAttribute('aria-valuemax'));
+    expect(handle.getAttribute('aria-valuemin')).toBe('0');
+    const initial = now();
+    fireEvent.keyDown(handle, { key: 'ArrowUp' });
+    expect(now()).toBe(initial + 1);
+    fireEvent.keyDown(handle, { key: 'End' });
+    fireEvent.keyDown(handle, { key: 'ArrowUp' });
+    expect(now()).toBe(max);
+    fireEvent.keyDown(handle, { key: 'Home' });
+    fireEvent.keyDown(handle, { key: 'ArrowDown' });
+    expect(now()).toBe(0);
+    fireEvent.doubleClick(handle);
+    expect(now()).toBe(initial);
+  });
+
+  it('offers "Jump to latest" after scrolling up and hides it again', async () => {
+    const f = fakeAdapter();
+    render(<Harness adapter={f.adapter} copy={async () => undefined} />);
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Turn subtitles on' })),
+    );
+    await act(async () => f.text({ sourceId: 'mic:a', seq: 1, text: 'hello', final: true }));
+    const list = screen.getByRole('list', { name: 'Subtitle lines' });
+    Object.defineProperty(list, 'scrollHeight', { configurable: true, value: 500 });
+    Object.defineProperty(list, 'clientHeight', { configurable: true, value: 60 });
+    list.scrollTop = 0;
+    fireEvent.scroll(list);
+    fireEvent.click(screen.getByRole('button', { name: 'Jump to latest' }));
+    expect(list.scrollTop).toBe(500);
+    expect(screen.queryByRole('button', { name: 'Jump to latest' })).toBeNull();
   });
 });

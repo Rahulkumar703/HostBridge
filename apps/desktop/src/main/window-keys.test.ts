@@ -1,11 +1,18 @@
 import { DEFAULT_KEYMAP } from '@hostbridge/shared';
 import { describe, expect, it, vi } from 'vitest';
-import { registerWindowKeys } from './window-keys';
+import { registerWindowKeys, type WindowKeyAction } from './window-keys';
 import type { Rect } from './window-placement';
 
 const area: Rect = { x: 0, y: 0, width: 1920, height: 1040 };
 
-function setup(opts: { visible?: boolean; minimized?: boolean; taken?: string[] } = {}) {
+function setup(
+  opts: {
+    visible?: boolean;
+    minimized?: boolean;
+    taken?: string[];
+    enabled?: Partial<Record<WindowKeyAction, boolean>>;
+  } = {},
+) {
   const callbacks = new Map<string, () => void>();
   const registry = {
     register: vi.fn((accelerator: string, cb: () => void) => {
@@ -31,6 +38,7 @@ function setup(opts: { visible?: boolean; minimized?: boolean; taken?: string[] 
   };
   const onOpacity = vi.fn();
   const onClickThrough = vi.fn();
+  const onCapture = vi.fn();
   const keys = registerWindowKeys(
     win,
     registry,
@@ -38,8 +46,10 @@ function setup(opts: { visible?: boolean; minimized?: boolean; taken?: string[] 
     { ...DEFAULT_KEYMAP },
     onOpacity,
     onClickThrough,
+    { onToggleCaptureVisibility: onCapture, enabled: opts.enabled ?? {} },
   );
   return {
+    onCapture,
     callbacks,
     registry,
     win,
@@ -143,6 +153,49 @@ describe('window keys', () => {
     t.keys.reregister();
     expect(t.callbacks.has('Alt+J')).toBe(true);
     expect(t.callbacks.has(DEFAULT_KEYMAP.nudgeLeft)).toBe(false);
+  });
+
+  it('does not register a disabled mapping and does not conflict on it', () => {
+    const taken = [DEFAULT_KEYMAP.toggleCaptureVisibility];
+    const t = setup({ taken, enabled: { toggleCaptureVisibility: false } });
+    expect(t.callbacks.has(DEFAULT_KEYMAP.toggleCaptureVisibility)).toBe(false);
+    t.keys.reregister(); // stays off
+    expect(t.registry.register).not.toHaveBeenCalledWith(
+      DEFAULT_KEYMAP.toggleCaptureVisibility,
+      expect.anything(),
+    );
+  });
+
+  it('registers the capture key when enabled and calls its handler', () => {
+    const t = setup({ enabled: { toggleCaptureVisibility: false } });
+    expect(t.keys.setEnabled('toggleCaptureVisibility', true)).toBe(true);
+    expect(t.keys.isBound('toggleCaptureVisibility')).toBe(true);
+    t.callbacks.get(DEFAULT_KEYMAP.toggleCaptureVisibility)?.();
+    expect(t.onCapture).toHaveBeenCalledOnce();
+  });
+
+  it('frees the key when a mapping is disabled and keeps it off across reregister', () => {
+    const t = setup();
+    t.keys.setEnabled('nudgeLeft', false);
+    expect(t.callbacks.has(DEFAULT_KEYMAP.nudgeLeft)).toBe(false);
+    expect(t.keys.isBound('nudgeLeft')).toBe(false);
+    t.keys.reregister();
+    expect(t.callbacks.has(DEFAULT_KEYMAP.nudgeLeft)).toBe(false);
+  });
+
+  it('enabling fails and the mapping stays off when another app owns the key', () => {
+    const t = setup({ taken: [DEFAULT_KEYMAP.toggleCaptureVisibility] });
+    t.keys.setEnabled('toggleCaptureVisibility', false);
+    expect(t.keys.setEnabled('toggleCaptureVisibility', true)).toBe(false);
+    expect(t.keys.isBound('toggleCaptureVisibility')).toBe(false);
+  });
+
+  it('rebinding a disabled mapping uses the new key when it is enabled later', () => {
+    const t = setup({ enabled: { nudgeLeft: false } });
+    expect(t.keys.rebind('nudgeLeft', 'Alt+J')).toBe(true);
+    expect(t.callbacks.has('Alt+J')).toBe(false);
+    t.keys.setEnabled('nudgeLeft', true);
+    expect(t.callbacks.has('Alt+J')).toBe(true);
   });
 
   it('frees all keys on unregister', () => {

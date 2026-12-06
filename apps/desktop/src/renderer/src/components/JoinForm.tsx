@@ -3,6 +3,8 @@ import {
   displayNameSchema,
   formatRoomCode,
   plainRoomCode,
+  ROOM_CODE_ALPHABET,
+  ROOM_CODE_LENGTH,
   roomCodeSchema,
 } from '@hostbridge/shared';
 
@@ -10,6 +12,20 @@ import {
 export function normalizeCode(input: string): string {
   return plainRoomCode(input);
 }
+
+/**
+ * Cleans typed or pasted text to a display-grouped code: a hostbridge://join/ link is reduced to its
+ * code, letters are upper-cased, anything outside the code alphabet is dropped, and the result is
+ * cut to the code length.
+ */
+export function cleanCodeInput(input: string): string {
+  const text = input.trim().replace(/^hostbridge:\/\/join\//i, '');
+  const allowed = new Set(ROOM_CODE_ALPHABET);
+  const chars = [...text.toUpperCase()].filter((c) => allowed.has(c));
+  return formatRoomCode(chars.slice(0, ROOM_CODE_LENGTH).join(''));
+}
+
+const CODE_INPUT_MAX = ROOM_CODE_LENGTH + 2; // two display dashes
 
 interface JoinFormProps {
   busy: boolean;
@@ -77,7 +93,12 @@ export function JoinForm({
           <input
             id="room-code"
             value={rawCode}
-            onChange={(event) => setRawCode(formatRoomCode(event.target.value))}
+            onChange={(event) => setRawCode(cleanCodeInput(event.target.value))}
+            onPaste={(event) => {
+              event.preventDefault();
+              setRawCode(cleanCodeInput(event.clipboardData.getData('text')));
+            }}
+            maxLength={CODE_INPUT_MAX}
             onBlur={() => setTouched(true)}
             autoComplete="off"
             spellCheck={false}
