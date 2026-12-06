@@ -46,6 +46,9 @@ win:
       arch:
         - x64
 nsis:
+  # Hyphens, not spaces: GitHub turns spaces in an uploaded file name into dots, and then the
+  # name inside preprod.yml / latest.yml no longer matches the file, so auto-update fails.
+  artifactName: HostBridge-Setup-${version}.${ext}
   oneClick: true
   perMachine: false
   createStartMenuShortcut: true

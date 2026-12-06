@@ -17,6 +17,10 @@
     "pack:win:preprod": "node scripts/check-build-env.mjs preprod && electron-vite build --mode preprod && electron-builder --win nsis --publish never --config.publish.channel=preprod --config.directories.output=release-preprod",
     "pack:win:prod": "node scripts/check-build-env.mjs prod && electron-vite build --mode prod && electron-builder --win nsis --publish never --config.publish.channel=latest --config.directories.output=release-prod",
     "pack:preprod": "pnpm pack:win:preprod",
+    "release:preprod": "pnpm pack:win:preprod && node scripts/release.mjs preprod",
+    "release:prod": "pnpm pack:win:prod && node scripts/release.mjs prod",
+    "release:upload:preprod": "node scripts/release.mjs preprod",
+    "release:upload:prod": "node scripts/release.mjs prod",
     "pack:prod": "pnpm pack:win:prod",
     "pack:win:test": "electron-vite build --mode dev && electron-builder --win --dir --publish never -c.directories.output=release-test -c.electronFuses.enableNodeCliInspectArguments=true"
   },
