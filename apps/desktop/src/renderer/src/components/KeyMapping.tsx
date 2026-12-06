@@ -59,10 +59,7 @@ function Keys({ accelerator }: { accelerator: string }) {
       {formatAccelerator(accelerator)
         .split(' + ')
         .map((part, index) => (
-          <kbd
-            key={`${part}-${index}`}
-            className="rounded-lg border border-line bg-surface-2 px-2 py-0.5 font-mono text-sm shadow-raised"
-          >
+          <kbd key={`${part}-${index}`} className="kbd-glass">
             {part}
           </kbd>
         ))}
@@ -130,7 +127,7 @@ export function KeyMapping({
         Press Change, then the keys you want. Use Ctrl or Alt with a letter, number or symbol.
       </p>
       {problem && (
-        <p role="alert" className="rounded-field border border-danger/50 bg-danger/10 p-3 text-sm">
+        <p role="alert" className="alert-glass p-3 text-sm">
           {problem}
         </p>
       )}
@@ -138,7 +135,7 @@ export function KeyMapping({
         {KEYMAP_ACTIONS.map((action) => (
           <li
             key={action}
-            className="flex flex-wrap items-center justify-between gap-3 rounded-field border border-line bg-bg p-4 shadow-inset"
+            className="flex flex-wrap items-center justify-between gap-3 row-glass rounded-field p-4"
           >
             <div className={enabled[action] ? '' : 'opacity-60'}>
               <p className="font-medium">{LABELS[action].name}</p>
@@ -151,7 +148,7 @@ export function KeyMapping({
                 aria-checked={enabled[action]}
                 aria-label={LABELS[action].name}
                 onClick={() => void toggle(action)}
-                className="btn btn-secondary px-3 py-1.5 text-sm"
+                className="btn-secondary-glass px-3 py-1.5 text-sm"
               >
                 {enabled[action] ? 'On' : 'Off'}
               </button>
@@ -166,7 +163,7 @@ export function KeyMapping({
                 type="button"
                 onClick={() => setCapturing(capturing === action ? null : action)}
                 aria-label={`Change key for ${LABELS[action].name}`}
-                className="btn btn-secondary px-4 py-1.5"
+                className="btn-secondary-glass px-4 py-1.5"
               >
                 Change
               </button>
@@ -183,11 +180,9 @@ export function KeyMapping({
             </div>
           </li>
         ))}
-        <li className="flex flex-wrap items-center justify-between gap-3 rounded-field border border-line p-4 text-muted">
+        <li className="flex flex-wrap items-center justify-between gap-3 row-glass rounded-field p-4 text-muted">
           <span>Leave full window, close a dialog or list</span>
-          <kbd className="rounded-lg border border-line bg-surface-2 px-2 py-0.5 font-mono text-sm">
-            Esc
-          </kbd>
+          <kbd className="kbd-glass">Esc</kbd>
         </li>
       </ul>
     </section>

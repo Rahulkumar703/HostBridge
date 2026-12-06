@@ -69,7 +69,6 @@ describe('preload bridge', () => {
       'subtitles.selectModel': ['parakeet-110m'],
       'subtitles.downloadModel': ['parakeet-110m'],
       'subtitles.removeModel': ['parakeet-110m'],
-      'subtitles.setTerms': [['Kafka']],
       'subtitles.setEngine': ['local', false],
       'subtitles.addKey': ['Account 1', 'k'.repeat(32)],
       'subtitles.renameKey': ['abcdefgh-1234', 'New name'],
@@ -125,10 +124,6 @@ describe('preload bridge', () => {
     for (const name of ['selectModel', 'downloadModel', 'removeModel']) {
       await expect(sub[name]?.('../../evil')).rejects.toThrow();
     }
-    const terms = sub['setTerms'] as unknown as (t: unknown) => Promise<void>;
-    await expect(terms(Array(201).fill('a'))).rejects.toThrow();
-    await expect(terms(['x'.repeat(61)])).rejects.toThrow();
-    await expect(terms('Kafka')).rejects.toThrow();
     expect(h.invoked.length).toBe(before);
   });
 });

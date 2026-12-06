@@ -6,7 +6,6 @@ import {
   subtitleModelIdSchema,
   subtitleModelsStateSchema,
   subtitleStatusSchema,
-  subtitleUserTermsSchema,
   type SubtitleEngine,
   type SubtitleModelId,
   type SubtitleModelsState,
@@ -48,9 +47,6 @@ export interface SubtitleServiceOptions {
   /** The saved choice (must not throw; unknown values become the default). */
   loadSelected: () => Promise<SubtitleModelId>;
   saveSelected: (id: SubtitleModelId) => Promise<void>;
-  /** The user's own terms (must not throw; invalid data becomes an empty list). */
-  loadTerms?: () => Promise<string[]>;
-  saveTerms?: (terms: string[]) => Promise<void>;
   /** Removes data of models that no longer exist (through a ModelManager's remove). Best effort, once. */
   cleanupLegacy?: () => Promise<void>;
   log?: (message: string, data?: Record<string, string | number>) => void;
@@ -79,10 +75,6 @@ export interface SubtitleService {
   getEngine(): Promise<SubtitleEngine>;
   /** Cloud needs `confirmed` and at least one key. Applies when subtitles next start. */
   setEngine(engine: SubtitleEngine, confirmed: boolean): Promise<void>;
-  /** The user's terms. */
-  getTerms(): Promise<string[]>;
-  /** Validates and saves the terms and sends them to the running engine (next phrase). */
-  setTerms(terms: string[]): Promise<void>;
   /** Downloads one model without starting recognition. No-op if ready; rejects if one runs. */
   downloadModel(id: SubtitleModelId): Promise<void>;
   cancelDownload(): void;
@@ -113,7 +105,6 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
   if (!first) throw new Error('No subtitle model configured');
   const defaultModel: ServiceModel = first;
   let selected: SubtitleModelId = defaultModel.id;
-  let terms: string[] | null = null;
   let legacyDone = false;
   let selectedLoaded = false;
   let status: SubtitleStatus = { state: 'off' };
@@ -413,8 +404,6 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
       startNote = wantCloud && !cloudUsable ? CLOUD_USED_UP : undefined;
       runningEngine = cloudUsable ? 'cloud' : 'local';
       if (!port) throw new Error('Audio port missing');
-      const userTerms = await getTerms();
-      if (!alive()) return;
       setStatus({ state: 'loading' });
       const child = options.fork();
       worker = child;
@@ -492,7 +481,6 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
           type: 'init',
           ...localFiles,
           ...(cloudUsable ? { cloud: { model: SUBTITLE_CLOUD_MODEL, languages: [] } } : {}),
-          userTerms,
         },
         [port],
       );
@@ -508,22 +496,6 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
       teardown();
       setStatus({ state: 'error', message: friendlyError(error) });
     }
-  }
-
-  async function getTerms(): Promise<string[]> {
-    if (terms === null) {
-      const loaded = subtitleUserTermsSchema.safeParse(await (options.loadTerms?.() ?? []));
-      terms = loaded.success ? loaded.data : [];
-    }
-    return [...terms];
-  }
-
-  async function setTerms(next: string[]): Promise<void> {
-    const parsed = subtitleUserTermsSchema.parse(next);
-    await options.saveTerms?.(parsed);
-    terms = parsed;
-    // The worker rebuilds hotwords and the corrector; they apply from the next phrase.
-    if (worker) worker.postMessage({ type: 'terms', userTerms: parsed });
   }
 
   function friendlyError(error: unknown): string {
@@ -549,8 +521,6 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
     downloadModel,
     cancelDownload,
     removeModel,
-    getTerms,
-    setTerms,
     getEngine,
     setEngine,
     setWindowVisible(visible) {

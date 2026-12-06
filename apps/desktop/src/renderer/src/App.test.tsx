@@ -155,8 +155,6 @@ function setBridge(overrides: Partial<HostBridgeApi> = {}): void {
       pushPcm: () => undefined,
       onText: () => () => undefined,
       onListening: () => () => undefined,
-      getTerms: async () => [],
-      setTerms: async () => undefined,
       getCloudState: async () => ({
         engine: 'local' as const,
         encryptionAvailable: true,
@@ -355,6 +353,30 @@ describe('App shell', () => {
     await settle();
     expect(setAlwaysOnTop).toHaveBeenCalledWith(false);
     expect(toggle.getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('closes Settings with a click outside the card, not with a click inside it', async () => {
+    renderApp();
+    await settle();
+    await openSettings('Window');
+    const dialog = screen.getByRole('dialog', { name: 'Settings' });
+    fireEvent.mouseDown(screen.getByRole('tabpanel'));
+    expect(screen.queryByRole('dialog', { name: 'Settings' })).toBe(dialog);
+    fireEvent.mouseDown(dialog);
+    expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull();
+  });
+
+  it('keeps the Settings title and close button pinned while the page scrolls', async () => {
+    renderApp();
+    await settle();
+    await openSettings('Window');
+    const header = screen.getByRole('heading', { name: 'Window' }).parentElement;
+    // The header is outside the scrolling part (a sibling of it inside the tab panel).
+    expect(header?.className).toContain('shrink-0');
+    expect(header?.parentElement?.getAttribute('role')).toBe('tabpanel');
+    expect(header?.nextElementSibling?.className).toContain('overflow-y-auto');
+    expect(header?.className).not.toContain('overflow');
+    expect(header?.contains(screen.getByRole('button', { name: 'Close' }))).toBe(true);
   });
 
   it('says why when click-through is refused', async () => {
@@ -1040,7 +1062,7 @@ describe('call screen', () => {
     });
     renderApp();
     await settle();
-    await openSettings('Audio');
+    await openSettings('Audio & video');
     const button = await screen.findByRole('button', { name: /Microphone source/ });
     fireEvent.click(button);
     fireEvent.click(await screen.findByRole('option', { name: /USB Microphone/ }));
@@ -1225,7 +1247,10 @@ describe('accounts', () => {
       status: 'connected',
       participants: [person('user:11111111-1111-4111-8111-111111111111', true), person('Gus')],
     });
-    await openSettings('Room controls');
+    rooms.listMyRooms.mockResolvedValue([
+      { code: 'ABCDEFGHJK', expiresAt: new Date(Date.now() + 3_600_000).toISOString() },
+    ]);
+    await openSettings('My rooms');
     expect(await screen.findByLabelText('Room owner controls')).toBeTruthy();
   });
 
@@ -1278,7 +1303,10 @@ describe('owner controls', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create room' }));
     await waitFor(() => expect(session.join).toHaveBeenCalled());
     session.set({ status: 'connected', participants: [person('Olly', true)] });
-    await openSettings('Room controls');
+    rooms.listMyRooms.mockResolvedValue([
+      { code: 'ABCDEFGHJK', expiresAt: new Date(Date.now() + 3_600_000).toISOString() },
+    ]);
+    await openSettings('My rooms');
     await screen.findByLabelText('Room owner controls');
   }
 
@@ -1298,6 +1326,46 @@ describe('owner controls', () => {
         'access-token',
       ),
     );
+  });
+
+  it('offers room controls for a room you have not joined, one row at a time', async () => {
+    auth.state = SIGNED_IN;
+    const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+    rooms.listMyRooms.mockResolvedValue([
+      { code: 'ABCDEFGHJK', expiresAt },
+      { code: 'KJHGFEDCBA', expiresAt },
+    ]);
+    rooms.listParticipants.mockResolvedValue([OTHER]);
+    renderApp();
+    await openSettings('My rooms');
+    const first = await screen.findByRole('button', { name: /^Controls for room ABC-/ });
+    expect(first.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(first);
+    expect(await screen.findByText('Gus')).toBeTruthy();
+    expect(first.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Gus' }));
+    await waitFor(() =>
+      expect(rooms.removeParticipant).toHaveBeenCalledWith(
+        'ABCDEFGHJK',
+        OTHER.identity,
+        'access-token',
+      ),
+    );
+    fireEvent.click(screen.getByRole('button', { name: /^Controls for room KJH-/ }));
+    await waitFor(() => expect(first.getAttribute('aria-expanded')).toBe('false'));
+    expect(screen.getAllByLabelText('People in the room').length).toBeLessThanOrEqual(1);
+  });
+
+  it('shows an empty state when nobody is in the room yet', async () => {
+    auth.state = SIGNED_IN;
+    rooms.listMyRooms.mockResolvedValue([
+      { code: 'ABCDEFGHJK', expiresAt: new Date(Date.now() + 3_600_000).toISOString() },
+    ]);
+    rooms.listParticipants.mockResolvedValue([]);
+    renderApp();
+    await openSettings('My rooms');
+    fireEvent.click(await screen.findByRole('button', { name: /^Controls for room/ }));
+    expect(await screen.findByText('Nobody is in this room yet.')).toBeTruthy();
   });
 
   it('asks for confirmation before ending the room, then leaves', async () => {

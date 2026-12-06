@@ -83,7 +83,7 @@ The local services listen on `127.0.0.1` only. That means **each person's own co
 ### Using the app
 
 - **Screen share:** press the share button, pick a screen or window. When someone starts sharing you get a short notice; click their tile in the participants strip to pin their screen, click it again to hide it. At most 3 people share and you can watch 2 at a time.
-- **Hide from screen capture:** on by default (Settings, Privacy). The small shield next to the gear shows **Hidden** (green) or **Visible** (red).
+- **Hide from screen capture:** on by default (Settings, Window, Privacy). The small shield next to the gear shows **Hidden** (green) or **Visible** (red).
 - **Hide or show the window:** Ctrl+\ by default; change it under Settings, Key mapping.
 - **Settings:** audio and video devices, resolution, profile, your rooms, room controls (owner), key mapping.
 

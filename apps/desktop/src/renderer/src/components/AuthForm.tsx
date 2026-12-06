@@ -7,7 +7,8 @@ import {
 } from '@hostbridge/shared';
 import { describeAuthError } from '../auth/authMessages';
 import type { AuthErrorKind } from '../auth/authSession';
-import { EyeIcon } from './Icons';
+import { EyeIcon, LockIcon, LogInIcon, MailIcon, PersonIcon, UserPlusIcon } from './Icons';
+import { IconField } from './ui/IconField';
 
 interface AuthFormProps {
   busy: boolean;
@@ -46,7 +47,7 @@ export function AuthForm({ busy, error, onLogin, onRegister }: AuthFormProps) {
   return (
     <form
       onSubmit={submit}
-      className={`card short:p-3 grid animate-rise gap-[clamp(0.5rem,2vh,1.25rem)] p-[clamp(1rem,3vh,2rem)] ${register ? 'max-w-xl' : 'max-w-md'} w-full`}
+      className={`glass rounded-card short:p-3 grid animate-rise gap-[clamp(0.5rem,2vh,1.25rem)] p-[clamp(1rem,3vh,2rem)] ${register ? 'max-w-xl' : 'max-w-md'} w-full`}
       noValidate
     >
       <div className="grid gap-2 short:gap-1">
@@ -78,36 +79,40 @@ export function AuthForm({ busy, error, onLogin, onRegister }: AuthFormProps) {
             <label htmlFor="account-name" className="label">
               Your name
             </label>
-            <input
-              id="account-name"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              maxLength={40}
-              autoComplete="name"
-              className="field"
-            />
+            <IconField icon={<PersonIcon />} empty={name === ''}>
+              <input
+                id="account-name"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                maxLength={40}
+                autoComplete="name"
+                className="field-glass"
+              />
+            </IconField>
           </div>
         )}
         <div className="grid gap-2 short:gap-1">
           <label htmlFor="account-email" className="label">
             Email
           </label>
-          <input
-            id="account-email"
-            type="email"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            autoComplete="email"
-            spellCheck={false}
-            className="field"
-          />
+          <IconField icon={<MailIcon />} empty={email === ''}>
+            <input
+              id="account-email"
+              type="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              autoComplete="email"
+              spellCheck={false}
+              className="field-glass"
+            />
+          </IconField>
         </div>
       </div>
       <div className="grid gap-2 short:gap-1">
         <label htmlFor="account-password" className="label">
           Password
         </label>
-        <div className="relative">
+        <IconField icon={<LockIcon />} empty={password === ''}>
           <input
             id="account-password"
             type={reveal ? 'text' : 'password'}
@@ -115,7 +120,7 @@ export function AuthForm({ busy, error, onLogin, onRegister }: AuthFormProps) {
             onChange={(event) => setPassword(event.target.value)}
             autoComplete={register ? 'new-password' : 'current-password'}
             aria-describedby={register ? 'password-hint' : undefined}
-            className="field pr-14"
+            className="field-glass pr-14"
           />
           <button
             type="button"
@@ -127,7 +132,7 @@ export function AuthForm({ busy, error, onLogin, onRegister }: AuthFormProps) {
           >
             <EyeIcon off={reveal} />
           </button>
-        </div>
+        </IconField>
         {register && (
           <p id="password-hint" className="text-sm text-muted short:hidden">
             At least {PASSWORD_MIN_LENGTH} characters. A few random words work well.
@@ -136,19 +141,21 @@ export function AuthForm({ busy, error, onLogin, onRegister }: AuthFormProps) {
       </div>
 
       {error && (
-        <p role="alert" className="rounded-field border border-danger/50 bg-danger/10 p-3 text-sm">
+        <p role="alert" className="alert-glass p-3 text-sm">
           {describeAuthError(error)}
         </p>
       )}
 
-      <button type="submit" disabled={!canSubmit} className="btn btn-primary w-full">
+      <button type="submit" disabled={!canSubmit} className="btn btn-primary w-full [&_svg]:size-5">
+        {register ? <UserPlusIcon /> : <LogInIcon />}
         {busy ? 'Please wait…' : register ? 'Create account' : 'Sign in'}
       </button>
       <button
         type="button"
         onClick={() => setMode(register ? 'login' : 'register')}
-        className="btn btn-secondary w-full"
+        className="btn-secondary-glass w-full [&_svg]:size-5"
       >
+        {register ? <LogInIcon /> : <UserPlusIcon />}
         {register ? 'I already have an account' : 'Create an account'}
       </button>
     </form>

@@ -114,8 +114,14 @@ export function createKeyManager(
   const mutate = (fn: (list: KeyRecord[]) => void): Promise<void> =>
     serial(async () => {
       const list = await load();
-      fn(list);
-      await save();
+      const before = structuredClone(list);
+      try {
+        fn(list);
+        await save();
+      } catch (error) {
+        list.splice(0, list.length, ...before); // a change that was not saved is not kept
+        throw error;
+      }
       changed();
     });
 

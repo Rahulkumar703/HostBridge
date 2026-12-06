@@ -1,16 +1,8 @@
 // Entry of the subtitle utility process (ADR-0016, ADR-0018). Local engine: sherpa-onnx, no
-// network, no files except the model files whose paths main sends after checking them (and the
-// bpe.vocab it derives from tokens.txt next to them). Cloud engine (only when the user chose it):
+// network, no files except the model files whose paths main sends after checking them. Cloud engine (only when the user chose it):
 // AssemblyAI over a WebSocket with a short-lived token main hands over; API keys never get here.
 import type { MessagePortMain } from 'electron';
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import {
-  buildOfflineRecognizerConfig,
-  buildVadConfig,
-  tokensToBpeVocab,
-  VAD_BUFFER_S,
-} from './recognizer-config';
+import { buildOfflineRecognizerConfig, buildVadConfig, VAD_BUFFER_S } from './recognizer-config';
 import {
   SubtitleEngine,
   type OfflineRecognizerLike,
@@ -18,7 +10,6 @@ import {
   type EngineOptions,
 } from './engine';
 import { CloudEngine, type CloudSocket, type TokenResult } from './cloud-engine';
-import { createTermCorrector, termsToHotwords } from './term-correction';
 
 const KEYS = ['encoder', 'decoder', 'joiner', 'tokens', 'vad'] as const;
 type Paths = Record<(typeof KEYS)[number], string>;
@@ -27,10 +18,9 @@ interface Init {
   /** Local model files; absent when the user chose cloud and the model is not installed. */
   local: (Paths & { numThreads: number }) | null;
   cloud: { model: string; languages: string[] } | null;
-  userTerms: string[];
 }
 
-function parseTerms(value: unknown): string[] {
+function parseStrings(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((t): t is string => typeof t === 'string') : [];
 }
 
@@ -54,31 +44,13 @@ function parseInit(data: unknown): Init | null {
   const c = d['cloud'] as { model?: unknown; languages?: unknown } | null | undefined;
   const cloud =
     c && typeof c.model === 'string' && /^[a-z0-9-]{1,40}$/.test(c.model)
-      ? { model: c.model, languages: parseTerms(c.languages).slice(0, 4) }
+      ? { model: c.model, languages: parseStrings(c.languages).slice(0, 4) }
       : null;
   if (!local && !cloud) return null;
-  return { local, cloud, userTerms: parseTerms(d['userTerms']) };
-}
-
-/** Writes bpe.vocab (needed for hotwords) next to tokens.txt if it is not there yet. */
-function ensureBpeVocab(tokensPath: string): string {
-  const target = join(dirname(tokensPath), 'bpe.vocab');
-  if (!existsSync(target)) {
-    const temp = `${target}.${process.pid}.tmp`;
-    writeFileSync(temp, tokensToBpeVocab(readFileSync(tokensPath, 'utf8')), 'utf8');
-    renameSync(temp, target);
-  }
-  return target;
+  return { local, cloud };
 }
 
 const parentPort = process.parentPort;
-
-function termsFor(userTerms: string[]): {
-  hotwords: string[];
-  corrector: { correct(text: string): string };
-} {
-  return { hotwords: termsToHotwords(userTerms), corrector: createTermCorrector(userTerms) };
-}
 
 interface Active {
   push(message: unknown): boolean;
@@ -90,18 +62,16 @@ let cloud: CloudEngine | null = null;
 let active: Active | null = null;
 let started = false;
 
-function createLocal(init: NonNullable<Init['local']>, userTerms: string[], port: MessagePortMain) {
+function createLocal(init: NonNullable<Init['local']>, port: MessagePortMain) {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const sherpa = require('sherpa-onnx-node') as {
     OfflineRecognizer: new (config: unknown) => OfflineRecognizerLike;
     Vad: new (config: unknown, bufferSizeInSeconds: number) => VadLike;
   };
-  const bpeVocab = ensureBpeVocab(init.tokens);
   const recognizer = new sherpa.OfflineRecognizer(
-    buildOfflineRecognizerConfig({ ...init, bpeVocab }, init.numThreads),
+    buildOfflineRecognizerConfig(init, init.numThreads),
   );
   const vadConfig = buildVadConfig(init.vad);
-  const { hotwords, corrector } = termsFor(userTerms);
   const options: EngineOptions = {
     recognizer,
     createVad: () => new sherpa.Vad(vadConfig, VAD_BUFFER_S),
@@ -112,8 +82,6 @@ function createLocal(init: NonNullable<Init['local']>, userTerms: string[], port
         type: 'log',
         message: `subtitles ${kind} x${count}${detail ? ` (${detail})` : ''}`,
       }),
-    hotwords,
-    corrector,
   };
   return new SubtitleEngine(options);
 }
@@ -139,7 +107,6 @@ function requestToken(): Promise<TokenResult> {
 
 function createCloud(
   init: NonNullable<Init['cloud']>,
-  userTerms: string[],
   port: MessagePortMain,
   onUnavailable: () => void,
 ): CloudEngine {
@@ -153,7 +120,6 @@ function createCloud(
     onFailure: (keyId, failure) => parentPort.postMessage({ type: 'key-failure', keyId, failure }),
     onUnavailable,
     onDiag: (message) => parentPort.postMessage({ type: 'log', message }),
-    corrector: termsFor(userTerms).corrector,
     model: init.model,
     languages: init.languages,
   });
@@ -162,19 +128,11 @@ function createCloud(
 parentPort.on('message', (event) => {
   const data = event.data as {
     type?: unknown;
-    userTerms?: unknown;
     reqId?: unknown;
     result?: unknown;
     token?: unknown;
     keyId?: unknown;
   } | null;
-  if (data && data.type === 'terms') {
-    // New terms apply from the next phrase.
-    const { hotwords, corrector } = termsFor(parseTerms(data.userTerms));
-    local?.setTerms(hotwords, corrector);
-    cloud?.setCorrector(corrector);
-    return;
-  }
   if (data && data.type === 'token' && typeof data.reqId === 'number') {
     const done = waiting.get(data.reqId);
     waiting.delete(data.reqId);
@@ -205,7 +163,7 @@ parentPort.on('message', (event) => {
         return;
       }
       try {
-        local = createLocal(init.local, init.userTerms, port);
+        local = createLocal(init.local, port);
         active = local;
         parentPort.postMessage({ type: 'fallback', engine: 'local' });
       } catch (error) {
@@ -213,10 +171,10 @@ parentPort.on('message', (event) => {
       }
     };
     if (init.cloud) {
-      cloud = createCloud(init.cloud, init.userTerms, port, fallback);
+      cloud = createCloud(init.cloud, port, fallback);
       active = cloud;
     } else if (init.local) {
-      local = createLocal(init.local, init.userTerms, port);
+      local = createLocal(init.local, port);
       active = local;
     }
     port.on('message', (e) => {

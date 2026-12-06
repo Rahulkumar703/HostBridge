@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { SubtitleListening, SubtitleText } from '@hostbridge/shared';
 import {
   buildCloudUrl,
+  isWantedText,
   CloudEngine,
   rms,
   type CloudEngineOptions,
@@ -241,6 +242,31 @@ describe('cloud engine', () => {
     expect(sockets[0]?.sent).toContain(JSON.stringify({ type: 'Terminate' }));
     expect(usage[0]?.[0]).toBe('k1');
     expect(usage[0]?.[2]).toBe(2);
+  });
+});
+
+describe('language filter', () => {
+  it('keeps English, Hindi and mixed text with numbers and punctuation', () => {
+    expect(isWantedText('Hello everyone, 3 items.')).toBe(true);
+    expect(isWantedText('हेलो एवरीवन, कैसे हो?')).toBe(true);
+    expect(isWantedText('Kal meeting है at 5 pm')).toBe(true);
+  });
+  it('drops other scripts and unsure or empty turns', () => {
+    expect(isWantedText('ありがとうございました')).toBe(false);
+    expect(isWantedText('한국어 입니다')).toBe(false);
+    expect(isWantedText('Привет мир')).toBe(false);
+    expect(isWantedText('12 34 !!')).toBe(false);
+    expect(isWantedText('Hello there', [{ confidence: 0.2 }, { confidence: 0.3 }])).toBe(false);
+    expect(isWantedText('Hello there', [{ confidence: 0.9 }])).toBe(true);
+  });
+  it('never emits a dropped turn', async () => {
+    const { push, sockets, texts } = setup();
+    push(loud());
+    await flush();
+    sockets[0]?.say({ type: 'Begin' });
+    sockets[0]?.say({ end_of_turn: true, transcript: 'ありがとう' });
+    sockets[0]?.say({ end_of_turn: true, transcript: 'Thanks' });
+    expect(texts.map((t) => t.text)).toEqual(['Thanks']);
   });
 });
 

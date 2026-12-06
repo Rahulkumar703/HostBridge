@@ -158,6 +158,16 @@ export function CaptionsIcon() {
   );
 }
 
+/** A four-point spark: an answer written by AI. */
+export function SparkIcon() {
+  return (
+    <Svg>
+      <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z" />
+      <path d="M19 16l.7 1.8L21.5 18.5l-1.8.7L19 21l-.7-1.8-1.8-.7 1.8-.7L19 16z" />
+    </Svg>
+  );
+}
+
 /** A paper plane: send a chat message. */
 export function SendIcon() {
   return (
@@ -307,6 +317,172 @@ export function PinIcon({ off = false }: { off?: boolean }) {
     <Svg>
       <path d="M9 4h6l-1 6 3 3H7l3-3-1-6zM12 13v7" />
       {off && <path d="M4 4l16 16" />}
+    </Svg>
+  );
+}
+
+/** One person: a speaker's voice (as opposed to a shared screen's sound). */
+export function PersonIcon() {
+  return (
+    <Svg>
+      <circle cx="12" cy="8" r="3.5" />
+      <path d="M5 20a7 7 0 0 1 14 0" />
+    </Svg>
+  );
+}
+
+export function PlusIcon() {
+  return (
+    <Svg>
+      <path d="M12 5v14M5 12h14" />
+    </Svg>
+  );
+}
+
+export function TrashIcon() {
+  return (
+    <Svg>
+      <path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v6M14 11v6" />
+    </Svg>
+  );
+}
+
+export function DownloadIcon() {
+  return (
+    <Svg>
+      <path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14" />
+    </Svg>
+  );
+}
+
+export function PencilIcon() {
+  return (
+    <Svg>
+      <path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z" />
+      <path d="M14.5 6.5l3 3" />
+    </Svg>
+  );
+}
+
+export function CloudIcon() {
+  return (
+    <Svg>
+      <path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 10.5a3.8 3.8 0 0 1-.5 7.5z" />
+    </Svg>
+  );
+}
+
+/** A computer: things that run on this PC. */
+export function ComputerIcon() {
+  return (
+    <Svg>
+      <rect x="3" y="4" width="18" height="12" rx="2.5" />
+      <path d="M8 20h8M12 16v4" />
+      <path d="M9 10h6" />
+    </Svg>
+  );
+}
+
+export function KeyIcon() {
+  return (
+    <Svg>
+      <circle cx="8" cy="15" r="4" />
+      <path d="M11 12l9-9M16 7l3 3M14 9l2 2" />
+    </Svg>
+  );
+}
+
+export function RefreshIcon() {
+  return (
+    <Svg>
+      <path d="M20 11a8 8 0 0 0-14.5-4M4 4v4h4M4 13a8 8 0 0 0 14.5 4M20 20v-4h-4" />
+    </Svg>
+  );
+}
+
+/** An envelope: the email field. */
+export function MailIcon() {
+  return (
+    <Svg>
+      <rect x="3" y="5" width="18" height="14" rx="3" />
+      <path d="M4 8l8 5.5L20 8" />
+    </Svg>
+  );
+}
+
+/** An arrow entering a door: join or sign in. */
+export function LogInIcon() {
+  return (
+    <Svg>
+      <path d="M14 4h3.5A2.5 2.5 0 0 1 20 6.5v11a2.5 2.5 0 0 1-2.5 2.5H14M4 12h10M10.5 8.5L14 12l-3.5 3.5" />
+    </Svg>
+  );
+}
+
+/** An arrow leaving a door: sign out. */
+export function LogOutIcon() {
+  return (
+    <Svg>
+      <path d="M10 4H6.5A2.5 2.5 0 0 0 4 6.5v11A2.5 2.5 0 0 0 6.5 20H10M10 12h10M16.5 8.5L20 12l-3.5 3.5" />
+    </Svg>
+  );
+}
+
+/** A person with a plus: create an account. */
+export function UserPlusIcon() {
+  return (
+    <Svg>
+      <circle cx="10" cy="8" r="3.5" />
+      <path d="M3 20a7 7 0 0 1 11-5.7M18 14v6M15 17h6" />
+    </Svg>
+  );
+}
+
+/** A hash sign: the room code field. */
+export function HashIcon() {
+  return (
+    <Svg>
+      <path d="M9 4L7.5 20M16.5 4L15 20M4.5 9h16M3.5 15h16" />
+    </Svg>
+  );
+}
+
+/** A magnifying glass: search. */
+export function SearchIcon() {
+  return (
+    <Svg>
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="M16 16l4.5 4.5" />
+    </Svg>
+  );
+}
+
+/** An app window: the Window settings page. */
+export function WindowIcon() {
+  return (
+    <Svg>
+      <rect x="3" y="4" width="18" height="16" rx="3" />
+      <path d="M3 9h18M7 6.5h.01M10 6.5h.01" />
+    </Svg>
+  );
+}
+
+/** A keyboard: the Key mapping settings page. */
+export function KeyboardIcon() {
+  return (
+    <Svg>
+      <rect x="3" y="6" width="18" height="12" rx="3" />
+      <path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10" />
+    </Svg>
+  );
+}
+
+/** A circled "i": the About settings page. */
+export function InfoIcon() {
+  return (
+    <Svg>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11v5.5M12 7.5h.01" />
     </Svg>
   );
 }

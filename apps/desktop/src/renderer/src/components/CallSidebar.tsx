@@ -2,6 +2,8 @@ import { useSyncExternalStore, type ReactNode } from 'react';
 import type { ChatSource } from './chatSource';
 import { ChatPanel } from './ChatPanel';
 import { ChatIcon } from './Icons';
+import { GlassPanel } from './ui/GlassPanel';
+import { SegmentedTabs } from './ui/SegmentedTabs';
 
 export type SidebarTab = 'people' | 'chat';
 
@@ -28,7 +30,7 @@ export function ChatToggle({
       aria-pressed={showing}
       aria-label={unread > 0 ? `Chat, ${unread} unread` : 'Chat'}
       title={showing ? 'Hide chat' : 'Show chat'}
-      className={`ctl relative h-11 w-11 ${showing ? 'ctl-on' : ''}`}
+      className={`${showing ? 'ctl-glass-on' : 'ctl-glass'} relative h-11 w-11`}
     >
       <ChatIcon />
       {unread > 0 && (
@@ -53,9 +55,14 @@ interface CallSidebarProps {
   isOwner: boolean;
   /** The room code row, shown at the top of the chat view only. */
   roomCode: ReactNode;
-  /** The subtitle bar sits right below: the sidebar then reaches it (no room kept for the control bar). */
-  subtitlesShown?: boolean;
+  /** When given, People / Chat tabs show at the top of the panel. */
+  onTabChange?(tab: SidebarTab): void;
 }
+
+const TABS = [
+  { id: 'people', label: 'People' },
+  { id: 'chat', label: 'Chat' },
+] as const;
 
 /** The one right sidebar. The header icons choose what it shows (People or Chat). */
 export function CallSidebar({
@@ -65,21 +72,27 @@ export function CallSidebar({
   controls,
   isOwner,
   roomCode,
-  subtitlesShown = false,
+  onTabChange,
 }: CallSidebarProps) {
   return (
-    <aside
+    <GlassPanel
+      as="aside"
       aria-label={tab === 'chat' ? 'Chat' : 'Participants'}
-      className={`flex min-h-0 w-64 shrink-0 flex-col gap-2 ${subtitlesShown ? '' : 'pb-20'}`}
+      className="flex min-h-0 w-64 shrink-0 flex-col gap-2 p-2"
     >
+      {onTabChange && (
+        <div className="flex shrink-0 justify-center">
+          <SegmentedTabs label="Side panel" tabs={TABS} value={tab} onChange={onTabChange} />
+        </div>
+      )}
       {tab === 'chat' ? (
         <ChatPanel chat={chat} header={roomCode} isOwner={isOwner} />
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto [scrollbar-width:none]">
+        <div className="-m-1.5 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-1.5 [scrollbar-width:none]">
           {controls}
           {people}
         </div>
       )}
-    </aside>
+    </GlassPanel>
   );
 }

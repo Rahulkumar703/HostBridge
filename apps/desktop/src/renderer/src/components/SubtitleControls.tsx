@@ -1,7 +1,6 @@
 import {
   useCallback,
   useEffect,
-  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -11,136 +10,94 @@ import {
 } from 'react';
 import type { SubtitlesApi } from '../hooks/useSubtitles';
 import type { SubtitleStatus } from '../subtitles/types';
-import { CaptionsIcon, CheckIcon } from './Icons';
+import { sourceKind, sourceParticipantId } from '../subtitles/types';
+import {
+  CaptionsIcon,
+  CheckIcon,
+  ExpandIcon,
+  MicIcon,
+  PersonIcon,
+  ScreenIcon,
+  SparkIcon,
+} from './Icons';
 
-function Switch({
-  label,
-  checked,
-  onChange,
-}: {
-  label: string;
-  checked: boolean;
-  onChange(next: boolean): void;
-}) {
-  const id = useId();
-  return (
-    <div className="flex items-center justify-between gap-3">
-      <span id={id} className="text-sm">
-        {label}
-      </span>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        aria-labelledby={id}
-        onClick={() => onChange(!checked)}
-        className={`flex h-6 shrink-0 items-center rounded-full border px-2 text-xs font-semibold transition ${
-          checked
-            ? 'border-transparent bg-accent text-accent-ink'
-            : 'border-line bg-surface-2 text-muted'
-        }`}
-      >
-        {checked ? 'On' : 'Off'}
-      </button>
-    </div>
-  );
-}
-
-/** The header control: one button turns subtitles on or off, a second opens the two switches. */
+/** The header control: one button turns subtitles on or off. The sources live in the subtitle panel. */
 export function SubtitleToggle({ subtitles }: { subtitles: SubtitlesApi }) {
-  const [open, setOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const popoverId = useId();
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
-    };
-    const onPointer = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    window.addEventListener('keydown', onKey);
-    window.addEventListener('pointerdown', onPointer);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('pointerdown', onPointer);
-    };
-  }, [open]);
-
   if (!subtitles.available) return null;
   const label = subtitles.enabled ? 'Turn subtitles off' : 'Turn subtitles on';
   return (
-    <div ref={rootRef} className="relative flex items-center gap-1">
-      <button
-        type="button"
-        onClick={() => subtitles.setEnabled(!subtitles.enabled)}
-        aria-pressed={subtitles.enabled}
-        aria-label={label}
-        title={label}
-        className={`ctl h-11 w-11 ${subtitles.enabled ? 'ctl-on' : ''}`}
-      >
-        <CaptionsIcon />
-      </button>
-      <button
-        type="button"
-        onClick={() => setOpen((current) => !current)}
-        aria-expanded={open}
-        aria-controls={popoverId}
-        aria-label="Subtitle sources"
-        title="Subtitle sources"
-        className="grid h-6 w-5 place-items-center rounded-full text-muted transition hover:text-fg"
-      >
-        <svg
-          aria-hidden
-          viewBox="0 0 24 24"
-          className="h-4 w-4"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <path d="M7 10l5 5 5-5" />
-        </svg>
-      </button>
-      {open && (
-        <div
-          id={popoverId}
-          role="group"
-          aria-label="Subtitle sources"
-          className="card absolute top-full right-0 z-50 mt-2 grid w-60 gap-2 p-3"
-        >
-          <Switch
-            label="Shared screen sound"
-            checked={subtitles.shareSound}
-            onChange={subtitles.setShareSound}
-          />
-          <Switch
-            label="People's voices"
-            checked={subtitles.voices}
-            onChange={subtitles.setVoices}
-          />
-        </div>
-      )}
-    </div>
+    <button
+      type="button"
+      onClick={() => subtitles.setEnabled(!subtitles.enabled)}
+      aria-pressed={subtitles.enabled}
+      aria-label={label}
+      title={label}
+      className={`h-11 w-11 ${subtitles.enabled ? 'ctl-glass-on' : 'ctl-glass'}`}
+    >
+      <CaptionsIcon />
+    </button>
   );
 }
 
+/** A small round icon switch in the subtitle panel header. */
+function SourceToggle({
+  label,
+  on,
+  onChange,
+  children,
+}: {
+  label: string;
+  on: boolean;
+  onChange(next: boolean): void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => onChange(!on)}
+      aria-pressed={on}
+      aria-label={label}
+      title={`${label}: ${on ? 'on' : 'off'}`}
+      className={`!h-7 !w-7 [&_svg]:size-4 ${on ? 'ctl-glass-on' : 'ctl-glass text-muted hover:text-fg'}`}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** Panel height in px: a drawer that can be dragged anywhere between these and the full call area. */
+const MIN_HEIGHT = 104;
+const DEFAULT_HEIGHT = 144;
+const KEY_STEP = 32;
+
+/** The tallest the drawer can be: the call area minus what sits below it (the control bar). */
+function panelMax(section: HTMLElement | null): number {
+  const parent = section?.parentElement;
+  if (!section || !parent) return DEFAULT_HEIGHT;
+  let below = 0;
+  for (let el = section.nextElementSibling; el; el = el.nextElementSibling) {
+    below += (el as HTMLElement).offsetHeight || 0;
+  }
+  return Math.max(MIN_HEIGHT, parent.clientHeight - below - 8);
+}
+
 /**
- * Panel heights in rem, smallest (about 2 lines) to largest; the panel is also capped at 45% of the
- * call area. Written out as classes so Tailwind sees them (no inline styles under the CSP).
+ * Colours of the speakers. One participant keeps one colour for the microphone and a second,
+ * fixed one for a shared screen's sound (palette 0 to 3 for voices, 4 to 7 for shared screens).
+ * Assigned in order of first appearance, so people in a call get different colours.
  */
-const LEVELS = [6.5, 9, 12, 16, 20, 26] as const;
-const LEVEL_CLASS = [
-  'h-[6.5rem]',
-  'h-[9rem] short:h-[7.5rem]',
-  'h-[12rem]',
-  'h-[16rem]',
-  'h-[20rem]',
-  'h-[26rem]',
-] as const;
-const DEFAULT_LEVEL = 1;
+export function useSpeakerColors(): (sourceId: string) => number {
+  const known = useRef(new Map<string, number>());
+  return useCallback((sourceId: string) => {
+    const person = sourceParticipantId(sourceId);
+    let index = known.current.get(person);
+    if (index === undefined) {
+      index = known.current.size % 4;
+      known.current.set(person, index);
+    }
+    return sourceKind(sourceId) === 'share' ? index + 4 : index;
+  }, []);
+}
 
 /** One short plain sentence for each state that is not "on". */
 export function describeSubtitleStatus(status: SubtitleStatus): string | null {
@@ -169,7 +126,10 @@ export function SubtitleBar({
   nameOf,
   codePill = null,
   className = '',
+  onFullChange,
 }: {
+  /** Called with true while the drawer fills the whole call area. */
+  onFullChange?(full: boolean): void;
   subtitles: SubtitlesApi;
   nameOf(sourceId: string): string;
   /** The room code pill, shown in the header when the call view has no other place for it. */
@@ -177,13 +137,16 @@ export function SubtitleBar({
   className?: string;
 }) {
   const [copiedId, setCopiedId] = useState<number | null>(null);
-  const [level, setLevel] = useState(DEFAULT_LEVEL);
-  const drag = useRef<{ y: number; px: number } | null>(null);
+  const [height, setHeight] = useState(DEFAULT_HEIGHT);
+  const [dragging, setDragging] = useState(false);
+  const drag = useRef<{ y: number; px: number; max: number } | null>(null);
+  const sectionRef = useRef<HTMLElement>(null);
   const [faded, setFaded] = useState(false);
   const [atBottom, setAtBottom] = useState(true);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const listRef = useRef<HTMLUListElement>(null);
   const stick = useRef(true);
+  const colorOf = useSpeakerColors();
   useEffect(() => () => clearTimeout(timer.current), []);
   const lines = subtitles.lines;
 
@@ -212,6 +175,14 @@ export function SubtitleBar({
     setFaded(list.scrollTop > 2);
   }, []);
 
+  // Tell the call view when the drawer fills the call area, so it can hide the tiles and sidebar.
+  useEffect(() => {
+    const isFull =
+      subtitles.enabled && height > DEFAULT_HEIGHT && height >= panelMax(sectionRef.current) - 4;
+    onFullChange?.(isFull);
+  }, [height, subtitles.enabled, onFullChange]);
+  useEffect(() => () => onFullChange?.(false), [onFullChange]);
+
   if (!subtitles.enabled) return null;
 
   const copyLine = (id: number) => {
@@ -222,75 +193,85 @@ export function SubtitleBar({
       timer.current = setTimeout(() => setCopiedId(null), 1500);
     });
   };
-  const clamp = (value: number) => Math.min(LEVELS.length - 1, Math.max(0, value));
+  /** The tallest the drawer can be: the call area minus what sits below it (the control bar). */
+  const maxHeight = (): number => panelMax(sectionRef.current);
+  const clamp = (value: number, max: number) =>
+    Math.round(Math.min(max, Math.max(MIN_HEIGHT, value)));
+  const full = height >= maxHeight() - 4 && height > DEFAULT_HEIGHT;
   const onKeyDown = (event: ReactKeyboardEvent) => {
+    const max = maxHeight();
     const next: Record<string, number> = {
-      ArrowUp: level + 1,
-      ArrowDown: level - 1,
-      Home: 0,
-      End: LEVELS.length - 1,
+      ArrowUp: height + KEY_STEP,
+      ArrowDown: height - KEY_STEP,
+      Home: MIN_HEIGHT,
+      End: max,
     };
     const target = next[event.key];
     if (target === undefined) return;
     event.preventDefault();
-    setLevel(clamp(target));
+    setHeight(clamp(target, max));
   };
   const onDragStart = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const panel = event.currentTarget.parentElement;
+    const panel = sectionRef.current;
     if (!panel) return;
-    drag.current = { y: event.clientY, px: panel.getBoundingClientRect().height };
+    drag.current = { y: event.clientY, px: panel.getBoundingClientRect().height, max: maxHeight() };
+    setDragging(true);
     event.currentTarget.setPointerCapture?.(event.pointerId);
   };
   const onDragMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     const start = drag.current;
     if (!start) return;
-    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-    const wanted = (start.px + (start.y - event.clientY)) / rem;
-    let best = 0;
-    LEVELS.forEach((level_, index) => {
-      if (Math.abs(level_ - wanted) < Math.abs((LEVELS[best] ?? 0) - wanted)) best = index;
-    });
-    setLevel(best);
+    setHeight(clamp(start.px + (start.y - event.clientY), start.max));
   };
+  const onDragEnd = () => {
+    drag.current = null;
+    setDragging(false);
+  };
+  const toggleFull = () => setHeight(full ? DEFAULT_HEIGHT : maxHeight());
   const note = describeSubtitleStatus(subtitles.status);
   const failed = subtitles.status.state === 'error';
 
   return (
     <section
+      ref={(el) => {
+        sectionRef.current = el;
+        // Set through the CSSOM (CSP-safe, no inline style attribute); the class below animates it.
+        el?.style.setProperty('height', `${height}px`);
+      }}
       aria-label="Subtitles"
-      className={`card relative flex max-h-[45%] shrink-0 flex-col gap-1 rounded-card px-3 py-2 ${LEVEL_CLASS[level]} ${className}`}
+      className={`glass relative flex max-h-full min-h-[6.5rem] shrink-0 flex-col gap-1 overflow-hidden rounded-card px-3 py-2 ${dragging ? '' : 'transition-[height] duration-300 ease-out'} ${className}`}
     >
       {/* Drag (or arrow keys) to resize; double-click puts the default height back. */}
       <div
         role="separator"
         aria-orientation="horizontal"
         aria-label="Resize subtitles"
-        aria-valuemin={0}
-        aria-valuemax={LEVELS.length - 1}
-        aria-valuenow={level}
+        aria-valuemin={MIN_HEIGHT}
+        aria-valuemax={maxHeight()}
+        aria-valuenow={height}
         tabIndex={0}
         onKeyDown={onKeyDown}
         onPointerDown={onDragStart}
         onPointerMove={onDragMove}
-        onPointerUp={() => (drag.current = null)}
-        onPointerCancel={() => (drag.current = null)}
-        onDoubleClick={() => setLevel(DEFAULT_LEVEL)}
+        onPointerUp={onDragEnd}
+        onPointerCancel={onDragEnd}
+        onDoubleClick={() => setHeight(DEFAULT_HEIGHT)}
         title="Drag to resize, double-click to reset"
-        className="group absolute inset-x-8 -top-1 z-10 grid h-3 cursor-row-resize touch-none place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-accent"
+        className="group absolute inset-x-8 top-0 z-10 grid h-3 cursor-row-resize touch-none place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-accent"
       >
         <span aria-hidden className="h-1 w-10 rounded-full bg-line group-hover:bg-muted" />
       </div>
-      <div className="flex shrink-0 items-center justify-between gap-2">
-        <p role="status" className="flex items-center gap-1.5 text-xs font-semibold">
+      <div className="flex shrink-0 items-center justify-between gap-2 pt-1">
+        <p role="status" className="flex min-w-0 items-center gap-1.5 text-xs font-semibold">
           <span aria-hidden className="dot" />
           Subtitles on
           {subtitles.status.state === 'on' && subtitles.status.engine === 'cloud' && (
-            <span className="pill ml-1 border-warn text-warn">Cloud · AssemblyAI</span>
+            <span className="pill-glass ml-1 border-warn text-warn">Cloud · AssemblyAI</span>
           )}
           {note && (
             <span
               role={failed ? 'alert' : undefined}
-              className={`font-normal ${failed ? 'text-warn' : 'text-muted'}`}
+              className={`truncate font-normal ${failed ? 'text-warn' : 'text-muted'}`}
             >
               {' '}
               · {note}
@@ -299,10 +280,34 @@ export function SubtitleBar({
         </p>
         <div className="flex shrink-0 items-center gap-1">
           {codePill}
+          {/* What gets subtitles: people's voices (person icon) and shared screen sound. */}
+          <SourceToggle
+            label="People's voices"
+            on={subtitles.voices}
+            onChange={subtitles.setVoices}
+          >
+            <PersonIcon />
+          </SourceToggle>
+          <SourceToggle
+            label="Shared screen sound"
+            on={subtitles.shareSound}
+            onChange={subtitles.setShareSound}
+          >
+            <ScreenIcon />
+          </SourceToggle>
+          <button
+            type="button"
+            onClick={toggleFull}
+            aria-label={full ? 'Shrink subtitles' : 'Expand subtitles to the full call area'}
+            title={full ? 'Shrink subtitles' : 'Expand subtitles'}
+            className="ctl-glass !h-6 !w-6 text-muted hover:text-fg [&_svg]:size-3.5"
+          >
+            <ExpandIcon shrink={full} />
+          </button>
           <button
             type="button"
             onClick={() => subtitles.setEnabled(false)}
-            className="rounded-full border border-line px-2 py-0.5 text-xs text-muted transition hover:text-fg"
+            className="btn-secondary-glass !px-2 !py-0.5 !text-xs !font-medium text-muted hover:text-fg"
           >
             Stop
           </button>
@@ -329,43 +334,56 @@ export function SubtitleBar({
       >
         {lines.map((line, index) => {
           const same = index > 0 && lines[index - 1]?.sourceId === line.sourceId;
-          const text = (
-            <>
-              {!same && <span className="font-semibold">{nameOf(line.sourceId)}: </span>}
-              {line.text}
-            </>
-          );
+          const kind = sourceKind(line.sourceId);
+          const ai = kind === 'ai';
+          const tone = ai ? 'text-accent' : `sub-c${colorOf(line.sourceId)}`;
           const mark = subtitles.autoCopiedId === line.id;
           return (
-            <li key={line.id} className={same ? '' : 'mt-0.5'}>
-              {line.final ? (
-                <button
-                  type="button"
-                  onClick={() => copyLine(line.id)}
-                  title="Click to copy this line"
-                  className={`sub-c${line.color} flex w-full items-start gap-2 rounded-field px-1 text-left text-xl leading-snug break-words transition hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent`}
-                >
-                  <span className="min-w-0 flex-1">{text}</span>
-                  {copiedId === line.id ? (
-                    <span className="pill inline-flex shrink-0 items-center gap-1 px-2 text-xs text-fg [&_svg]:h-3 [&_svg]:w-3">
-                      <CheckIcon />
-                      <span aria-live="polite">Copied</span>
+            <li key={line.id} className={`flex gap-2 ${same ? '' : 'mt-2 first:mt-0'}`}>
+              {/* A chat-style speaker badge on the first line of each run: mic or shared screen. */}
+              <span
+                aria-hidden
+                className={`${tone} mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-white/10 [&_svg]:size-4 ${same ? 'invisible' : ''}`}
+              >
+                {ai ? <SparkIcon /> : kind === 'share' ? <ScreenIcon /> : <MicIcon />}
+              </span>
+              <div className="min-w-0 flex-1">
+                {!same && (
+                  <p className={`${tone} text-xs leading-tight font-semibold`}>
+                    {nameOf(line.sourceId)}
+                    <span className="font-normal text-muted">
+                      {' '}
+                      · {ai ? 'answer' : kind === 'share' ? 'shared screen' : 'microphone'}
                     </span>
-                  ) : (
-                    mark && (
-                      <span className="shrink-0 pt-1 text-xs text-muted">
-                        <span aria-hidden>• </span>Auto-copied
+                  </p>
+                )}
+                {line.final ? (
+                  <button
+                    type="button"
+                    onClick={() => copyLine(line.id)}
+                    title="Click to copy this line"
+                    className="flex w-full items-start gap-2 rounded-field px-1 text-left text-lg leading-snug break-words text-fg transition hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-accent"
+                  >
+                    <span className="min-w-0 flex-1">{line.text}</span>
+                    {copiedId === line.id ? (
+                      <span className="pill-glass inline-flex shrink-0 items-center gap-1 px-2 text-xs text-fg [&_svg]:h-3 [&_svg]:w-3">
+                        <CheckIcon />
+                        <span aria-live="polite">Copied</span>
                       </span>
-                    )
-                  )}
-                </button>
-              ) : (
-                <p
-                  className={`sub-c${line.color} px-1 text-xl leading-snug break-words opacity-70`}
-                >
-                  {text}
-                </p>
-              )}
+                    ) : (
+                      mark && (
+                        <span className="shrink-0 pt-1 text-xs text-muted">
+                          <span aria-hidden>• </span>Auto-copied
+                        </span>
+                      )
+                    )}
+                  </button>
+                ) : (
+                  <p className="px-1 text-lg leading-snug break-words text-fg opacity-70">
+                    {line.text}
+                  </p>
+                )}
+              </div>
             </li>
           );
         })}
@@ -374,7 +392,7 @@ export function SubtitleBar({
         <button
           type="button"
           onClick={jump}
-          className="pill absolute right-3 bottom-2 px-2 py-0.5 text-xs shadow-raised"
+          className="pill-glass absolute right-3 bottom-2 px-2 py-0.5 text-xs"
         >
           Jump to latest
         </button>

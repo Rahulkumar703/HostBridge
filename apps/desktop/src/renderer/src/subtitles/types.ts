@@ -17,9 +17,14 @@ export interface SubtitleLine {
   seq?: number;
 }
 
-/** `share:<participantId>` is a shared screen's sound, `mic:<participantId>` a microphone. */
-export function sourceKind(sourceId: string): 'share' | 'mic' {
-  return sourceId.startsWith('share:') ? 'share' : 'mic';
+/**
+ * `share:<participantId>` is a shared screen's sound, `mic:<participantId>` a microphone.
+ * `ai:<name>` is reserved for an answer written by a model (planned: questions asked in the call
+ * are answered in the same list); nothing produces such lines yet.
+ */
+export function sourceKind(sourceId: string): 'share' | 'mic' | 'ai' {
+  if (sourceId.startsWith('share:')) return 'share';
+  return sourceId.startsWith('ai:') ? 'ai' : 'mic';
 }
 
 export function sourceParticipantId(sourceId: string): string {

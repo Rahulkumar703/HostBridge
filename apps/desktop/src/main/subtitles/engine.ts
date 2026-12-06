@@ -33,8 +33,7 @@ export interface OfflineStreamLike {
   acceptWaveform(input: { samples: Float32Array; sampleRate: number }): void;
 }
 export interface OfflineRecognizerLike<S extends OfflineStreamLike = OfflineStreamLike> {
-  /** `hotwords` is 'A/B/C'; omitted when there are none. */
-  createStream(hotwords?: string): S;
+  createStream(): S;
   decodeAsync(stream: S): Promise<{ text: string }>;
 }
 
@@ -48,14 +47,6 @@ export function normalizeText(raw: string): string {
   if (!/[a-z]/.test(text)) text = text.toLowerCase();
   const withI = text.replace(/\bi\b/g, 'I').replace(/\bi'(m|ll|ve|d)\b/g, "I'$1");
   return withI.charAt(0).toUpperCase() + withI.slice(1);
-}
-
-/** Removes hotwords that would break the 'A/B/C' list and joins them. */
-export function joinHotwords(hotwords: readonly string[]): string {
-  return hotwords
-    .map((h) => h.trim())
-    .filter((h) => h !== '' && !/[/\n\r]/.test(h))
-    .join('/');
 }
 
 interface Source {
@@ -82,10 +73,6 @@ export interface EngineOptions {
   onListening?: (event: SubtitleListening) => void;
   /** First and every 20th drop or refusal of each kind, with the running count. */
   onDiag?: (kind: DiagKind, count: number, detail?: string) => void;
-  /** Hotword phrases, joined with '/' for each phrase's stream. */
-  hotwords?: readonly string[];
-  /** Spelling fixes, applied after normalizeText. */
-  corrector?: { correct(text: string): string };
   maxStreams?: number;
   now?: () => number;
 }
@@ -107,13 +94,9 @@ export class SubtitleEngine {
   private readonly queue: Job[] = [];
   private running = false;
   private disposed = false;
-  private hotwords: string;
-  private corrector: { correct(text: string): string } | undefined;
   private readonly now: () => number;
 
   constructor(private readonly options: EngineOptions) {
-    this.hotwords = joinHotwords(options.hotwords ?? []);
-    this.corrector = options.corrector;
     this.now = options.now ?? Date.now;
     this.pool = new StreamPool<Source>(
       () => ({
@@ -135,12 +118,6 @@ export class SubtitleEngine {
   /** Counts of drops and refusals so far. */
   get diagnostics(): Readonly<Record<DiagKind, number>> {
     return this.counts;
-  }
-
-  /** New terms apply to the next phrase. */
-  setTerms(hotwords: readonly string[], corrector?: { correct(text: string): string }): void {
-    this.hotwords = joinHotwords(hotwords);
-    this.corrector = corrector;
   }
 
   /** Validates and feeds one chunk. Returns false if it was refused (bad input, rate, stream cap). */
@@ -220,13 +197,11 @@ export class SubtitleEngine {
 
   private async decode(job: Job): Promise<void> {
     try {
-      const stream = this.options.recognizer.createStream(this.hotwords || undefined);
+      const stream = this.options.recognizer.createStream();
       stream.acceptWaveform({ samples: job.samples, sampleRate: SUBTITLE_SAMPLE_RATE });
       const result = await this.options.recognizer.decodeAsync(stream);
       if (this.disposed) return;
-      let text = normalizeText(result.text);
-      if (text && this.corrector) text = this.corrector.correct(text);
-      text = text.slice(0, SUBTITLE_MAX_TEXT);
+      const text = normalizeText(result.text).slice(0, SUBTITLE_MAX_TEXT);
       if (!text) return;
       const seq = this.seq.get(job.sourceId) ?? 0;
       this.seq.set(job.sourceId, seq + 1);

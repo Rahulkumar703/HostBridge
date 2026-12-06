@@ -4,7 +4,7 @@ import appIcon from '../assets/app-icon.png';
 import { MaximizeIcon, MinimizeIcon, RestoreIcon, TitleCloseIcon } from './Icons';
 
 const button =
-  'titlebar-nodrag grid h-full w-12 place-items-center text-muted transition-colors hover:bg-surface-2 hover:text-fg';
+  'titlebar-nodrag grid h-full w-12 place-items-center text-muted transition-colors hover:bg-fg/10 hover:text-fg';
 
 /**
  * The window's own title bar (the system frame is off, D-24): app icon and name on the left, which
@@ -35,14 +35,14 @@ export function TitleBar({ clickThroughKey = null }: { clickThroughKey?: string 
   };
 
   return (
-    <div className="fixed inset-x-0 top-0 z-[60] flex h-9 items-stretch justify-between border-b border-line bg-bg select-none">
+    <div className="fixed inset-x-0 top-0 z-[60] flex h-9 items-stretch justify-between titlebar-glass select-none">
       <div className="titlebar-drag flex min-w-0 flex-1 items-center gap-2 px-3">
         <img src={appIcon} alt="" width={20} height={20} className="h-5 w-5" draggable={false} />
         <span className="truncate text-sm font-medium text-muted">HostBridge</span>
         {clickThroughKey && (
           <span
             aria-live="polite"
-            className="pill ml-2 shrink-0 gap-1.5 px-2.5 py-0 text-xs text-accent"
+            className="pill-glass ml-2 shrink-0 gap-1.5 px-2.5 py-0 text-xs text-accent"
           >
             Clicks pass through · {clickThroughKey} to turn off
           </span>

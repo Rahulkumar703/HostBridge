@@ -74,7 +74,7 @@ export function EmojiPicker({ onPick, disabled = false }: EmojiPickerProps) {
         aria-controls={open ? panelId : undefined}
         aria-label="Add emoji"
         title="Add emoji"
-        className="ctl h-9 w-9"
+        className="ctl-glass h-9 w-9"
       >
         <SmileIcon />
       </button>
@@ -84,7 +84,7 @@ export function EmojiPicker({ onPick, disabled = false }: EmojiPickerProps) {
           id={panelId}
           role="group"
           aria-label="Emoji"
-          className="card absolute right-0 bottom-full z-50 mb-2 grid w-max grid-cols-7 gap-0.5 p-1.5"
+          className="glass-popover emoji-blur absolute right-0 bottom-full z-50 mb-2 grid max-h-[min(18rem,60vh)] w-max max-w-[calc(100vw-1rem)] grid-cols-7 gap-1 overflow-y-auto p-2"
         >
           {EMOJI.map(([emoji, name]) => (
             <button
@@ -96,7 +96,7 @@ export function EmojiPicker({ onPick, disabled = false }: EmojiPickerProps) {
                 setOpen(false);
                 onPick(emoji);
               }}
-              className="grid h-8 w-8 place-items-center rounded-field text-lg hover:bg-line"
+              className="grid size-11 place-items-center rounded-full text-2xl transition hover:bg-white/10 focus-visible:bg-white/10"
             >
               {emoji}
             </button>

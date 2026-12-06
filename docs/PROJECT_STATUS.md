@@ -2,7 +2,11 @@
 
 _Last updated: 2026-12-06_
 
+**Technical words removed from subtitles (2026-12-06, main, preload, shared):** the term dictionary, user terms, hotword boost and term correction are gone, with the `subtitles:getTerms` and `subtitles:setTerms` channels; the local engine now decodes with greedy search and no `bpe.vocab` (accuracy and speed of that change not measured), an old `subtitleUserTerms` entry in the settings file is ignored. Renderer cleanup done by another agent; not run in the app.
+
 **Auto-update built (2026-12-06, ADR-0017, F11/FR-22):** `electron-updater` 6.8.12 reads the public GitHub Releases of `Rahulkumar703/HostBridge` (channel `preprod` or `latest` per build). Check 30 s after start and every 6 h; the user clicks Download, then Restart and update (off during a call; it also installs when the app closes). Settings > About > Updates. Off in dev and test launches. Builds use `--publish never`; releases are made by hand (steps in ADR-0017). Checked: typecheck, 608 desktop unit tests (10 new updater tests, schema and IPC tests). **Not checked:** a real update between two installed versions, no-network behaviour in the installed app, the generated `app-update.yml` (no installer built). Updates are unsigned (Q-11 open; see ADR-0017 risk).
+
+**Subtitle and Settings UI pass (2026-12-06):** Settings closes on a click outside the card and its title and close button stay pinned while the page scrolls. The subtitle panel is now a chat-style list: a round mic or shared-screen badge, the name in the person's colour (one colour for their microphone, another for their shared screen) and the text in normal colour; it is a drawer you can drag to any height or expand to the full call area with a smooth transition, and the control bar sits below it in its own row (no overlap). Entries from `ai:` sources already render as an "AI · answer" row for the planned question-answer feature; nothing creates them yet. Cloud text in other scripts (Japanese, Korean, Cyrillic, ...) or with low word confidence is dropped. Checked: typecheck, lint, format, 667 desktop tests. **Not checked on screen** (no run of the app), so spacing, colours and the drawer animation are unseen; whether the language filter stops the faint-voice cases is untested with real audio.
 
 **Optional AssemblyAI cloud subtitles built (2026-12-06, ADR-0018, plan `docs/planning/M7_CLOUD_SUBTITLES_PLAN.md`):** Settings > Subtitles has a "Speech engine" choice (On this PC = default; Cloud needs a confirmation that call audio goes to AssemblyAI) and a key list (name, add, rename, remove, up/down, "try used-up keys again"). Keys are stored in main, encrypted with safeStorage; the page sees only name, last 4 characters, state and usage. Main mints 60 s temporary tokens; the subtitle worker streams to AssemblyAI (`universal-3-6-pro`, no new dependency, CSP unchanged); one session per speaking source, closed after 20 s quiet. First usable key is used; "Insufficient funds", invalid or disabled key mark it used up or refused and the next key takes over without ending the call; too many new sessions = 1 minute wait; when all keys are gone the worker switches to the local engine (if its model is installed, else an error says so). Indicator shows "Cloud · AssemblyAI"; fallback shows a note. Usage per key is counted on this PC only (billed seconds, month, estimated dollars at list price): AssemblyAI documents no balance or usage endpoint. **Also: Parakeet 0.6B removed** (110M is the only local model; the old 0.6B folder is deleted on first use). **Checked by running:** typecheck, lint, format:check clean; 150 shared and 663 desktop tests pass (new: key store, rotation, errors, token, cloud engine with a fake socket, service cloud paths, schemas, settings UI, IPC and preload lists); desktop build passes; a live check with a test key (user-supplied in chat, not saved anywhere): token mint 200, and the real `CloudEngine` transcribed a synthetic English sentence ("Kubernetes" matched). Live finding: forcing `language_codes` Hindi+English made English come out in Devanagari, so no language is forced (native code switching). **Not verified:** Hindi or mixed Hindi-English speech quality (no Hindi audio tried), the real exhausted-credit error text (unit-tested from the docs only), the settings UI on screen, an installed build, a real call with cloud on, CPU and memory, the participant notice (it does not say "cloud"). The test key was shared in chat: revoke it.
 
@@ -55,6 +59,7 @@ _Last updated: 2026-12-06_
 **M2 close-out (2026-12-03):** independent security reviews of M2a and M2b: no high findings. Fixed: token no longer grants screen share when 3 shares run, picker name/list limits, main-frame check on display-media requests, error log no longer prints messages. Open (need decisions): LiveKit `auto_create: false` (infra change), guest share policy, `TRUSTED_PROXY_HEADER` required in production, refresh token kept in main process. Multi-sharer E2E (4 instances) passes, but server-side refusal of a 4th share is not proven by it (the client refuses first). Share measurements recorded in `docs/performance/2026-12-03-m2b-share-measurements.md` (worst case 400 MB private, about 10% of one core, within budget; 4 participants, not 8). Still yours: real-screen checks. Possible UI bug: video grid overlapping the Share button at small window size.
 
 ## Done
+
 - `requirement.md` saved (original draft v0.1, untouched).
 - Phase A audit: repo inspected, tools checked (Node v24.18.0, npm 12.0.2, Git 2.55.0).
 - Git repository initialized (`main`), `.gitignore` created. Nothing committed yet.
@@ -64,11 +69,13 @@ _Last updated: 2026-12-06_
 - Phase C: `docs/architecture/TECHNOLOGY_SELECTION.md` and `DEPENDENCY_UPGRADE_POLICY.md` written (proposed exact versions; all OSV checks clean; nothing installed). Key findings: pin TypeScript 6.0.3 (not 7), electron-builder (not Forge), LiveKit over mediasoup, Node 24 LTS.
 
 ## In progress
+
 - Key switches (2026-12-06, ADR-0012 addendum; F4, F6): every key mapping has an on/off switch (capture-visibility key `Control+Alt+H`, default off, all others on); capture hiding is saved and re-applied. Main, shared and preload done and unit tested; the renderer UI and a check with a real capture tool (AC-03) are still to do.
 - Decisions recorded (2026-12-02): D-02 no indicator needed while the window is hidden (overrides original §4.6/§9 wording); D-03 one remappable toggle key hides and restores the window, and "hide from capture" is a separate UI setting.
 - Waiting on the remaining P0 answers (Q-05 to Q-07). D-04: hide from capture is on by default. D-05: pnpm (not installed yet). D-06: no tray. D-07: LiveKit self-hosted (VM provider not chosen). D-08: guests may join without an account. D-09: room owner can remove participants and end the room. D-10: join links are app links. D-11: scale limits confirmed (8 per room, 3 sharers). before Phase D.
 
 ## Next
+
 - D-12 (2026-12-02): local DB and external services run in Docker (ADR-0011); Postgres driver changed to `pg`. Docker CLI and Compose are installed but the Docker daemon was not running (start Docker Desktop).
 - Phase E approval package written: `docs/planning/PHASE_E_APPROVAL_PACKAGE.md`.
 - **Approved by you (2026-12-02): folder structure, dependency list with exact versions (including `pg` instead of the Neon driver), and the install commands (Node 24.23.0, pnpm 12.23.0, Docker images).** Each install command is still shown and approved when it is run in Phase F.
@@ -96,9 +103,11 @@ _Last updated: 2026-12-06_
 - Later: stack-specific rules, remaining skills, formatting and test hooks.
 
 ## Open decisions (details in `docs/product/OPEN_QUESTIONS.md`)
+
 - All P0 questions answered. Still validated later: media server software (Q-05, Phase C); room code length and expiry (Q-06, proposed in Phase D).
 - Still open, needed by milestones: Q-08 to Q-18, Q-20 (see `OPEN_QUESTIONS.md`).
 - Recommended, not yet approved: R-01 to R-07 in `PRODUCT_REQUIREMENTS.md`.
 
 ## Blockers
+
 - None for Phase C. Phase D needs the P0 answers.

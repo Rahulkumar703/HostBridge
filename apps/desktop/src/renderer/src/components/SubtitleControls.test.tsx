@@ -15,8 +15,6 @@ function fakeAdapter() {
       onListening = cb;
       return () => undefined;
     },
-    getTerms: vi.fn(async () => []),
-    setTerms: vi.fn(async () => undefined),
     getCloudState: async () => ({ engine: 'local' as const, encryptionAvailable: true, keys: [] }),
     setEngine: async () => undefined,
     addKey: async () => undefined,
@@ -59,17 +57,19 @@ function Harness({
   adapter,
   copy,
   inCall = true,
+  onFull,
 }: {
   adapter: SubtitlesAdapter;
   copy(t: string): Promise<void>;
   inCall?: boolean;
+  onFull?(full: boolean): void;
 }) {
-  const nameOf = (id: string) => (id === 'mic:a' ? 'Ann' : 'Guest');
+  const nameOf = (id: string) => (id === 'mic:a' ? 'Ann' : id.startsWith('ai:') ? 'AI' : 'Guest');
   const subtitles = useSubtitles({ adapter, copyText: copy, nameOf, inCall });
   return (
     <>
       <SubtitleToggle subtitles={subtitles} />
-      <SubtitleBar subtitles={subtitles} nameOf={nameOf} />
+      <SubtitleBar subtitles={subtitles} nameOf={nameOf} onFullChange={onFull} />
     </>
   );
 }
@@ -114,16 +114,21 @@ describe('subtitle controls', () => {
     expect(screen.queryByText('Listening… Ann')).toBeNull();
   });
 
-  it('has the two switches, shared sound on by default', async () => {
+  it('has two icon switches in the subtitle panel, shared sound on by default', async () => {
     const f = fakeAdapter();
     render(<Harness adapter={f.adapter} copy={async () => undefined} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Subtitle sources' }));
-    const share = screen.getByRole('switch', { name: 'Shared screen sound' });
-    const voices = screen.getByRole('switch', { name: "People's voices" });
-    expect(share.getAttribute('aria-checked')).toBe('true');
-    expect(voices.getAttribute('aria-checked')).toBe('false');
+    expect(screen.queryByRole('button', { name: 'Subtitle sources' })).toBeNull(); // no dropdown
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Turn subtitles on' })),
+    );
+    const share = screen.getByRole('button', { name: 'Shared screen sound' });
+    const voices = screen.getByRole('button', { name: "People's voices" });
+    expect(share.getAttribute('aria-pressed')).toBe('true');
+    expect(voices.getAttribute('aria-pressed')).toBe('false');
     fireEvent.click(voices);
-    expect(voices.getAttribute('aria-checked')).toBe('true');
+    expect(voices.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(share);
+    expect(share.getAttribute('aria-pressed')).toBe('false');
   });
 
   it('auto-copies each finished line once, never partial text, with no copy button', async () => {
@@ -184,22 +189,42 @@ describe('subtitle controls', () => {
     expect(screen.getByText('Copied')).toBeTruthy();
   });
 
-  it('gives each line a palette colour that differs from the previous line', async () => {
+  it('gives one person one colour for the microphone and another for the shared screen', async () => {
     const f = fakeAdapter();
     render(<Harness adapter={f.adapter} copy={async () => undefined} />);
     await act(async () =>
       fireEvent.click(screen.getByRole('button', { name: 'Turn subtitles on' })),
     );
     await act(async () => {
-      for (let i = 1; i <= 10; i += 1) {
-        f.text({ sourceId: 'mic:a', seq: i, text: `line ${i}`, final: true });
-      }
+      f.text({ sourceId: 'mic:a', seq: 1, text: 'one', final: true });
+      f.text({ sourceId: 'mic:b', seq: 1, text: 'two', final: true });
+      f.text({ sourceId: 'mic:a', seq: 2, text: 'three', final: true });
+      f.text({ sourceId: 'share:a', seq: 1, text: 'four', final: true });
     });
     const colours = screen
       .getAllByRole('listitem')
       .map((item) => /sub-c\d/.exec(item.innerHTML)?.[0]);
     expect(colours.every(Boolean)).toBe(true);
-    colours.forEach((c, i) => i > 0 && expect(c).not.toBe(colours[i - 1]));
+    expect(colours[0]).toBe(colours[2]); // same person, same voice: same colour
+    expect(colours[0]).not.toBe(colours[1]); // another person
+    expect(colours[0]).not.toBe(colours[3]); // same person's shared screen
+  });
+
+  it('marks each run with a microphone or shared-screen label, and AI answers apart', async () => {
+    const f = fakeAdapter();
+    render(<Harness adapter={f.adapter} copy={async () => undefined} />);
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Turn subtitles on' })),
+    );
+    await act(async () => {
+      f.text({ sourceId: 'mic:a', seq: 1, text: 'How are you?', final: true });
+      f.text({ sourceId: 'ai:model', seq: 1, text: 'I am good.', final: true });
+      f.text({ sourceId: 'share:a', seq: 1, text: 'Movie sound', final: true });
+    });
+    expect(screen.getByText(/· microphone/)).toBeTruthy();
+    expect(screen.getByText(/· answer/)).toBeTruthy();
+    expect(screen.getByText(/· shared screen/)).toBeTruthy();
+    expect(screen.getByText('AI')).toBeTruthy();
   });
 
   it('shows the speaker name once for consecutive lines and joins partial and final', async () => {
@@ -213,7 +238,7 @@ describe('subtitle controls', () => {
       f.text({ sourceId: 'mic:a', seq: 2, text: 'Hello.', final: true });
       f.text({ sourceId: 'mic:a', seq: 3, text: 'Second one.', final: true });
     });
-    expect(screen.getAllByText('Ann:')).toHaveLength(1);
+    expect(screen.getAllByText(/· microphone/)).toHaveLength(1);
   });
 
   it('starts a new line after a pause, keeping consecutive finals separate', async () => {
@@ -234,27 +259,45 @@ describe('subtitle controls', () => {
     expect(items[1]?.textContent).not.toContain('First sentence.');
   });
 
-  it('resizes with the keyboard, within limits, and resets on double-click', async () => {
-    const f = fakeAdapter();
-    render(<Harness adapter={f.adapter} copy={async () => undefined} />);
-    await act(async () =>
-      fireEvent.click(screen.getByRole('button', { name: 'Turn subtitles on' })),
-    );
-    const handle = screen.getByRole('separator', { name: 'Resize subtitles' });
-    const now = () => Number(handle.getAttribute('aria-valuenow'));
-    const max = Number(handle.getAttribute('aria-valuemax'));
-    expect(handle.getAttribute('aria-valuemin')).toBe('0');
-    const initial = now();
-    fireEvent.keyDown(handle, { key: 'ArrowUp' });
-    expect(now()).toBe(initial + 1);
-    fireEvent.keyDown(handle, { key: 'End' });
-    fireEvent.keyDown(handle, { key: 'ArrowUp' });
-    expect(now()).toBe(max);
-    fireEvent.keyDown(handle, { key: 'Home' });
-    fireEvent.keyDown(handle, { key: 'ArrowDown' });
-    expect(now()).toBe(0);
-    fireEvent.doubleClick(handle);
-    expect(now()).toBe(initial);
+  it('resizes like a drawer: keyboard, limits, double-click reset, and expand to full', async () => {
+    // jsdom has no layout: pretend the call area is 600 px tall.
+    const proto = HTMLElement.prototype;
+    const original = Object.getOwnPropertyDescriptor(proto, 'clientHeight');
+    Object.defineProperty(proto, 'clientHeight', { configurable: true, get: () => 600 });
+    try {
+      const f = fakeAdapter();
+      const onFull = vi.fn();
+      render(<Harness adapter={f.adapter} copy={async () => undefined} onFull={onFull} />);
+      await act(async () =>
+        fireEvent.click(screen.getByRole('button', { name: 'Turn subtitles on' })),
+      );
+      const handle = screen.getByRole('separator', { name: 'Resize subtitles' });
+      const now = () => Number(handle.getAttribute('aria-valuenow'));
+      expect(handle.getAttribute('aria-valuemin')).toBe('104');
+      const initial = now();
+      fireEvent.keyDown(handle, { key: 'ArrowUp' });
+      expect(now()).toBe(initial + 32);
+      fireEvent.keyDown(handle, { key: 'End' });
+      const max = now();
+      expect(max).toBeGreaterThan(500);
+      fireEvent.keyDown(handle, { key: 'ArrowUp' });
+      expect(now()).toBe(max); // never beyond the call area
+      fireEvent.keyDown(handle, { key: 'Home' });
+      fireEvent.keyDown(handle, { key: 'ArrowDown' });
+      expect(now()).toBe(104);
+      fireEvent.doubleClick(handle);
+      expect(now()).toBe(initial);
+      expect(screen.getByRole('region', { name: 'Subtitles' }).style.height).toBe(`${initial}px`);
+      fireEvent.click(screen.getByRole('button', { name: /Expand subtitles/ }));
+      expect(now()).toBe(max);
+      expect(onFull).toHaveBeenLastCalledWith(true);
+      fireEvent.click(screen.getByRole('button', { name: 'Shrink subtitles' }));
+      expect(now()).toBe(initial);
+      expect(onFull).toHaveBeenLastCalledWith(false);
+    } finally {
+      if (original) Object.defineProperty(proto, 'clientHeight', original);
+      else delete (proto as unknown as Record<string, unknown>)['clientHeight'];
+    }
   });
 
   it('offers "Jump to latest" after scrolling up and hides it again', async () => {

@@ -1,5 +1,7 @@
-import { Fragment, useCallback, useEffect, useState } from 'react';
-import { SubtitleTermsEditor } from './SubtitleTermsEditor';
+import { Skeleton } from './ui/Skeleton';
+import { useCallback, useEffect, useState } from 'react';
+import { CheckIcon, CloseIcon, DownloadIcon, MicIcon, TrashIcon } from './Icons';
+import { IconButton } from './IconButton';
 import type {
   SubtitleModelEntry,
   SubtitleModelId,
@@ -10,14 +12,7 @@ import type {
 /** The part of the subtitles bridge this page uses (tests pass a fake). */
 export type SubtitleModelApi = Pick<
   SubtitlesApi,
-  | 'listModels'
-  | 'selectModel'
-  | 'downloadModel'
-  | 'cancelDownload'
-  | 'removeModel'
-  | 'onModelInfo'
-  | 'getTerms'
-  | 'setTerms'
+  'listModels' | 'downloadModel' | 'cancelDownload' | 'removeModel' | 'onModelInfo'
 >;
 
 /** 1536000 -> "1.5 MB". */
@@ -34,7 +29,7 @@ export function formatBytes(bytes: number): string {
 }
 
 const BADGE: Record<SubtitleModelEntry['state'], string> = {
-  missing: 'Not installed',
+  missing: 'Not downloaded',
   downloading: 'Downloading',
   ready: 'Ready',
   error: 'Error',
@@ -56,7 +51,7 @@ function ProgressBar({ entry }: { entry: SubtitleModelEntry }) {
         aria-valuemax={100}
         aria-valuenow={percent}
         aria-valuetext={`${percent}%`}
-        className="h-2 overflow-hidden rounded-full border border-line bg-bg"
+        className="h-1.5 overflow-hidden rounded-full row-glass"
       >
         <div
           className="h-full origin-left rounded-full bg-accent transition-transform"
@@ -76,10 +71,8 @@ function ProgressBar({ entry }: { entry: SubtitleModelEntry }) {
 
 interface CardProps {
   entry: SubtitleModelEntry;
-  selected: boolean;
   anyDownloading: boolean;
   subtitlesRunning: boolean;
-  onSelect(): void;
   onDownload(): void;
   onCancel(): void;
   onRemove(): void;
@@ -87,10 +80,8 @@ interface CardProps {
 
 function ModelCard({
   entry,
-  selected,
   anyDownloading,
   subtitlesRunning,
-  onSelect,
   onDownload,
   onCancel,
   onRemove,
@@ -99,138 +90,106 @@ function ModelCard({
   const downloading = entry.state === 'downloading';
   const ready = entry.state === 'ready';
   const failed = entry.state === 'error';
-  const inUse = selected && subtitlesRunning;
-  const canRemove = entry.installed && !downloading && !anyDownloading && !inUse;
-  const needsDownload = !entry.installed;
+  const canRemove = entry.installed && !downloading && !anyDownloading && !subtitlesRunning;
+  const title = TITLE[entry.id];
 
   return (
     <div
-      role="radio"
-      aria-checked={selected}
-      aria-label={TITLE[entry.id]}
-      tabIndex={selected ? 0 : -1}
+      role="group"
+      aria-label={title}
       data-model={entry.id}
-      onClick={onSelect}
-      onKeyDown={(e) => {
-        if (e.target === e.currentTarget && (e.key === ' ' || e.key === 'Enter')) {
-          e.preventDefault();
-          onSelect();
-        }
-      }}
-      className={`grid cursor-pointer gap-2 rounded-field border p-3 shadow-inset focus-visible:outline-2 focus-visible:outline-accent ${selected ? 'border-accent bg-bg' : 'border-line bg-bg/50'}`}
+      className="grid gap-2 row-glass rounded-field p-3"
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 items-start gap-2">
-          <span
-            aria-hidden
-            className={`mt-1 size-3.5 shrink-0 rounded-full border-2 ${selected ? 'border-accent bg-accent' : 'border-muted'}`}
-          />
-          <div className="min-w-0">
-            <p className="text-sm font-medium">
-              {TITLE[entry.id]}
-              {entry.id === 'parakeet-110m' && (
-                <span className="pill ml-2 text-accent">Recommended</span>
-              )}
-            </p>
-            <p className="text-xs text-muted">{entry.description}</p>
-          </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <span
+          aria-hidden
+          className="grid size-8 shrink-0 place-items-center rounded-full bg-white/10 text-accent [&_svg]:size-4"
+        >
+          <MicIcon />
+        </span>
+        <div className="min-w-48 flex-1">
+          <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
+            {title}
+            <span className="pill-glass text-muted">{entry.downloadMb} MB</span>
+          </p>
+          <p className="text-xs text-muted">{entry.description}</p>
         </div>
         <span
-          className={`pill shrink-0 whitespace-nowrap ${ready ? 'text-accent' : failed ? 'border-warn text-warn' : 'text-muted'}`}
+          className={`pill-glass shrink-0 whitespace-nowrap ${ready ? 'text-accent' : failed ? 'border-warn text-warn' : 'text-muted'}`}
         >
           <span aria-hidden className="dot bg-current" />
           {BADGE[entry.state]}
         </span>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {downloading ? (
+            <IconButton label="Cancel" onClick={onCancel}>
+              <CloseIcon />
+            </IconButton>
+          ) : !ready ? (
+            <IconButton
+              label={`${failed ? 'Retry' : 'Download'} ${title}`}
+              tone="primary"
+              disabled={anyDownloading}
+              onClick={onDownload}
+            >
+              <DownloadIcon />
+            </IconButton>
+          ) : null}
+          {entry.installed && !confirming && (
+            <IconButton
+              label={`Remove ${title}`}
+              tone="danger"
+              disabled={!canRemove}
+              onClick={() => setConfirming(true)}
+            >
+              <TrashIcon />
+            </IconButton>
+          )}
+        </div>
       </div>
-
-      <p className="text-xs text-muted">
-        Download {entry.downloadMb} MB · about +{entry.approxExtraMemoryMb} MB while subtitles are
-        on
-      </p>
-
-      {selected && needsDownload && !ready && !downloading && (
-        <p className="text-xs">
-          Will download first ({entry.downloadMb} MB) when you turn subtitles on.
-        </p>
-      )}
 
       {downloading && <ProgressBar entry={entry} />}
 
       {failed && (
-        <p role="alert" className="text-xs text-warn">
+        <p role="alert" className="alert-glass alert-glass-warn px-3 py-2 text-xs">
           The download failed. Check your internet connection and try again.
         </p>
       )}
 
-      {/* Buttons stop the click reaching the card, so they never change the selection. */}
-      <div className="flex flex-wrap items-center gap-2" onClick={(e) => e.stopPropagation()}>
-        {downloading ? (
-          <button type="button" onClick={onCancel} className="btn btn-secondary">
-            Cancel
-          </button>
-        ) : !ready ? (
-          <button
-            type="button"
-            onClick={onDownload}
-            disabled={anyDownloading}
-            aria-label={`${failed ? 'Retry' : selected && needsDownload ? 'Download now' : 'Download'} ${TITLE[entry.id]}`}
-            className={`btn ${selected && needsDownload ? 'btn-primary' : 'btn-secondary'}`}
-          >
-            {failed ? 'Retry' : selected && needsDownload ? 'Download now' : 'Download'}
-          </button>
-        ) : null}
-        {entry.installed && !confirming && (
-          <button
-            type="button"
-            disabled={!canRemove}
-            onClick={() => setConfirming(true)}
-            aria-label={`Remove ${TITLE[entry.id]}`}
-            className="btn btn-secondary"
-          >
-            Remove
-          </button>
-        )}
+      <p className="text-xs text-muted">
+        About +{entry.approxExtraMemoryMb} MB of memory while subtitles are on.
         {entry.installed && !canRemove && !confirming && (
-          <span className="text-xs text-muted">
-            {downloading || anyDownloading ? 'Wait for the download to end.' : 'In use now.'}
-          </span>
+          <> {downloading || anyDownloading ? 'Wait for the download to end.' : 'In use now.'}</>
         )}
-      </div>
+      </p>
 
       {confirming && (
         <div
           role="alertdialog"
-          aria-label={`Remove ${TITLE[entry.id]}?`}
-          className="grid gap-2 rounded-field border border-line p-3"
-          onClick={(e) => e.stopPropagation()}
+          aria-label={`Remove ${title}?`}
+          className="flex flex-wrap items-center gap-2 row-glass rounded-field p-2"
         >
-          <p className="text-sm">Remove this model from this PC? You can download it again.</p>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setConfirming(false);
-                onRemove();
-              }}
-              className="btn btn-danger"
-            >
-              Yes, remove
-            </button>
-            <button
-              type="button"
-              onClick={() => setConfirming(false)}
-              className="btn btn-secondary"
-            >
-              Keep it
-            </button>
-          </div>
+          <p className="min-w-0 flex-1 text-sm">Remove this model from this PC?</p>
+          <IconButton
+            label="Yes, remove"
+            tone="danger"
+            onClick={() => {
+              setConfirming(false);
+              onRemove();
+            }}
+          >
+            <CheckIcon />
+          </IconButton>
+          <IconButton label="Keep it" onClick={() => setConfirming(false)}>
+            <CloseIcon />
+          </IconButton>
         </div>
       )}
     </div>
   );
 }
 
-/** Settings page "Subtitles": choose the speech model; download and remove the files. */
+/** The local speech model panel, shown inside the "On this PC" engine card. */
 export function SubtitleModelSettings({
   api,
   subtitlesRunning,
@@ -270,60 +229,38 @@ export function SubtitleModelSettings({
 
   if (!state) {
     return failed ? (
-      <p role="alert" className="text-sm text-warn">
+      <p role="alert" className="alert-glass alert-glass-warn p-3 text-sm">
         {failed}
       </p>
     ) : (
-      <p className="text-muted">Loading…</p>
+      <Skeleton label="Loading" />
     );
   }
 
   const anyDownloading = state.models.some((m) => m.state === 'downloading');
-  const choose = (id: SubtitleModelId) => {
-    if (id === state.selected) return;
-    void run(() => api.selectModel(id), 'Could not save your choice. Try again.');
-  };
 
   return (
-    <>
-      <p className="text-sm text-muted">
-        Subtitles are made on this PC. Models are downloaded once.{' '}
-        {subtitlesRunning
-          ? 'Applies next time you turn subtitles on.'
-          : 'Your choice applies the next time subtitles start.'}
-      </p>
-
+    <div className="grid gap-2">
       {failed && (
-        <p role="alert" className="rounded-field border border-danger/50 bg-danger/10 p-3 text-sm">
+        <p role="alert" className="alert-glass p-3 text-sm">
           {failed}
         </p>
       )}
-
-      <div role="radiogroup" aria-label="Subtitle model" className="grid gap-2">
-        {state.models.map((entry) => (
-          <Fragment key={entry.id}>
-            <ModelCard
-              entry={entry}
-              selected={entry.id === state.selected}
-              anyDownloading={anyDownloading}
-              subtitlesRunning={subtitlesRunning}
-              onSelect={() => choose(entry.id)}
-              onDownload={() =>
-                void run(
-                  () => api.downloadModel(entry.id),
-                  'Could not start the download. Try again.',
-                )
-              }
-              onCancel={() => void run(() => api.cancelDownload(), 'Could not cancel. Try again.')}
-              onRemove={() =>
-                void run(() => api.removeModel(entry.id), 'Could not remove the model. Try again.')
-              }
-            />
-          </Fragment>
-        ))}
-      </div>
-
-      <SubtitleTermsEditor api={api} />
-    </>
+      {state.models.map((entry) => (
+        <ModelCard
+          key={entry.id}
+          entry={entry}
+          anyDownloading={anyDownloading}
+          subtitlesRunning={subtitlesRunning}
+          onDownload={() =>
+            void run(() => api.downloadModel(entry.id), 'Could not start the download. Try again.')
+          }
+          onCancel={() => void run(() => api.cancelDownload(), 'Could not cancel. Try again.')}
+          onRemove={() =>
+            void run(() => api.removeModel(entry.id), 'Could not remove the model. Try again.')
+          }
+        />
+      ))}
+    </div>
   );
 }

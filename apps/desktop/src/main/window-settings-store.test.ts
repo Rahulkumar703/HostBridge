@@ -12,8 +12,6 @@ import {
   saveKeyEnabled,
   loadOpacity,
   loadSubtitleModel,
-  loadSubtitleTerms,
-  saveSubtitleTerms,
   saveAlwaysOnTop,
   saveOpacity,
   saveSubtitleModel,
@@ -135,15 +133,5 @@ describe('window settings store', () => {
     expect(await loadCaptureHidden(file)).toBe(true);
     await writeFile(file, '{"captureHidden":"no"}', 'utf8');
     expect(await loadCaptureHidden(file)).toBe(true);
-  });
-
-  it('persists subtitle terms, defaults to an empty list, rejects invalid data', async () => {
-    expect(await loadSubtitleTerms(file)).toEqual([]);
-    await saveSubtitleTerms(file, ['Kafka', 'Vite']);
-    expect(await loadSubtitleTerms(file)).toEqual(['Kafka', 'Vite']);
-    await expect(saveSubtitleTerms(file, Array(201).fill('a'))).rejects.toThrow();
-    await expect(saveSubtitleTerms(file, ['x'.repeat(61)])).rejects.toThrow();
-    await writeFile(file, '{"subtitleUserTerms":"nope"}', 'utf8');
-    expect(await loadSubtitleTerms(file)).toEqual([]);
   });
 });

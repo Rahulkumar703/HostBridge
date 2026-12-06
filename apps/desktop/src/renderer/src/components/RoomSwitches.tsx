@@ -1,48 +1,9 @@
-import { useEffect, useId, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { RoomsApi } from '../api/roomsClient';
 import type { ChatSource } from './chatSource';
+import { Toggle } from './ui/Toggle';
 
 const noopSubscribe = () => () => undefined;
-
-interface SwitchProps {
-  label: string;
-  help: string;
-  checked: boolean;
-  disabled: boolean;
-  onChange(next: boolean): void;
-}
-
-function Switch({ label, help, checked, disabled, onChange }: SwitchProps) {
-  const id = useId();
-  return (
-    <div className="flex items-start justify-between gap-2">
-      <div className="min-w-0">
-        <p id={`${id}-label`} className="text-sm font-medium">
-          {label}
-        </p>
-        <p id={`${id}-help`} className="text-xs text-muted">
-          {help}
-        </p>
-      </div>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        aria-labelledby={`${id}-label`}
-        aria-describedby={`${id}-help`}
-        disabled={disabled}
-        onClick={() => onChange(!checked)}
-        className={`mt-0.5 flex h-6 shrink-0 items-center gap-1 rounded-full border px-1.5 text-xs font-semibold transition disabled:opacity-50 ${
-          checked
-            ? 'border-transparent bg-accent text-accent-ink'
-            : 'border-line bg-surface-2 text-muted'
-        }`}
-      >
-        {checked ? 'On' : 'Off'}
-      </button>
-    </div>
-  );
-}
 
 interface RoomSwitchesProps {
   code: string;
@@ -107,19 +68,19 @@ export function RoomSwitches({ code, rooms, getAccessToken, chat }: RoomSwitches
   }
 
   return (
-    <div className="grid gap-2 rounded-field border border-line bg-surface p-2.5">
-      <Switch
+    <div className="row-glass grid gap-1 rounded-field px-2.5 py-1">
+      <Toggle
         label="Lock room"
-        help="Nobody new can join, except you."
+        description="Nobody new can join, except you."
         checked={locked}
         disabled={busy}
         onChange={(next) =>
           void change(next, setLocked, locked, (token) => rooms.setRoomLocked(code, next, token))
         }
       />
-      <Switch
+      <Toggle
         label="Close chat"
-        help="Only you can send messages."
+        description="Only you can send messages."
         checked={closed}
         disabled={busy}
         onChange={(next) =>
@@ -127,7 +88,7 @@ export function RoomSwitches({ code, rooms, getAccessToken, chat }: RoomSwitches
         }
       />
       {error && (
-        <p role="alert" className="text-xs text-warn">
+        <p role="alert" className="alert-glass alert-glass-warn px-3 py-2 text-xs">
           Could not change that. Check your connection, then try again.
         </p>
       )}

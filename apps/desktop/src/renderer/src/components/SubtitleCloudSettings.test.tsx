@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { SubtitleCloudState, SubtitleKeyView } from '@hostbridge/shared';
+import {
+  SUBTITLE_CLOUD_FREE_CREDIT_USD,
+  type SubtitleCloudState,
+  type SubtitleKeyView,
+} from '@hostbridge/shared';
 import { formatSeconds, SubtitleCloudSettings } from './SubtitleCloudSettings';
 
 afterEach(cleanup);
@@ -23,7 +27,6 @@ function setup(state: SubtitleCloudState) {
     addKey: vi.fn(async () => undefined),
     renameKey: vi.fn(async () => undefined),
     removeKey: vi.fn(async () => undefined),
-    moveKey: vi.fn(async () => undefined),
     recheckKeys: vi.fn(async () => undefined),
     onCloudState: vi.fn((cb: (s: SubtitleCloudState) => void) => {
       push = cb;
@@ -96,36 +99,79 @@ describe('cloud subtitle settings', () => {
     const main = screen.getByLabelText('Key Main');
     expect(main.textContent).toContain('abcd');
     expect(main.textContent).toContain('in use now');
-    expect(main.textContent).toContain('counted by HostBridge on this PC only');
     expect(main.textContent).toContain('1 h 0 min');
-    expect(main.textContent).toContain('about $0.45 (estimate');
+    expect(main.textContent).toContain('≈ $0.45');
+    expect(main.textContent).toContain('Speech');
+    expect(main.textContent).toContain('Billed');
+    expect(main.textContent).toContain('Cost');
     const spare = screen.getByLabelText('Key Spare');
     expect(spare.textContent).toContain('Used up');
     expect(spare.textContent).toContain('No credit left');
+    expect(screen.getByText(/counted by HostBridge on this PC only/)).toBeTruthy();
     expect(screen.getByText(/does not report remaining credit/)).toBeTruthy();
   });
 
-  it('renames, reorders, and removes only after a confirmation', async () => {
+  it('renames a key', async () => {
     const { api } = setup({
       ...base,
       keys: [key('id-000001', 'First'), key('id-000002', 'Second')],
     });
     await screen.findByLabelText('Key First');
-    expect(
-      (screen.getByRole('button', { name: 'Move First up' }) as HTMLButtonElement).disabled,
-    ).toBe(true);
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Move First down' })));
-    expect(api.moveKey).toHaveBeenCalledWith('id-000001', 'down');
-
+    expect(screen.queryByRole('button', { name: /Move .* (up|down)/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Rename Second' }));
     fireEvent.change(screen.getByLabelText('Name for Second'), { target: { value: 'Backup' } });
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save' })));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save name' })));
     expect(api.renameKey).toHaveBeenCalledWith('id-000002', 'Backup');
+  });
 
+  it('removes a key only after a confirmation, and "Keep it" cancels', async () => {
+    const { api } = setup({ ...base, keys: [key('id-000001', 'First')] });
+    await screen.findByLabelText('Key First');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove First' }));
+    expect(screen.getByRole('alertdialog', { name: 'Remove First?' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep it' }));
+    expect(screen.queryByRole('alertdialog', { name: 'Remove First?' })).toBeNull();
+    expect(api.removeKey).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Remove First' }));
     expect(api.removeKey).not.toHaveBeenCalled();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Yes, remove' })));
     expect(api.removeKey).toHaveBeenCalledWith('id-000001');
+  });
+
+  it('shows the credit meter with the used share', async () => {
+    setup({ ...base, keys: [key('id-000001', 'Main')] });
+    const meter = await screen.findByRole('meter');
+    const expected = Math.round((0.45 / SUBTITLE_CLOUD_FREE_CREDIT_USD) * 100);
+    expect(meter.getAttribute('aria-valuenow')).toBe(String(expected));
+    expect(meter.getAttribute('aria-valuemin')).toBe('0');
+    expect(meter.getAttribute('aria-valuemax')).toBe('100');
+  });
+
+  it('says "No use yet this month." and hides the stats when usage is zero', async () => {
+    setup({
+      ...base,
+      keys: [
+        key('id-000001', 'New', {
+          usage: { month: '2026-12', audioSeconds: 0, billedSeconds: 0, estimatedUsd: 0 },
+        }),
+      ],
+    });
+    const row = await screen.findByLabelText('Key New');
+    expect(row.textContent).toContain('No use yet this month.');
+    expect(row.textContent).not.toContain('Billed');
+    expect(screen.getByRole('meter').getAttribute('aria-valuenow')).toBe('0');
+  });
+
+  it('offers "Try used-up keys again" only when a key is not ready', async () => {
+    const ready = setup({ ...base, keys: [key('id-000001', 'A')] });
+    await screen.findByLabelText('Key A');
+    expect(screen.queryByRole('button', { name: 'Try used-up keys again' })).toBeNull();
+    cleanup();
+    const t = setup({ ...base, keys: [key('id-000001', 'A', { state: 'exhausted' })] });
+    const retry = await screen.findByRole('button', { name: 'Try used-up keys again' });
+    await act(async () => fireEvent.click(retry));
+    expect(t.api.recheckKeys).toHaveBeenCalled();
+    expect(ready.api.recheckKeys).not.toHaveBeenCalled();
   });
 
   it('blocks adding when the PC cannot encrypt, and shows an error when saving fails', async () => {

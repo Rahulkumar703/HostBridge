@@ -42,7 +42,6 @@ import {
   subtitleModelsStateSchema,
   subtitleTextSchema,
   subtitleListeningSchema,
-  subtitleUserTermsSchema,
   subtitlePcmMessageSchema,
   type HostBridgeApi,
   type SubtitleStatus,
@@ -137,11 +136,6 @@ const subtitles: HostBridgeApi['subtitles'] = {
     return () => {
       listeningListeners.delete(listener);
     };
-  },
-  getTerms: async () =>
-    subtitleUserTermsSchema.parse(await ipcRenderer.invoke(IPC.subtitlesGetTerms)),
-  setTerms: async (terms) => {
-    await ipcRenderer.invoke(IPC.subtitlesSetTerms, subtitleUserTermsSchema.parse(terms));
   },
   listModels: async () =>
     subtitleModelsStateSchema.parse(await ipcRenderer.invoke(IPC.subtitlesListModels)),

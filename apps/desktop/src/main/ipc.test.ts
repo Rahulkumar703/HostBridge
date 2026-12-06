@@ -179,8 +179,6 @@ describe('IPC handlers', () => {
       IPC.subtitlesCancelDownload,
       IPC.subtitlesRemoveModel,
       IPC.subtitlesModelInfo,
-      IPC.subtitlesGetTerms,
-      IPC.subtitlesSetTerms,
       IPC.subtitlesGetCloudState,
       IPC.subtitlesSetEngine,
       IPC.subtitlesAddKey,

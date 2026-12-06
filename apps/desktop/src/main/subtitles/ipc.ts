@@ -15,7 +15,6 @@ import {
   subtitleKeyRenameSchema,
   subtitleSetEngineSchema,
   subtitleModelIdSchema,
-  subtitleUserTermsSchema,
 } from '@hostbridge/shared';
 import { join } from 'node:path';
 import { net } from 'electron';
@@ -25,10 +24,8 @@ import { createSubtitleService, type SubtitleService, type WorkerHandle } from '
 import {
   loadSubtitleEngine,
   loadSubtitleModel,
-  loadSubtitleTerms,
   saveSubtitleEngine,
   saveSubtitleModel,
-  saveSubtitleTerms,
 } from '../window-settings-store';
 import { createKeyManager } from './key-store';
 import { mintToken } from './cloud-token';
@@ -90,8 +87,6 @@ export function registerSubtitleIpc(
     })),
     loadSelected: () => loadSubtitleModel(settingsFile),
     saveSelected: (id) => saveSubtitleModel(settingsFile, id),
-    loadTerms: () => loadSubtitleTerms(settingsFile),
-    saveTerms: (terms) => saveSubtitleTerms(settingsFile, terms),
     // The removed streaming model's folder (fixed name under our own models folder).
     cleanupLegacy: async () => {
       for (const dir of LEGACY_DIRS) {
@@ -149,10 +144,6 @@ export function registerSubtitleIpc(
   });
   handle(win, IPC.subtitlesRemoveModel, subtitleModelIdSchema, async (id) => {
     await service.removeModel(id);
-  });
-  handle(win, IPC.subtitlesGetTerms, noPayloadSchema, () => service.getTerms());
-  handle(win, IPC.subtitlesSetTerms, subtitleUserTermsSchema, async (terms) => {
-    await service.setTerms(terms);
   });
   const cloudState = async () => ({ engine: await service.getEngine(), ...(await keys.state()) });
   const pushCloudState = (): void => {

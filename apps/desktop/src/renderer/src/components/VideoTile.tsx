@@ -13,7 +13,7 @@ function RemoveControl({ name, onRemove }: { name: string; onRemove(): void }) {
         onClick={() => setConfirming(true)}
         aria-label={`Remove ${name}`}
         title="Remove from the room"
-        className="absolute right-2 bottom-2 z-10 rounded-full bg-scrim/70 px-2.5 py-1 text-xs font-semibold text-danger opacity-0 backdrop-blur transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
+        className="absolute right-2 bottom-2 z-10 pill-glass !gap-0 !px-2.5 !py-1 text-xs font-semibold text-danger opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
       >
         Remove
       </button>
@@ -42,7 +42,7 @@ function RemoveControl({ name, onRemove }: { name: string; onRemove(): void }) {
           type="button"
           autoFocus
           onClick={() => setConfirming(false)}
-          className="btn btn-secondary px-3 py-1 text-xs"
+          className="btn-secondary-glass px-3 py-1 text-xs"
         >
           Keep
         </button>
@@ -70,7 +70,7 @@ function PinButton({
       aria-pressed={pinned}
       aria-label={pinned ? `Unpin ${name}` : `Pin ${name}`}
       title={pinned ? 'Unpin' : 'Pin to the big tile'}
-      className={`absolute top-2 right-12 z-10 grid h-9 w-9 place-items-center rounded-full backdrop-blur transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 ${pinned ? 'bg-accent text-accent-ink opacity-100' : 'bg-scrim/60 text-fg opacity-0'}`}
+      className={`absolute top-2 right-12 z-10 !h-9 !w-9 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 ${pinned ? 'ctl-glass-on opacity-100' : 'ctl-glass opacity-0'}`}
     >
       <PinIcon off={pinned} />
     </button>
@@ -84,7 +84,7 @@ function ExpandButton({ maximized, onToggle }: { maximized: boolean; onToggle():
       onClick={onToggle}
       aria-label={maximized ? 'Exit full window' : 'Full window'}
       title={maximized ? 'Exit full window' : 'Full window'}
-      className="absolute top-2 right-2 z-10 grid h-9 w-9 place-items-center rounded-full bg-scrim/60 text-fg opacity-0 backdrop-blur transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
+      className="ctl-glass absolute top-2 right-2 z-10 !h-9 !w-9 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
     >
       <ExpandIcon shrink={maximized} />
     </button>
@@ -170,7 +170,7 @@ function VideoTileView({
     <figure
       ref={figureRef}
       aria-label={label}
-      className={`group card overflow-hidden rounded-tile ${maximized ? MAXIMIZED : `relative ${compact ? 'aspect-video w-full shrink-0' : 'h-full min-h-0 w-full'}`}`}
+      className={`group tile-glass overflow-hidden rounded-tile ${maximized ? MAXIMIZED : `relative ${compact ? 'aspect-video w-full shrink-0' : 'h-full min-h-0 w-full'}`}`}
     >
       {track ? (
         <video
@@ -178,23 +178,20 @@ function VideoTileView({
           autoPlay
           playsInline
           muted={participant.isLocal}
-          className={`h-full w-full object-cover ${participant.isLocal ? '-scale-x-100' : ''}`}
+          className={`h-full w-full bg-video object-contain ${participant.isLocal ? '-scale-x-100' : ''}`}
         />
       ) : (
         <div className="flex h-full items-center justify-center" aria-hidden>
           <span
-            className={`grid place-items-center rounded-full bg-accent font-semibold text-accent-ink shadow-glow ${compact ? 'h-12 w-12 text-xl' : 'h-24 w-24 text-4xl'}`}
+            className={`grid place-items-center gold-glass rounded-full font-semibold text-accent-ink ${compact ? 'h-12 w-12 text-xl' : 'h-24 w-24 text-4xl'}`}
           >
             {participant.name.slice(0, 1).toUpperCase()}
           </span>
         </div>
       )}
       {participant.connectionLost && (
-        <div
-          role="status"
-          className="absolute inset-0 z-[8] grid place-items-center bg-scrim/50 backdrop-blur-md"
-        >
-          <span className="pill border-warn text-warn">Reconnecting…</span>
+        <div role="status" className="absolute inset-0 z-[8] grid place-items-center bg-scrim/70">
+          <span className="pill-glass border-warn text-warn">Reconnecting…</span>
         </div>
       )}
       {canShare && onToggleShare && !maximized && (
@@ -211,7 +208,7 @@ function VideoTileView({
           />
           <span
             aria-hidden
-            className={`pointer-events-none absolute top-2 left-2 z-[6] flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-semibold ${watching ? 'bg-accent text-accent-ink' : 'bg-scrim/70 text-accent'}`}
+            className={`pointer-events-none absolute top-2 left-2 z-[6] flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-semibold ${watching ? 'gold-glass text-accent-ink' : 'bg-scrim/70 text-accent'}`}
           >
             <ScreenIcon />
             {compact ? '' : watching ? 'Showing' : 'Sharing'}
@@ -233,7 +230,7 @@ function VideoTileView({
       )}
       {!hideLabel && (
         <figcaption
-          className={`absolute rounded-full bg-scrim/60 font-medium backdrop-blur ${compact ? 'bottom-2 left-2 max-w-[calc(100%-1rem)] truncate px-2 py-0.5 text-xs' : 'bottom-3 left-3 px-3 py-1 text-sm'}`}
+          className={`pill-glass absolute font-medium ${compact ? 'bottom-2 left-2 block max-w-[calc(100%-1rem)] truncate !px-2 !py-0.5 text-xs' : 'bottom-3 left-3 !px-3 !py-1 text-sm'}`}
         >
           {participant.name}
           {/* "(you)" is its own styled element, so another person cannot fake it with their name. */}
@@ -319,9 +316,15 @@ function ShareTileView({
     <figure
       ref={figureRef}
       aria-label={`Screen share of ${participant.name}`}
-      className={`group card overflow-hidden rounded-tile ${maximized ? MAXIMIZED : 'relative h-full min-h-0 w-full'}`}
+      className={`group tile-glass overflow-hidden rounded-tile ${maximized ? MAXIMIZED : 'relative h-full min-h-0 w-full'}`}
     >
-      <video ref={videoRef} autoPlay playsInline muted className={`h-full w-full object-contain`} />
+      <video
+        ref={videoRef}
+        autoPlay
+        playsInline
+        muted
+        className="h-full w-full bg-video object-contain"
+      />
       {soundTrack && (
         <audio
           ref={soundRef}
@@ -334,7 +337,7 @@ function ShareTileView({
         <ExpandButton maximized={maximized} onToggle={() => onToggleMaximize(participant.id)} />
       )}
       <figcaption
-        className={`absolute bottom-3 left-3 flex items-center gap-3 rounded-full bg-scrim/60 px-3 py-1 text-sm backdrop-blur transition-opacity duration-300 focus-within:opacity-100 ${showControls ? 'opacity-100' : 'opacity-0'}`}
+        className={`pill-glass absolute bottom-3 left-3 !gap-3 !px-3 !py-1 text-sm transition-opacity duration-300 focus-within:opacity-100 ${showControls ? 'opacity-100' : 'opacity-0'}`}
       >
         {participant.name}&apos;s screen
         <button

@@ -6,7 +6,10 @@ import { AuthSession } from './auth/authSession';
 import { CallSession } from './realtime/callSession';
 import { createLiveKitRoom } from './realtime/livekitRoom';
 import { fetchToken } from './realtime/tokenClient';
+import { getGlass, setGlass } from './hooks/useGlass';
 import './index.css';
+
+setGlass(getGlass());
 
 const container = document.getElementById('root');
 if (!container) throw new Error('Missing #root element');

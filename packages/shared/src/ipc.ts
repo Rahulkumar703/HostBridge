@@ -53,8 +53,6 @@ export const IPC = {
   subtitlesCancelDownload: 'subtitles:cancelDownload',
   subtitlesRemoveModel: 'subtitles:removeModel',
   subtitlesModelInfo: 'subtitles:modelInfo',
-  subtitlesGetTerms: 'subtitles:getTerms',
-  subtitlesSetTerms: 'subtitles:setTerms',
   subtitlesGetCloudState: 'subtitles:getCloudState',
   subtitlesSetEngine: 'subtitles:setEngine',
   subtitlesAddKey: 'subtitles:addKey',

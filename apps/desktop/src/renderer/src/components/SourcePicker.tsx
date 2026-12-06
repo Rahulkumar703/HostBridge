@@ -1,3 +1,5 @@
+import { Skeleton } from './ui/Skeleton';
+import { Toggle } from './ui/Toggle';
 import { useEffect, useRef, useState } from 'react';
 import type { CaptureSource } from '@hostbridge/shared';
 import { useDialog } from '../hooks/useDialog';
@@ -98,28 +100,30 @@ export function SourcePicker({ onChosen, onClose }: SourcePickerProps) {
       role="dialog"
       aria-modal="true"
       aria-label="Choose what to share"
-      className="fixed inset-x-0 top-9 bottom-0 z-50 grid place-items-center bg-scrim/70 p-3 backdrop-blur-sm sm:p-6"
+      className="fixed inset-x-0 top-9 bottom-0 z-50 grid place-items-center bg-scrim/70 p-3 sm:p-6"
     >
-      <div className="card grid max-h-full w-full max-w-3xl animate-rise gap-4 overflow-y-auto p-4 [scrollbar-width:none] sm:p-6">
+      <div className="glass-strong grid max-h-full rounded-card w-full max-w-3xl animate-rise gap-4 overflow-y-auto p-4 [scrollbar-width:none] sm:p-6">
         <div className="flex items-center justify-between gap-4">
           <div>
             <p className="eyebrow">Share</p>
             <h3 className="text-2xl font-semibold tracking-tight">Choose what to share</h3>
           </div>
-          <button type="button" onClick={onClose} className="btn btn-secondary" data-autofocus>
+          <button
+            type="button"
+            onClick={onClose}
+            className="btn btn-secondary-glass"
+            data-autofocus
+          >
             Cancel
           </button>
         </div>
         {failed && (
-          <p
-            role="alert"
-            className="rounded-field border border-danger/50 bg-danger/10 p-3 text-sm"
-          >
+          <p role="alert" className="alert-glass p-3 text-sm">
             Could not start sharing. Close this and try again.
           </p>
         )}
         {sources === null && !failed && (
-          <p className="text-muted">Looking for screens and windows…</p>
+          <Skeleton label="Looking for screens and windows" rows={2} rowClass="h-24" />
         )}
         <div className="flex items-center justify-between gap-2">
           <div
@@ -138,7 +142,7 @@ export function SourcePicker({ onChosen, onClose }: SourcePickerProps) {
                 tabIndex={tab === item.id ? 0 : -1}
                 aria-controls="share-tab-panel"
                 onClick={() => setTab(item.id)}
-                className={`rounded-field px-4 py-2 transition ${tab === item.id ? 'bg-surface-2 font-semibold text-accent shadow-raised' : 'text-muted hover:text-fg'}`}
+                className={`rounded-field px-4 py-2 transition ${tab === item.id ? 'row-glass font-semibold text-accent' : 'text-muted hover:text-fg'}`}
               >
                 {item.label}
               </button>
@@ -151,35 +155,24 @@ export function SourcePicker({ onChosen, onClose }: SourcePickerProps) {
               setNoPreviews(false);
               setReload((n) => n + 1);
             }}
-            className="btn btn-secondary px-4 py-1.5"
+            className="btn btn-secondary-glass px-4 py-1.5"
           >
             Refresh
           </button>
         </div>
-        <div className="flex items-center justify-between gap-6 rounded-field border border-line bg-bg p-3 shadow-inset">
-          <div>
-            <p className="font-medium">Share computer sound</p>
-            <p className="text-sm text-muted">Everyone watching hears what plays on this PC.</p>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={withAudio}
-            aria-label="Share computer sound"
-            onClick={() => setWithAudio((on) => !on)}
-            className={`relative h-7 w-12 shrink-0 rounded-full border transition ${withAudio ? 'border-transparent bg-accent' : 'border-line bg-surface-2'}`}
-          >
-            <span
-              aria-hidden
-              className={`absolute top-0.5 h-5.5 w-5.5 rounded-full transition-all ${withAudio ? 'left-6 bg-accent-ink' : 'left-0.5 bg-muted'}`}
-            />
-          </button>
+        <div className="row-glass rounded-field px-3">
+          <Toggle
+            label="Share computer sound"
+            description="Everyone watching hears what plays on this PC."
+            checked={withAudio}
+            onChange={setWithAudio}
+          />
         </div>
         {tab === 'window' && noPreviews && shown.length > 0 && (
-          <p className="rounded-field border border-line bg-bg p-3 text-sm text-muted">
+          <p className="row-glass rounded-field p-3 text-sm text-muted">
             Window previews are not available right now, but you can still pick a window by its
             name. If two HostBridge windows are open on this PC, turn off “Hide from screen capture”
-            in the other one (Settings, Privacy), then press Refresh.
+            in the other one (Settings, Window, Privacy), then press Refresh.
           </p>
         )}
         {shown.length === 0 && sources !== null && (
@@ -196,12 +189,12 @@ export function SourcePicker({ onChosen, onClose }: SourcePickerProps) {
               <button
                 type="button"
                 onClick={() => void choose(source.id)}
-                className="group grid w-full gap-2 rounded-field border border-line bg-bg p-2 text-left transition hover:border-accent"
+                className="group grid w-full gap-2 row-glass rounded-field p-2 text-left transition hover:border-accent"
               >
                 <img
                   src={source.thumbnail}
                   alt=""
-                  className="aspect-video w-full rounded-lg bg-surface-2 object-cover"
+                  className="aspect-video w-full rounded-lg bg-white/10 object-cover"
                 />
                 <span className="truncate px-1 text-sm">{source.name}</span>
               </button>

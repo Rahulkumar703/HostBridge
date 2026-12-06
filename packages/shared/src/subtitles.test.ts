@@ -5,7 +5,6 @@ import {
   SUBTITLE_MODEL_IDS,
   subtitleListeningSchema,
   subtitleModelIdSchema,
-  subtitleUserTermsSchema,
   subtitlePcmMessageSchema,
   subtitleStatusSchema,
   subtitleTextSchema,
@@ -59,13 +58,5 @@ describe('subtitle schemas', () => {
     expect(
       subtitleTextSchema.safeParse({ type: 'listening', sourceId: 'a', speaking: true }).success,
     ).toBe(false);
-  });
-
-  it('limits user terms to 200 items of 60 characters', () => {
-    expect(subtitleUserTermsSchema.safeParse(['Kafka']).success).toBe(true);
-    expect(subtitleUserTermsSchema.safeParse(Array(200).fill('a')).success).toBe(true);
-    expect(subtitleUserTermsSchema.safeParse(Array(201).fill('a')).success).toBe(false);
-    expect(subtitleUserTermsSchema.safeParse(['x'.repeat(61)]).success).toBe(false);
-    expect(subtitleUserTermsSchema.safeParse([1]).success).toBe(false);
   });
 });

@@ -74,7 +74,7 @@ export function UpdateSettings({ version, inCall }: { version: string; inCall: b
       ) : status.state !== 'disabled' ? (
         <button
           type="button"
-          className="btn btn-secondary"
+          className="btn-secondary-glass"
           disabled={busy}
           onClick={() => run(updates.check)}
         >

@@ -1,3 +1,4 @@
+import { Skeleton } from './components/ui/Skeleton';
 import {
   lazy,
   Suspense,
@@ -40,10 +41,11 @@ import {
   LogoMark,
   ShieldIcon,
   UsersIcon,
+  LogInIcon,
   VideoPlusIcon,
 } from './components/Icons';
 import { isStaged } from './components/layout';
-import type { SettingsTab } from './components/SettingsDialog';
+import type { SettingsOpenTab } from './components/SettingsDialog';
 import { describeError } from './realtime/errorMessages';
 import { useAutoHideError } from './hooks/useAutoHideError';
 import type { CallSessionApi } from './realtime/callSession';
@@ -54,7 +56,7 @@ const SettingsDialog = lazy(() =>
   import('./components/SettingsDialog').then((m) => ({ default: m.SettingsDialog })),
 );
 
-const alertClass = 'mt-6 max-w-xl rounded-field border border-danger/50 bg-danger/10 p-4 text-sm';
+const alertClass = 'mt-6 max-w-xl alert-glass p-4 text-sm';
 
 interface AppProps {
   session: CallSessionApi;
@@ -111,7 +113,7 @@ export default function App({ session, auth, rooms }: AppProps) {
       .catch(() => undefined);
   }, []);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<SettingsTab>('audio');
+  const [settingsTab, setSettingsTab] = useState<SettingsOpenTab>('audio');
   const [roomLimit, setRoomLimit] = useState(false);
   /** Turning click-through on was refused (its key is not available, or the window is hidden). */
   const [clickThroughRefused, setClickThroughRefused] = useState(false);
@@ -168,6 +170,7 @@ export default function App({ session, auth, rooms }: AppProps) {
   const participantsRef = useRef(state.participants);
   participantsRef.current = state.participants;
   const subtitleNameOf = useCallback((sourceId: string) => {
+    if (sourceKind(sourceId) === 'ai') return 'AI';
     const person = participantsRef.current.find((p) => p.id === sourceParticipantId(sourceId));
     const name = person?.name ?? 'Guest';
     return sourceKind(sourceId) === 'share' ? `${name} (screen sound)` : name;
@@ -409,7 +412,7 @@ export default function App({ session, auth, rooms }: AppProps) {
                   title={
                     info.contentProtection ? 'Hidden from screen share' : 'Visible in screen share'
                   }
-                  className={`pill gap-1.5 px-2.5 py-1 text-xs ${info.contentProtection ? 'text-ok' : 'text-danger'}`}
+                  className={`pill-glass gap-1.5 px-2.5 py-1 text-xs ${info.contentProtection ? 'text-ok' : 'text-danger'}`}
                 >
                   <ShieldIcon off={!info.contentProtection} />
                   <span className="min-[900px]:hidden">
@@ -433,7 +436,7 @@ export default function App({ session, auth, rooms }: AppProps) {
                       ? 'Unlock view (show buttons on hover again)'
                       : 'Lock view (hide buttons)'
                   }
-                  className={`ctl h-11 w-11 ${locked ? 'ctl-on' : ''}`}
+                  className={`h-11 w-11 ${locked ? 'ctl-glass-on' : 'ctl-glass'}`}
                 >
                   <LockIcon open={!locked} />
                 </button>
@@ -454,7 +457,7 @@ export default function App({ session, auth, rooms }: AppProps) {
                       ? 'Hide participants'
                       : 'Show participants'
                   }
-                  className={`ctl h-11 w-11 ${participantsOpen && sidebarTab === 'people' ? 'ctl-on' : ''}`}
+                  className={`h-11 w-11 ${participantsOpen && sidebarTab === 'people' ? 'ctl-glass-on' : 'ctl-glass'}`}
                 >
                   <UsersIcon />
                 </button>
@@ -475,7 +478,7 @@ export default function App({ session, auth, rooms }: AppProps) {
                   }}
                   aria-label={`Signed in as ${account.user.displayName}`}
                   title={account.user.displayName}
-                  className="grid h-11 w-11 place-items-center rounded-full bg-accent text-lg font-semibold text-accent-ink shadow-glow"
+                  className="ctl-glass h-11 w-11 text-lg font-semibold text-accent"
                 >
                   {account.user.displayName.slice(0, 1).toUpperCase()}
                 </button>
@@ -488,7 +491,7 @@ export default function App({ session, auth, rooms }: AppProps) {
                   }}
                   aria-label="Settings"
                   title="Settings"
-                  className="ctl h-11 w-11"
+                  className="ctl-glass h-11 w-11"
                 >
                   <GearIcon />
                 </button>
@@ -518,7 +521,7 @@ export default function App({ session, auth, rooms }: AppProps) {
                     setSettingsTab('myrooms');
                     setSettingsOpen(true);
                   }}
-                  className="btn btn-secondary px-4 py-2"
+                  className="btn-secondary-glass px-4 py-2"
                 >
                   Open My rooms
                 </button>
@@ -527,9 +530,9 @@ export default function App({ session, auth, rooms }: AppProps) {
           )}
 
           {account.status === 'loading' ? (
-            <p role="status" className="mt-8 text-muted">
-              Checking your sign-in…
-            </p>
+            <div className="mt-8 max-w-xl">
+              <Skeleton label="Checking your sign-in…" rows={2} rowClass="h-16" />
+            </div>
           ) : inCall ? (
             <CallView
               state={state}
@@ -541,12 +544,13 @@ export default function App({ session, auth, rooms }: AppProps) {
               onPin={setPinnedId}
               locked={locked}
               subtitlesShown={subtitles.enabled}
-              subtitleBar={(codePill, controlsVisible) => (
+              subtitleBar={(codePill, _controlsVisible, onFullChange) => (
                 <SubtitleBar
                   subtitles={subtitles}
                   nameOf={subtitleNameOf}
                   codePill={codePill}
-                  className={`mt-2 transition-[margin] duration-300 ${controlsVisible ? 'mb-[4.75rem]' : 'mb-2'}`}
+                  onFullChange={onFullChange}
+                  className="mt-2"
                 />
               )}
               owner={
@@ -563,13 +567,13 @@ export default function App({ session, auth, rooms }: AppProps) {
               onLeave={() => void session.leave()}
             />
           ) : (
-            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-width:none]">
+            <div className="-m-2 flex min-h-0 flex-1 flex-col overflow-y-auto p-2 [scrollbar-width:none]">
               {account.status !== 'signedIn' && showAuth && (
                 <button
                   type="button"
                   onClick={() => setShowAuth(false)}
                   aria-label="Back to join a call"
-                  className="btn btn-secondary shrink-0 gap-2 self-start px-4 py-2"
+                  className="btn-secondary-glass shrink-0 gap-2 self-start px-4 py-2"
                 >
                   <BackIcon />
                   Back
@@ -598,7 +602,7 @@ export default function App({ session, auth, rooms }: AppProps) {
                       : 'Enter a room code as a guest, or sign in to create rooms.'}
                   </p>
                   {connecting && (
-                    <p role="status" className="pill text-muted">
+                    <p role="status" className="pill-glass text-muted">
                       Connecting…
                     </p>
                   )}
@@ -635,8 +639,9 @@ export default function App({ session, auth, rooms }: AppProps) {
                       <button
                         type="button"
                         onClick={() => setShowAuth(true)}
-                        className="btn btn-secondary w-full"
+                        className="btn-secondary-glass w-full [&_svg]:size-5"
                       >
+                        <LogInIcon />
                         Sign in to create rooms
                       </button>
                     </div>

@@ -11,6 +11,7 @@ import { useStableCallback } from '../hooks/useStableCallback';
 import { buildJoinLink, formatRoomCode } from '@hostbridge/shared';
 import type { RoomsApi } from '../api/roomsClient';
 import { RoomSwitches } from './RoomSwitches';
+import { Tooltip } from './ui/Tooltip';
 import { MAX_WATCHED_SHARES, type CallState, type ParticipantView } from '../realtime/types';
 import { describeStatus } from '../realtime/errorMessages';
 import {
@@ -28,6 +29,7 @@ import {
   CheckIcon,
   CopyIcon,
 } from './Icons';
+import { LensFilter } from './ui/LensFilter';
 import { CallSidebar, type SidebarTab } from './CallSidebar';
 import type { ChatSource } from './chatSource';
 import { FitCell } from './FitCell';
@@ -51,7 +53,11 @@ interface CallViewProps {
    * The subtitle panel: fixed height, in flow below the video row (the video shrinks for it).
    * It receives the room code pill to show in its header (null while the sidebar holds the code).
    */
-  subtitleBar?: (codePill: ReactNode, controlsVisible: boolean) => ReactNode;
+  subtitleBar?: (
+    codePill: ReactNode,
+    controlsVisible: boolean,
+    onFullChange: (full: boolean) => void,
+  ) => ReactNode;
   /** The panel is showing: the floating code pill moves into it, so it never needs its own row. */
   subtitlesShown?: boolean;
   /** Set only for the room's owner: the room switches and the Remove buttons. */
@@ -63,6 +69,8 @@ interface CallViewProps {
   onWatch(participantId: string): void;
   onUnwatch(participantId: string): void;
   onLeave(): void;
+  /** Optional: lets the side panel's own People / Chat tabs switch the tab. */
+  onSidebarTabChange?(tab: SidebarTab): void;
 }
 
 /** How many columns a grid of `count` tiles uses, so the tiles always fill the space. */
@@ -77,6 +85,9 @@ function columns(count: number): string {
 const SourcePicker = lazy(() =>
   import('./SourcePicker').then((module) => ({ default: module.SourcePicker })),
 );
+
+/** Call bar buttons are icon-only circles; the words live in a hover/focus tooltip and aria-label. */
+const CTL = 'short:h-10 short:w-10';
 
 /** How long the control bar stays after the last movement (milliseconds). */
 const CONTROLS_HIDE_MS = 3000;
@@ -100,9 +111,11 @@ export function CallView({
   onWatch,
   onUnwatch,
   onLeave,
+  onSidebarTabChange,
 }: CallViewProps) {
   const remote = state.participants.filter((participant) => !participant.isLocal);
   // Only the list of people with subtitles on: a chat message does not re-render the call.
+  const [subsFull, setSubsFull] = useState(false);
   const subtitleIds = useSyncExternalStore(chat.subscribe, () => chat.getSnapshot().subtitlesOn);
   const [picking, setPicking] = useState(false);
   /** Which tile fills the whole window: `cam:<id>` or `share:<id>`. */
@@ -198,7 +211,7 @@ export function CallView({
 
   /** The room code with its copy button (floating pill, or the row at the bottom of the sidebar). */
   const codePill = (extra: string) => (
-    <p className={`pill relative ${extra}`}>
+    <p className={`pill-glass relative ${extra}`}>
       <span className="contents">
         {/* Narrow window: the word is kept for screen readers only, so the pill stays short and
             never covers a tile's name label. */}
@@ -219,7 +232,7 @@ export function CallView({
       {copied && (
         <span
           aria-live="polite"
-          className="absolute right-0 bottom-full mb-2 animate-rise rounded-full bg-accent px-3 py-1 text-xs font-semibold text-accent-ink shadow-glow"
+          className="absolute right-0 bottom-full mb-2 animate-rise gold-glass rounded-full px-3 py-1 text-xs font-semibold text-accent-ink"
         >
           Copied
         </span>
@@ -246,7 +259,7 @@ export function CallView({
           />
         ) : null
       }
-      subtitlesShown={subtitlesShown}
+      onTabChange={onSidebarTabChange}
       roomCode={codePill(
         'w-full justify-between gap-1.5 px-3 whitespace-nowrap [&_.font-mono]:tracking-wide',
       )}
@@ -289,6 +302,11 @@ export function CallView({
     return () => clearTimeout(timer);
   }, [sharers]);
   const count = state.participants.length;
+  // The floating control bar floats over the bottom edge: room is kept only while it shows.
+  const rowPad = active && !subtitlesShown ? 'pb-24 short:pb-[4.5rem]' : '';
+  // Subtitles stretched over the whole call area: the tiles and sidebar are hidden (display:none),
+  // not unmounted, so every subscription and the RemoteAudio elements keep running.
+  const rowHide = subsFull && subtitlesShown ? 'hidden' : '';
 
   return (
     <section
@@ -312,15 +330,15 @@ export function CallView({
         // Blurs the whole call while this PC has no connection (the pill below says why).
         <div
           aria-hidden
-          className="pointer-events-none absolute inset-0 z-30 grid place-items-center bg-scrim/40 backdrop-blur-md"
+          className="pointer-events-none absolute inset-0 z-30 grid place-items-center bg-scrim/60"
         >
-          <span className="pill border-warn text-warn">Connecting…</span>
+          <span className="pill-glass border-warn text-warn">Connecting…</span>
         </div>
       )}
       {state.status !== 'connected' && (
         <p
           role="status"
-          className={`pill absolute top-1 right-1 z-40 ${state.status === 'reconnecting' ? 'border-warn text-warn' : 'text-muted'}`}
+          className={`pill-glass absolute top-1 right-1 z-40 ${state.status === 'reconnecting' ? 'border-warn text-warn' : 'text-muted'}`}
         >
           {describeStatus(state.status)}
         </p>
@@ -329,19 +347,19 @@ export function CallView({
       {notice && !locked && (
         <p
           aria-live="polite"
-          className="pill pointer-events-none absolute top-2 left-1/2 z-30 -translate-x-1/2 animate-rise"
+          className="glass pointer-events-none absolute top-2 left-1/2 rounded-full px-3.5 py-1.5 text-sm z-30 -translate-x-1/2 animate-rise"
         >
           {notice}
         </p>
       )}
 
-      {remote.length === 0 && (
+      {remote.length === 0 && !(subsFull && subtitlesShown) && (
         // In normal flow above the video row, so it can never cover a tile, the share card, the
         // sidebar or the control bar. It is the one status line unless a connection pill is shown.
         <p
           role={state.status === 'connected' ? 'status' : undefined}
           data-testid="waiting-note"
-          className="pill pointer-events-none mb-2 shrink-0 self-center text-muted"
+          className="pill-glass pointer-events-none mb-2 shrink-0 self-center text-muted"
         >
           Waiting for others to join…
         </p>
@@ -349,13 +367,16 @@ export function CallView({
 
       {staged ? (
         // Pinned stage on the left; people live in a collapsible sidebar on the right.
-        <div className="relative flex min-h-0 flex-1 gap-3">
+        <div
+          data-testid="video-row"
+          className={`relative flex min-h-0 flex-1 items-stretch gap-3 ${rowPad} ${rowHide}`}
+        >
           <div
             aria-label={watched.length === 0 && pinned ? 'Pinned person' : 'Pinned screen'}
             className={`grid min-h-0 min-w-0 flex-1 auto-rows-fr gap-3 ${columns(stageCount || 1)}`}
           >
             {watched.map((participant) => (
-              <FitCell key={participant.id}>
+              <FitCell fill key={participant.id}>
                 <ShareTile
                   participant={participant}
                   onUnwatch={unwatchStable}
@@ -367,7 +388,7 @@ export function CallView({
               </FitCell>
             ))}
             {pinned && (
-              <FitCell>
+              <FitCell fill>
                 <VideoTile
                   participant={pinned}
                   maximized={maxKey === `cam:${pinned.id}`}
@@ -386,10 +407,10 @@ export function CallView({
               // Bottom padding reserves the floating control bar's height, so the button always clears it.
               <div
                 data-testid="own-share-card"
-                className={`card grid min-h-0 place-items-center overflow-auto px-4 pt-2 text-center ${participantsOpen ? 'pb-24' : 'pb-24 max-[1000px]:pb-32'}`}
+                className={`row-glass rounded-card grid min-h-0 place-items-center overflow-auto px-4 pt-2 text-center ${participantsOpen ? 'pb-24' : 'pb-24 max-[1000px]:pb-32'}`}
               >
                 <div className="grid justify-items-center gap-2">
-                  <span className="grid h-10 w-10 place-items-center rounded-full bg-accent text-accent-ink shadow-glow">
+                  <span className="grid h-10 w-10 place-items-center gold-glass rounded-full text-accent-ink">
                     <ScreenIcon />
                   </span>
                   <p className="text-base font-semibold">Everyone can see your screen now</p>
@@ -404,10 +425,13 @@ export function CallView({
           {sidebar}
         </div>
       ) : (
-        <div className="relative flex min-h-0 flex-1 gap-3">
+        <div
+          data-testid="video-row"
+          className={`relative flex min-h-0 flex-1 items-stretch gap-3 ${rowPad} ${rowHide}`}
+        >
           <div className={`grid min-h-0 min-w-0 flex-1 auto-rows-fr gap-3 ${columns(count)}`}>
             {state.participants.map((participant) => (
-              <FitCell key={participant.id}>
+              <FitCell fill key={participant.id}>
                 <VideoTile
                   participant={participant}
                   maximized={maxKey === `cam:${participant.id}`}
@@ -431,68 +455,85 @@ export function CallView({
           ? codePill('shrink-0 gap-1.5 px-2 py-0.5 text-xs [&_.font-mono]:tracking-wide')
           : null,
         active,
+        setSubsFull,
       )}
       {remote.map((participant) => (
         <RemoteAudio key={participant.id} participant={participant} muted={soundMuted} />
       ))}
 
+      <LensFilter />
       {/* Floating control bar: shows on movement, hides when idle, takes no space of its own.
           The icons show their own state (gold = on, slashed = off). Keyboard focus keeps it open. */}
       <div
-        className={`pointer-events-none absolute inset-x-0 bottom-2 z-40 flex justify-center transition-opacity duration-300 focus-within:opacity-100 ${active ? 'opacity-100' : 'opacity-0'}`}
+        className={`pointer-events-none z-40 flex justify-center transition-opacity duration-300 focus-within:opacity-100 ${subtitlesShown && active ? 'relative shrink-0 pt-2 pb-1' : 'absolute inset-x-0 bottom-2'} ${active ? 'opacity-100' : 'opacity-0'}`}
       >
         <div
-          className={`card flex items-center gap-3 rounded-full px-4 py-2 ${active ? 'pointer-events-auto' : 'pointer-events-none focus-within:pointer-events-auto'}`}
+          role="toolbar"
+          aria-label="Call controls"
+          className={`glass-strong glass-lens flex items-center gap-4 rounded-full px-3 py-2 short:gap-2 short:py-1 ${active ? 'pointer-events-auto' : 'pointer-events-none focus-within:pointer-events-auto'}`}
         >
-          <button
-            type="button"
-            onClick={onToggleMicrophone}
-            aria-pressed={state.micEnabled}
-            aria-label={state.micEnabled ? 'Turn microphone off' : 'Turn microphone on'}
-            title={state.micEnabled ? 'Turn microphone off' : 'Turn microphone on'}
-            className={`ctl ${state.micEnabled ? 'ctl-on' : ''}`}
-          >
-            <MicIcon off={!state.micEnabled} />
-          </button>
-          <button
-            type="button"
-            onClick={() => setSoundMuted((current) => !current)}
-            aria-pressed={!soundMuted}
-            aria-label={soundMuted ? 'Unmute call sound' : 'Mute call sound'}
-            title={soundMuted ? 'Unmute call sound' : 'Mute call sound'}
-            className={`ctl ${soundMuted ? '' : 'ctl-on'}`}
-          >
-            <SpeakerIcon off={soundMuted} />
-          </button>
-          <button
-            type="button"
-            onClick={onToggleCamera}
-            aria-pressed={state.cameraEnabled}
-            aria-label={state.cameraEnabled ? 'Turn camera off' : 'Turn camera on'}
-            title={state.cameraEnabled ? 'Turn camera off' : 'Turn camera on'}
-            className={`ctl ${state.cameraEnabled ? 'ctl-on' : ''}`}
-          >
-            <CameraIcon off={!state.cameraEnabled} />
-          </button>
-          <button
-            type="button"
-            onClick={state.sharing ? onStopShare : () => setPicking(true)}
-            aria-pressed={state.sharing}
-            aria-label={state.sharing ? 'Stop sharing' : 'Share screen'}
-            title={state.sharing ? 'Stop sharing' : 'Share screen'}
-            className={`ctl ${state.sharing ? 'ctl-on' : ''}`}
-          >
-            <ScreenIcon off={state.sharing} />
-          </button>
-          <button
-            type="button"
-            onClick={onLeave}
-            aria-label="Leave"
-            title="Leave"
-            className="ctl ctl-end"
-          >
-            <PhoneDownIcon />
-          </button>
+          <div className="flex items-center gap-2">
+            <Tooltip id="tip-mic" label={state.micEnabled ? 'Mic on' : 'Mic off'}>
+              <button
+                type="button"
+                onClick={onToggleMicrophone}
+                aria-pressed={state.micEnabled}
+                aria-label={state.micEnabled ? 'Turn microphone off' : 'Turn microphone on'}
+                aria-describedby="tip-mic"
+                className={`${state.micEnabled ? 'ctl-glass-on' : 'ctl-glass'} ${CTL}`}
+              >
+                <MicIcon off={!state.micEnabled} />
+              </button>
+            </Tooltip>
+            <Tooltip id="tip-cam" label={state.cameraEnabled ? 'Camera on' : 'Camera off'}>
+              <button
+                type="button"
+                onClick={onToggleCamera}
+                aria-pressed={state.cameraEnabled}
+                aria-label={state.cameraEnabled ? 'Turn camera off' : 'Turn camera on'}
+                aria-describedby="tip-cam"
+                className={`${state.cameraEnabled ? 'ctl-glass-on' : 'ctl-glass'} ${CTL}`}
+              >
+                <CameraIcon off={!state.cameraEnabled} />
+              </button>
+            </Tooltip>
+            <Tooltip id="tip-share" label={state.sharing ? 'Sharing' : 'Share'}>
+              <button
+                type="button"
+                onClick={state.sharing ? onStopShare : () => setPicking(true)}
+                aria-pressed={state.sharing}
+                aria-label={state.sharing ? 'Stop sharing' : 'Share screen'}
+                aria-describedby="tip-share"
+                className={`${state.sharing ? 'ctl-glass-on' : 'ctl-glass'} ${CTL}`}
+              >
+                <ScreenIcon off={state.sharing} />
+              </button>
+            </Tooltip>
+            <Tooltip id="tip-sound" label={soundMuted ? 'Sound off' : 'Sound on'}>
+              <button
+                type="button"
+                onClick={() => setSoundMuted((current) => !current)}
+                aria-pressed={!soundMuted}
+                aria-label={soundMuted ? 'Unmute call sound' : 'Mute call sound'}
+                aria-describedby="tip-sound"
+                className={`${soundMuted ? 'ctl-glass' : 'ctl-glass-on'} ${CTL}`}
+              >
+                <SpeakerIcon off={soundMuted} />
+              </button>
+            </Tooltip>
+          </div>
+          <span aria-hidden className="h-8 w-px bg-line short:h-6" />
+          <Tooltip id="tip-leave" label="Leave">
+            <button
+              type="button"
+              onClick={onLeave}
+              aria-label="Leave"
+              aria-describedby="tip-leave"
+              className={`ctl-glass ctl-end ${CTL}`}
+            >
+              <PhoneDownIcon />
+            </button>
+          </Tooltip>
         </div>
       </div>
 

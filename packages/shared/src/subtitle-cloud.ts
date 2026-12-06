@@ -15,6 +15,8 @@ export const SUBTITLE_CLOUD_MODEL = 'universal-3-6-pro';
 /** List price per hour of open session, USD (AssemblyAI pricing page, checked 2026-12-06). */
 export const SUBTITLE_CLOUD_PRICE_PER_HOUR = 0.45;
 export const SUBTITLE_CLOUD_MAX_KEYS = 20;
+/** Credit a new AssemblyAI account gets (billing page, checked 2026-12-06); used for the usage bar. */
+export const SUBTITLE_CLOUD_FREE_CREDIT_USD = 50;
 
 /** The user's name for a key ("Account 3", "test"). Plain text. */
 export const subtitleKeyLabelSchema = z.string().trim().min(1).max(40);

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SubtitleModelEntry, SubtitleModelId, SubtitleModelsState } from '@hostbridge/shared';
 import { formatBytes, SubtitleModelSettings } from './SubtitleModelSettings';
@@ -38,14 +38,9 @@ function setup(first: SubtitleModelsState, running = false) {
   let current = first;
   const api = {
     listModels: vi.fn(async () => current),
-    selectModel: vi.fn(async (id: SubtitleModelId) => {
-      current = { ...current, selected: id };
-    }),
     downloadModel: vi.fn(async () => undefined),
     cancelDownload: vi.fn(async () => undefined),
     removeModel: vi.fn(async () => undefined),
-    getTerms: vi.fn(async () => ['Kubernetes']),
-    setTerms: vi.fn(async () => undefined),
     onModelInfo: (cb: (s: SubtitleModelsState) => void) => {
       push = cb;
       return () => undefined;
@@ -61,38 +56,33 @@ function setup(first: SubtitleModelsState, running = false) {
   };
 }
 
-const card = (name: RegExp) => screen.getByRole('radio', { name });
 afterEach(cleanup);
 
-describe('Subtitles model chooser', () => {
+describe('Subtitles model panel', () => {
   it('formats sizes', () => {
     expect(formatBytes(0)).toBe('0 MB');
     expect(formatBytes(52_428_800)).toBe('50.0 MB');
   });
 
-  it('shows one card with size, memory and status', async () => {
+  it('shows one card with name, size, description and status', async () => {
     setup(initial());
-    await screen.findByRole('radiogroup', { name: 'Subtitle model' });
-    expect(screen.getAllByRole('radio')).toHaveLength(1);
-    expect(card(/110M/).getAttribute('aria-checked')).toBe('true');
-    expect(within(card(/110M/)).getByText('Recommended')).toBeTruthy();
-    expect(within(card(/110M/)).getByText('Not installed')).toBeTruthy();
-    expect(
-      within(card(/110M/)).getByText(/120 MB · about \+200 MB while subtitles are on/),
-    ).toBeTruthy();
+    const group = await screen.findByRole('group', { name: 'Parakeet 110M' });
+    expect(within(group).getByText('120 MB')).toBeTruthy();
+    expect(within(group).getByText('About parakeet-110m')).toBeTruthy();
+    expect(within(group).getByText('Not downloaded')).toBeTruthy();
+    expect(within(group).getByText(/about \+200 MB/i)).toBeTruthy();
   });
 
-  it('shows the download note for the missing selected model and downloads it', async () => {
+  it('downloads the model from the icon button', async () => {
     const { api } = setup(initial());
-    await screen.findAllByRole('radio');
-    expect(await screen.findByText(/Will download first \(120 MB\)/)).toBeTruthy();
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: /Download now/ })));
+    const button = await screen.findByRole('button', { name: 'Download Parakeet 110M' });
+    await act(async () => fireEvent.click(button));
     expect(api.downloadModel).toHaveBeenCalledWith('parakeet-110m');
   });
 
   it('shows progress for one card and can cancel', async () => {
     const { api, send } = setup(initial());
-    await screen.findAllByRole('radio');
+    await screen.findByRole('group', { name: 'Parakeet 110M' });
     await send(
       initial({
         'parakeet-110m': {
@@ -114,40 +104,18 @@ describe('Subtitles model chooser', () => {
   it('asks before removing and cannot remove the model in use', async () => {
     const ready = { 'parakeet-110m': { state: 'ready' as const, installed: true } };
     const first = setup(initial(ready));
-    await screen.findAllByRole('radio');
+    await screen.findByRole('group', { name: 'Parakeet 110M' });
     fireEvent.click(screen.getByRole('button', { name: /Remove Parakeet 110M/ }));
     expect(first.api.removeModel).not.toHaveBeenCalled();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Yes, remove' })));
     expect(first.api.removeModel).toHaveBeenCalledWith('parakeet-110m');
     cleanup();
     setup(initial(ready), true);
-    await screen.findAllByRole('radio');
+    await screen.findByRole('group', { name: 'Parakeet 110M' });
     expect(
       (screen.getByRole('button', { name: /Remove Parakeet 110M/ }) as HTMLButtonElement).disabled,
     ).toBe(true);
-    expect(
-      screen.getByText('Applies next time you turn subtitles on.', { exact: false }),
-    ).toBeTruthy();
-  });
-
-  it('loads, validates and saves technical words', async () => {
-    const { api } = setup(initial());
-    const box = (await screen.findByLabelText(/spell right/)) as HTMLTextAreaElement;
-    await waitFor(() => expect(box.value).toBe('Kubernetes'));
-    fireEvent.change(box, { target: { value: ' useEffect \n\nKubernetes\nkubernetes\n' } });
-    expect(screen.getByText('2 of 200 words')).toBeTruthy();
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save words' })));
-    expect(api.setTerms).toHaveBeenCalledWith(['useEffect', 'Kubernetes']);
-    expect(screen.getByText('Saved')).toBeTruthy();
-    fireEvent.change(box, { target: { value: 'x'.repeat(61) } });
-    expect(screen.getByRole('alert').textContent).toMatch(/at most 60/);
-    expect((screen.getByRole('button', { name: 'Save words' }) as HTMLButtonElement).disabled).toBe(
-      true,
-    );
-    fireEvent.change(box, {
-      target: { value: Array.from({ length: 201 }, (_, i) => `w${i}`).join('\n') },
-    });
-    expect(screen.getByRole('alert').textContent).toMatch(/at most 200/);
+    expect(screen.getByText(/In use now\./)).toBeTruthy();
   });
 
   it('shows an error with Retry and no raw detail', async () => {

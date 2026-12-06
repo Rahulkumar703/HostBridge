@@ -55,13 +55,6 @@ export const subtitleListeningSchema = z.object({
 });
 export type SubtitleListening = z.infer<typeof subtitleListeningSchema>;
 
-/** Words the user wants recognised and spelled right (names, tools). Stored in the settings file. */
-export const SUBTITLE_MAX_USER_TERMS = 200;
-export const SUBTITLE_MAX_USER_TERM_LENGTH = 60;
-export const subtitleUserTermsSchema = z
-  .array(z.string().max(SUBTITLE_MAX_USER_TERM_LENGTH))
-  .max(SUBTITLE_MAX_USER_TERMS);
-
 export const subtitleStatusSchema = z.discriminatedUnion('state', [
   z.object({ state: z.literal('off') }),
   z.object({ state: z.literal('downloading'), percent: z.number().min(0).max(100) }),
@@ -135,10 +128,6 @@ export interface SubtitlesApi extends SubtitleCloudApi {
   onText(listener: (text: SubtitleText) => void): () => void;
   /** Speech started or ended for a source (a lightweight 'listening' signal). */
   onListening(listener: (event: SubtitleListening) => void): () => void;
-  /** The user's own terms (hotwords and spelling). */
-  getTerms(): Promise<string[]>;
-  /** Saves the terms; they apply to the next phrase, no restart. */
-  setTerms(terms: string[]): Promise<void>;
   /** All models and the selected one. Does not start recognition. */
   listModels(): Promise<SubtitleModelsState>;
   /** Saves the choice; takes effect when subtitles next start. Rejects unknown ids. */

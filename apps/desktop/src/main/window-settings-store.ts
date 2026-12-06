@@ -10,7 +10,6 @@ import {
   subtitleEngineSchema,
   DEFAULT_SUBTITLE_ENGINE,
   subtitleModelIdSchema,
-  subtitleUserTermsSchema,
   type KeyEnabled,
   type SubtitleEngine,
   type SubtitleModelId,
@@ -94,16 +93,6 @@ export async function loadCaptureHidden(file: string): Promise<boolean> {
 
 export const saveCaptureHidden = (file: string, hidden: boolean): Promise<void> =>
   saveKey(file, 'captureHidden', hidden);
-
-/** The user's own subtitle terms; an empty list if there are none or they are not valid. */
-export async function loadSubtitleTerms(file: string): Promise<string[]> {
-  const parsed = subtitleUserTermsSchema.safeParse((await readAll(file))['subtitleUserTerms']);
-  return parsed.success ? parsed.data : [];
-}
-
-export async function saveSubtitleTerms(file: string, terms: string[]): Promise<void> {
-  await saveKey(file, 'subtitleUserTerms', subtitleUserTermsSchema.parse(terms));
-}
 
 /** Changes one key, keeping the others. Writes to a temporary file, then renames it over the real one. */
 async function saveKey(file: string, key: string, value: unknown): Promise<void> {

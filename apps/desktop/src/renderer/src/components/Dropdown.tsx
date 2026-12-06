@@ -129,7 +129,7 @@ export function Dropdown({ label, value, options, onChange }: DropdownProps) {
         aria-labelledby={`${labelId} ${buttonId}`}
         aria-activedescendant={open ? `${listId}-${active}` : undefined}
         onClick={() => (open ? setOpen(false) : openList())}
-        className="field flex items-center justify-between gap-3 text-left"
+        className="field-glass flex items-center justify-between gap-3 text-left"
       >
         <span className="truncate">{selected?.label ?? ''}</span>
         <Chevron open={open} />
@@ -139,7 +139,7 @@ export function Dropdown({ label, value, options, onChange }: DropdownProps) {
           id={listId}
           role="listbox"
           aria-labelledby={labelId}
-          className="card absolute top-full right-0 left-0 z-50 mt-2 max-h-56 overflow-y-auto p-1.5 [scrollbar-width:none]"
+          className="glass-popover absolute top-full right-0 left-0 z-50 mt-2 max-h-56 overflow-y-auto p-1.5 [scrollbar-width:none]"
         >
           {options.map((option, index) => (
             <li
@@ -149,7 +149,7 @@ export function Dropdown({ label, value, options, onChange }: DropdownProps) {
               aria-selected={option.id === value}
               onMouseEnter={() => setActive(index)}
               onClick={() => choose(index)}
-              className={`flex cursor-pointer items-center justify-between gap-3 rounded-field px-3 py-2 ${index === active ? 'bg-surface-2' : ''} ${option.id === value ? 'text-accent' : ''}`}
+              className={`flex cursor-pointer items-center justify-between gap-3 rounded-field px-3 py-2 ${index === active ? 'bg-white/10' : ''} ${option.id === value ? 'text-accent' : ''}`}
             >
               <span className="truncate">{option.label}</span>
               {option.id === value && <span aria-hidden>✓</span>}

@@ -52,7 +52,7 @@ function Row({ item, ownerIdentity }: { item: ChatItem; ownerIdentity: string | 
           {role && <span className="sr-only">, {role.toLowerCase()}</span>}
         </span>
         {role && (
-          <span aria-hidden className="rounded-full border border-line px-1.5 text-[0.65rem]">
+          <span aria-hidden className="pill-glass !gap-0 !px-1.5 !py-0 text-[0.65rem]">
             {role}
           </span>
         )}
@@ -60,7 +60,7 @@ function Row({ item, ownerIdentity }: { item: ChatItem; ownerIdentity: string | 
       </span>
       <p
         className={`max-w-full rounded-field border px-3 py-1.5 text-sm break-words whitespace-pre-wrap ${
-          item.isLocal ? 'border-accent/50 bg-accent/15' : 'border-line bg-surface-2'
+          item.isLocal ? 'border-accent/50 bg-accent/15' : 'row-glass'
         } ${item.failed ? 'border-danger/60' : ''}`}
       >
         {item.text}
@@ -147,7 +147,7 @@ function ChatPanelImpl({ chat, header, isOwner = false }: ChatPanelProps) {
         role="log"
         aria-live="polite"
         aria-label="Chat messages"
-        className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1 [scrollbar-width:thin]"
+        className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-1.5 py-1 [scrollbar-width:thin]"
       >
         {items.length === 0 && <li className="m-auto text-sm text-muted">No messages yet.</li>}
         {items.map((item) => (
@@ -173,7 +173,7 @@ function ChatPanelImpl({ chat, header, isOwner = false }: ChatPanelProps) {
               aria-label="Message everyone"
               disabled={blocked}
               placeholder="Message everyone"
-              className="field min-w-0 flex-1 resize-none px-3 py-2 text-sm"
+              className="field-glass min-w-0 flex-1 resize-none px-3 py-2 text-sm"
             />
             <>
               <EmojiPicker onPick={insert} disabled={blocked} />
@@ -183,7 +183,7 @@ function ChatPanelImpl({ chat, header, isOwner = false }: ChatPanelProps) {
                 disabled={blocked || text.trim() === ''}
                 aria-label="Send message"
                 title="Send message"
-                className="ctl ctl-on h-9 w-9 disabled:opacity-40"
+                className="ctl-glass-on h-9 w-9 disabled:opacity-40"
               >
                 <SendIcon />
               </button>

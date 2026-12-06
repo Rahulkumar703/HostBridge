@@ -51,6 +51,54 @@
   --shadow-inset: inset 0 2px 6px rgb(0 0 0 / 0.65), inset 0 -1px 0 rgb(255 255 255 / 0.04);
   --shadow-glow: 0 8px 24px -6px rgb(232 201 135 / 0.45), inset 0 1px 0 rgb(255 255 255 / 0.5);
 
+  /* Glass layer (docs/development/DESIGN_SYSTEM.md section 7). */
+  --glass-bg: rgb(34 34 42 / 0.38);
+  --glass-bg-strong: rgb(26 26 33 / 0.52);
+  --glass-bg-nav: rgb(20 20 26 / 0.4);
+  --glass-border: rgb(255 255 255 / 0.05);
+  --glass-highlight: rgb(255 255 255 / 0.1);
+  --blur-sm: 12px;
+  --blur-md: 24px;
+  --shadow-glass: 0 12px 32px -8px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.35);
+  /* Liquid glass: layered drop shadow (contact, mid, wide ambient). */
+  --shadow-glass-drop:
+    0 1px 1px rgb(0 0 0 / 0.25), 0 8px 32px rgb(0 0 0 / 0.35), 0 24px 48px -12px rgb(0 0 0 / 0.4);
+  --shadow-glass-drop-pressed: 0 1px 1px rgb(0 0 0 / 0.25), 0 4px 14px rgb(0 0 0 / 0.3);
+  /* Lit rim: cool bright top-left, warm dim bottom-right, tight + wide pairs, plus a hairline. */
+  --shadow-glass-rim:
+    inset 2px 2px 8px rgb(195 218 255 / 0.08), inset 10px 10px 28px rgb(153 192 255 / 0.04),
+    inset -2px -2px 10px rgb(247 255 226 / 0.04), inset -10px -10px 28px rgb(229 253 190 / 0.03),
+    inset 0 0 0 1px rgb(255 255 255 / 0.02);
+  /* Round shapes: tighter, brighter pairs so the whole edge reads as a water drop. */
+  --shadow-glass-rim-round:
+    inset 1.5px 1.5px 6px rgb(205 225 255 / 0.13), inset 6px 6px 14px rgb(153 192 255 / 0.06),
+    inset -1.5px -1.5px 7px rgb(247 255 226 / 0.07), inset -6px -6px 14px rgb(229 253 190 / 0.05),
+    inset 0 0 0 1px rgb(255 255 255 / 0.03);
+  --shadow-glass-rim-pressed:
+    inset 1px 1px 3px rgb(195 218 255 / 0.14), inset -1px -1px 3px rgb(247 255 226 / 0.07),
+    inset 0 0 0 1px rgb(255 255 255 / 0.08);
+  --glass-sheen: radial-gradient(120% 80% at 10% 0%, rgb(255 255 255 / 0.07), transparent 55%);
+  --glass-specular: linear-gradient(
+    135deg,
+    rgb(255 255 255 / 0.12),
+    rgb(255 255 255 / 0.02) 40%,
+    rgb(255 255 255 / 0.01) 60%,
+    rgb(255 255 255 / 0.06)
+  );
+  --glass-dot: radial-gradient(closest-side, rgb(255 255 255 / 0.6), transparent);
+  --glass-filter: blur(18px) saturate(160%);
+  /* Active (gold) glass: translucent gold gel with a lit rim, a gloss and a warm glow. */
+  --accent-glass: linear-gradient(180deg, rgb(246 222 168 / 0.92), rgb(205 160 80 / 0.8));
+  --accent-glass-border: rgb(255 240 200 / 0.3);
+  --shadow-accent-glass:
+    inset 2px 2px 6px rgb(255 244 214 / 0.5), inset -2px -2px 8px rgb(150 100 30 / 0.3),
+    0 1px 1px rgb(0 0 0 / 0.25), 0 8px 22px -4px rgb(232 201 135 / 0.3),
+    0 14px 28px -10px rgb(0 0 0 / 0.45);
+  --shadow-accent-glass-pressed:
+    inset 1px 1px 4px rgb(255 244 214 / 0.28), inset -1px -1px 4px rgb(150 100 30 / 0.25),
+    0 1px 1px rgb(0 0 0 / 0.25), 0 3px 8px -2px rgb(232 201 135 / 0.25);
+  --accent-gloss: linear-gradient(180deg, rgb(255 255 255 / 0.28), transparent 50%);
+
   --animate-rise: rise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
   --animate-pulse-ring: pulse-ring 1.8s ease-out infinite;
 
@@ -88,8 +136,10 @@
 
   body {
     background-image:
-      radial-gradient(60rem 40rem at 85% -10%, rgb(232 201 135 / 0.07), transparent 60%),
-      radial-gradient(50rem 30rem at -10% 110%, rgb(255 255 255 / 0.04), transparent 60%);
+      radial-gradient(48rem 36rem at 82% 12%, rgb(232 201 135 / 0.42), transparent 68%),
+      radial-gradient(46rem 36rem at 12% 88%, rgb(30 170 180 / 0.4), transparent 68%),
+      radial-gradient(40rem 30rem at 30% 30%, rgb(140 100 230 / 0.3), transparent 68%),
+      radial-gradient(40rem 30rem at 85% 90%, rgb(70 90 220 / 0.32), transparent 68%);
     background-attachment: fixed;
   }
 
@@ -132,8 +182,10 @@
 
   /* The one main action and "on" state: gold. */
   .btn-primary {
-    @apply bg-accent text-accent-ink shadow-glow hover:brightness-110;
-    background-image: linear-gradient(180deg, var(--color-accent), var(--color-accent-deep));
+    @apply text-accent-ink hover:brightness-110;
+    background-image: var(--accent-glass);
+    border: 1px solid var(--accent-glass-border);
+    box-shadow: var(--shadow-accent-glass);
   }
 
   /* Quiet action and "off" state: raised dark. */
@@ -150,11 +202,10 @@
     @apply grid h-14 w-14 place-items-center rounded-full border border-line bg-surface-2 text-fg shadow-raised transition duration-150 hover:bg-line active:translate-y-px;
   }
   .ctl-on {
-    @apply border-transparent bg-accent text-accent-ink shadow-glow hover:bg-accent hover:brightness-110;
-    background-image: linear-gradient(180deg, var(--color-accent), var(--color-accent-deep));
-  }
-  .ctl-end {
-    @apply w-20 border-transparent bg-danger text-bg hover:bg-danger hover:brightness-110;
+    @apply text-accent-ink hover:brightness-110;
+    background-image: var(--accent-glass);
+    border-color: var(--accent-glass-border);
+    box-shadow: var(--shadow-accent-glass);
   }
 
   .pill {
@@ -163,6 +214,329 @@
 
   .dot {
     @apply inline-block h-2 w-2 rounded-full;
+  }
+
+  /* Glass: translucent chrome over the static background. Never on video tiles. */
+  .glass,
+  .titlebar-glass {
+    background-color: var(--glass-bg);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--shadow-glass-rim), var(--shadow-glass-drop);
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
+  }
+  .glass-strong {
+    background-color: var(--glass-bg-strong);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--shadow-glass-rim), var(--shadow-glass-drop);
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
+  }
+  .glass-nav {
+    background-color: var(--glass-bg-nav);
+  }
+  /* Popovers, menus, listboxes and tooltips: denser tint so text stays readable over content.
+     Never on video tiles. */
+  .glass-popover {
+    background-color: rgb(22 22 29 / 0.93);
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius-field);
+    box-shadow: var(--shadow-glass-rim), var(--shadow-glass-drop);
+    -webkit-backdrop-filter: blur(var(--blur-md)) saturate(160%);
+    backdrop-filter: blur(var(--blur-md)) saturate(160%);
+  }
+  /* The emoji picker floats over busy video and chat, so it blurs more than other popovers. */
+  .glass-popover.emoji-blur {
+    -webkit-backdrop-filter: blur(40px) saturate(180%);
+    backdrop-filter: blur(40px) saturate(180%);
+  }
+  /* Small glass key cap for shortcuts (no blur). */
+  .kbd-glass {
+    @apply rounded-lg border px-2 py-0.5 font-mono text-sm;
+    background-color: rgb(255 255 255 / 0.08);
+    border-color: var(--glass-border);
+    box-shadow: var(--shadow-glass-rim-pressed);
+  }
+  /* Error / warning message: red (or amber) tinted glass with the same rim and drop as the rest. */
+  .alert-glass {
+    border-radius: var(--radius-field);
+    border: 1px solid rgb(255 107 107 / 0.35);
+    background-image: linear-gradient(180deg, rgb(255 255 255 / 0.06), transparent 60%);
+    background-color: rgb(120 28 28 / 0.28);
+    box-shadow:
+      var(--shadow-glass-rim),
+      0 8px 20px -8px rgb(0 0 0 / 0.5);
+    -webkit-backdrop-filter: blur(var(--blur-sm, 8px));
+    backdrop-filter: blur(var(--blur-sm, 8px));
+  }
+  .alert-glass-warn {
+    border-color: rgb(245 190 80 / 0.35);
+    background-color: rgb(120 80 10 / 0.25);
+  }
+  html[data-glass='off'] .alert-glass {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background-color: var(--color-surface);
+  }
+  /* Loading placeholder: a glass slab with a slow light sweep. No blur (cheap), still when the
+     user asks for reduced motion. */
+  .skeleton-glass {
+    border-radius: var(--radius-field);
+    border: 1px solid var(--glass-border);
+    background-color: rgb(255 255 255 / 0.05);
+    background-image: linear-gradient(
+      100deg,
+      transparent 30%,
+      rgb(255 255 255 / 0.1) 50%,
+      transparent 70%
+    );
+    background-size: 220% 100%;
+    box-shadow: var(--shadow-glass-rim);
+    animation: skeleton-sweep 1.6s ease-in-out infinite;
+  }
+  @keyframes skeleton-sweep {
+    from {
+      background-position: 120% 0;
+    }
+    to {
+      background-position: -120% 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .skeleton-glass {
+      animation: none;
+    }
+  }
+  .titlebar-glass {
+    border-left-color: transparent;
+    box-shadow: inset 0 -1px 0 rgb(255 255 255 / 0.1);
+  }
+  /* Specular edge lit from the top-left: a gradient ring (mask keeps only the 1.5px border). */
+  .glass,
+  .glass-strong,
+  .glass-popover,
+  .pill-glass,
+  .ctl-glass,
+  .btn-secondary-glass,
+  .tile-glass {
+    position: relative;
+  }
+  :is(
+    .glass,
+    .glass-strong,
+    .glass-popover,
+    .pill-glass,
+    .ctl-glass,
+    .btn-secondary-glass,
+    .tile-glass
+  )::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    padding: 1px;
+    border-radius: inherit;
+    background: var(--glass-specular);
+    -webkit-mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    pointer-events: none;
+  }
+  /* Plain gold glass surface for chips, tabs and avatars (no pseudo-elements). */
+  .gold-glass {
+    background-image: var(--accent-gloss), var(--accent-glass);
+    box-shadow:
+      var(--shadow-accent-glass),
+      inset 0 0 0 1px rgb(255 240 200 / 0.18);
+  }
+  /* Gold glass: same lit-edge idea, plus a top gloss. No backdrop blur (small, many on screen). */
+  .btn-primary,
+  .ctl-on,
+  .ctl-glass-on {
+    position: relative;
+  }
+  :is(.btn-primary, .ctl-on, .ctl-glass-on)::after {
+    content: '';
+    position: absolute;
+    inset: 1px;
+    border-radius: inherit;
+    background: var(--accent-gloss);
+    pointer-events: none;
+  }
+  /* Curved sheen on the large panels only. */
+  :is(.glass, .glass-strong)::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--glass-sheen);
+    pointer-events: none;
+  }
+  /* Water-drop highlight: a small bright specular arc at the top-left of round shapes. */
+  :is(.ctl-glass, .pill-glass)::after {
+    content: '';
+    position: absolute;
+    top: 12%;
+    left: 16%;
+    width: 34%;
+    height: 18%;
+    border-radius: 50%;
+    background: var(--glass-dot);
+    opacity: 0.3;
+    pointer-events: none;
+  }
+  .pill-glass::after {
+    width: 18%;
+    left: 10%;
+    top: 14%;
+    height: 22%;
+    opacity: 0.35;
+  }
+  /* Refraction (call bar only, one element): remove the class to drop it. */
+  .glass-lens {
+    -webkit-backdrop-filter: url(#hb-lens) blur(18px) saturate(160%);
+    backdrop-filter: url(#hb-lens) blur(18px) saturate(160%);
+  }
+  .field-glass {
+    @apply w-full rounded-field border px-4 py-3.5 short:py-2 text-fg shadow-inset transition-colors placeholder:text-muted/70 focus:border-accent;
+    background-color: rgb(0 0 0 / 0.25);
+    border-color: var(--glass-border);
+  }
+  .pill-glass {
+    @apply inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-sm;
+    background-color: var(--glass-bg);
+    border-color: var(--glass-border);
+    box-shadow: var(--shadow-glass-rim-round), var(--shadow-glass-drop);
+  }
+  .ctl-glass {
+    @apply grid h-14 w-14 place-items-center rounded-full border text-fg transition duration-150 hover:bg-line active:translate-y-px;
+    background-color: var(--glass-bg);
+    border-color: var(--glass-border);
+    box-shadow: var(--shadow-glass-rim-round), var(--shadow-glass-drop);
+  }
+  .ctl-glass:active,
+  .btn-secondary-glass:active {
+    box-shadow: var(--shadow-glass-rim-pressed), var(--shadow-glass-drop-pressed);
+  }
+  .ctl-glass:active::after {
+    opacity: 0.25;
+  }
+  .btn-secondary-glass {
+    @apply inline-flex items-center justify-center gap-2 rounded-full border px-6 py-3 short:py-1.5 font-semibold text-fg transition duration-150 select-none hover:bg-line active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40;
+    background-color: var(--glass-bg);
+    border-color: var(--glass-border);
+    box-shadow: var(--shadow-glass-rim-round), var(--shadow-glass-drop-pressed);
+  }
+  /* Glass control in its "on" state: gold, no blur needed. */
+  .ctl-glass-on {
+    @apply grid h-14 w-14 place-items-center rounded-full border text-accent-ink transition duration-150 hover:brightness-110 active:translate-y-px;
+    background-image: var(--accent-glass);
+    border-color: var(--accent-glass-border);
+    box-shadow: var(--shadow-accent-glass);
+  }
+  /* End-call control: red glass. */
+  .ctl-glass.ctl-end,
+  .ctl-glass.ctl-end:hover {
+    width: 5rem;
+    color: var(--color-bg);
+    background-color: var(--color-danger);
+    border-color: rgb(255 255 255 / 0.25);
+  }
+  .ctl-glass.ctl-end:hover {
+    filter: brightness(1.1);
+  }
+  /* Wider pill-shaped call-bar control (icon + word). */
+  .ctl-pill {
+    @apply h-12 w-auto gap-2 px-5 short:h-10;
+  }
+  /* Quiet solid row for lists inside a dialog (no blur: the dialog already blurs). */
+  .row-glass {
+    background-color: rgb(255 255 255 / 0.05);
+    border: 1px solid var(--glass-border);
+  }
+  /* call-ui: video tile frame. Translucent tint and glass edge, never a backdrop blur (video is live). */
+  .tile-glass {
+    background-color: var(--glass-bg);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--shadow-glass-rim), var(--shadow-glass-drop);
+  }
+  /* Title bar: glass with a bottom edge only. */
+  .titlebar-glass {
+    border-width: 0 0 1px;
+    border-radius: 0;
+  }
+
+  /* Press effect, everywhere: glass is pressed in (smaller, dimmer highlight, shorter shadow).
+     `scale` is its own property, so it never clashes with Tailwind translate utilities. */
+  :is(
+      button,
+      [role='button'],
+      [role='tab'],
+      [role='switch'],
+      [role='menuitem'],
+      [role='option'],
+      summary
+    ):not(:disabled, [aria-disabled='true']):active {
+    scale: 0.96;
+  }
+  :is(button, [role='tab'], [role='switch'], [role='option']) {
+    transition-property: scale, background-color, box-shadow, filter, color, opacity;
+    transition-duration: 120ms;
+  }
+  .gold-glass:active,
+  .btn-primary:active,
+  .ctl-on:active,
+  .ctl-glass-on:active {
+    box-shadow: var(--shadow-accent-glass-pressed);
+    filter: brightness(0.94);
+  }
+  :is(.pill-glass, .field-glass, .row-glass, .glass):is(
+      button,
+      [role='button'],
+      [role='tab'],
+      [role='option']
+    ):active {
+    box-shadow: var(--shadow-glass-rim-pressed), var(--shadow-glass-drop-pressed);
+  }
+  /* Unselected tabs: a quiet glass hover so they read as buttons, not text. */
+  [role='tab'][aria-selected='false']:hover {
+    background-color: rgb(255 255 255 / 0.06);
+  }
+  /* Fallbacks: solid surfaces, no backdrop-filter. Same rule three times because a selector
+     list cannot mix an attribute selector with @media / @supports conditions. */
+  html[data-glass='off']
+    :is(.glass, .glass-strong, .glass-popover, .titlebar-glass, .glass-nav, .glass-lens) {
+    background-color: var(--color-surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  html[data-glass='off'] :is(.glass, .glass-strong)::after {
+    content: none;
+  }
+  /* The OS preference only applies until the app sets its own data-glass (main.tsx does at start,
+     and the Settings toggle changes it): on Windows this query follows "Transparency effects",
+     which is about Windows itself, so the in-app switch is the one the user controls. */
+  @media (prefers-reduced-transparency: reduce) {
+    html:not([data-glass])
+      :is(.glass, .glass-strong, .glass-popover, .titlebar-glass, .glass-nav, .glass-lens) {
+      background-color: var(--color-surface);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+    html:not([data-glass]) :is(.glass, .glass-strong)::after {
+      content: none;
+    }
+  }
+  @supports not (backdrop-filter: blur(1px)) {
+    :is(.glass, .glass-strong, .glass-popover, .titlebar-glass, .glass-nav, .glass-lens) {
+      background-color: var(--color-surface);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+    :is(.glass, .glass-strong)::after {
+      content: none;
+    }
   }
 }
 

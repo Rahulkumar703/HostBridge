@@ -7,6 +7,8 @@ import {
   ROOM_CODE_LENGTH,
   roomCodeSchema,
 } from '@hostbridge/shared';
+import { HashIcon, LogInIcon, PersonIcon } from './Icons';
+import { IconField } from './ui/IconField';
 
 /** Turns what a person types or pastes into the canonical code: upper case, no spaces or dashes. */
 export function normalizeCode(input: string): string {
@@ -66,7 +68,7 @@ export function JoinForm({
   return (
     <form
       onSubmit={submit}
-      className="card grid w-full max-w-md gap-[clamp(0.5rem,2vh,1.25rem)] p-[clamp(1rem,2.5vh,1.5rem)]"
+      className="glass grid w-full max-w-md gap-[clamp(0.5rem,2vh,1.25rem)] rounded-card p-[clamp(1rem,2.5vh,1.5rem)]"
       noValidate
     >
       {askName && (
@@ -74,14 +76,16 @@ export function JoinForm({
           <label htmlFor="display-name" className="label">
             Your name
           </label>
-          <input
-            id="display-name"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            maxLength={40}
-            autoComplete="off"
-            className="field"
-          />
+          <IconField icon={<PersonIcon />} empty={name === ''}>
+            <input
+              id="display-name"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              maxLength={40}
+              autoComplete="off"
+              className="field-glass"
+            />
+          </IconField>
         </div>
       )}
 
@@ -89,7 +93,7 @@ export function JoinForm({
         <label htmlFor="room-code" className="label">
           Room code
         </label>
-        <div className="flex gap-2">
+        <IconField icon={<HashIcon />} empty={rawCode === ''}>
           <input
             id="room-code"
             value={rawCode}
@@ -104,9 +108,9 @@ export function JoinForm({
             spellCheck={false}
             aria-describedby="room-code-hint"
             aria-invalid={touched && rawCode !== '' && !codeValid}
-            className="field min-w-0 flex-1 font-mono tracking-widest"
+            className="field-glass min-w-0 flex-1 font-mono tracking-widest"
           />
-        </div>
+        </IconField>
         <p id="room-code-hint" className="text-sm text-muted short:hidden">
           {touched && rawCode !== '' && !codeValid
             ? 'A room code has 10 letters and numbers (no 0, 1, I, L or O).'
@@ -114,7 +118,8 @@ export function JoinForm({
         </p>
       </div>
 
-      <button type="submit" disabled={!canSubmit} className="btn btn-primary w-full">
+      <button type="submit" disabled={!canSubmit} className="btn btn-primary w-full [&_svg]:size-5">
+        <LogInIcon />
         {busy ? 'Joining…' : 'Join'}
       </button>
     </form>

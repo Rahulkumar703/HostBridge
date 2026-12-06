@@ -1,14 +1,27 @@
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { Skeleton } from './ui/Skeleton';
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useDialog } from '../hooks/useDialog';
 import { useTabKeys } from '../hooks/useTabKeys';
 import type { AppInfo } from '@hostbridge/shared';
 import type { RoomsApi } from '../api/roomsClient';
 import type { CallState, DeviceKind, DeviceLists, VideoResolution } from '../realtime/types';
 import type { KeyEnabled, Keymap, KeymapAction, SetShortcutResult } from '@hostbridge/shared';
-import { CloseIcon } from './Icons';
+import {
+  CaptionsIcon,
+  CloseIcon,
+  InfoIcon,
+  KeyboardIcon,
+  LogOutIcon,
+  MicIcon,
+  PersonIcon,
+  UsersIcon,
+  WindowIcon,
+} from './Icons';
 import { Dropdown, type DropdownOption } from './Dropdown';
 import { MyRooms } from './MyRooms';
 import { UpdateSettings } from './UpdateSettings';
+import { Toggle } from './ui/Toggle';
+import { getGlass, setGlass } from '../hooks/useGlass';
 
 const KeyMapping = lazy(() =>
   import('./KeyMapping').then((module) => ({ default: module.KeyMapping })),
@@ -23,24 +36,18 @@ const OwnerPanel = lazy(() =>
   import('./OwnerPanel').then((module) => ({ default: module.OwnerPanel })),
 );
 
+/** Privacy now lives inside the Window tab; opening it there also jumps to the Privacy group. */
+export type SettingsOpenTab = SettingsTab | 'privacy';
+
 export type SettingsTab =
-  | 'audio'
-  | 'video'
-  | 'window'
-  | 'privacy'
-  | 'subtitles'
-  | 'profile'
-  | 'myrooms'
-  | 'room'
-  | 'keys'
-  | 'about';
+  'audio' | 'video' | 'window' | 'subtitles' | 'profile' | 'myrooms' | 'keys' | 'about';
 
 interface SettingsDialogProps {
   state: CallState;
   inCall: boolean;
   user: { displayName: string; email: string } | null;
   info: AppInfo | null;
-  /** Present only for the owner of the room being joined; shows the Room controls page. */
+  /** Present only for the owner of the room being joined; shows the owner controls inside My rooms. */
   owner: {
     code: string;
     selfIdentity: string;
@@ -69,7 +76,7 @@ interface SettingsDialogProps {
     set(kind: DeviceKind, deviceId: string): void;
     setResolution(resolution: VideoResolution): void;
   };
-  initialTab?: SettingsTab;
+  initialTab?: SettingsOpenTab;
   /** Subtitles are on in the call: the model cannot be removed now. */
   subtitlesRunning?: boolean;
   onToggleMicrophone(): void;
@@ -87,6 +94,7 @@ interface SettingsDialogProps {
   onClose(): void;
 }
 
+/** One setting row: a Toggle on a glass row. */
 function Switch({
   label,
   hint,
@@ -99,24 +107,8 @@ function Switch({
   onChange(): void;
 }) {
   return (
-    <div className="flex items-center justify-between gap-6 rounded-field border border-line bg-bg p-4 shadow-inset">
-      <div>
-        <p className="font-medium">{label}</p>
-        <p className="text-sm text-muted">{hint}</p>
-      </div>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={on}
-        aria-label={label}
-        onClick={onChange}
-        className={`relative h-7 w-12 shrink-0 rounded-full border transition ${on ? 'border-transparent bg-accent' : 'border-line bg-surface-2'}`}
-      >
-        <span
-          aria-hidden
-          className={`absolute top-0.5 h-5.5 w-5.5 rounded-full transition-all ${on ? 'left-6 bg-accent-ink' : 'left-0.5 bg-muted'}`}
-        />
-      </button>
+    <div className="glass rounded-field px-4">
+      <Toggle label={label} description={hint} checked={on} onChange={onChange} />
     </div>
   );
 }
@@ -165,7 +157,16 @@ export function SettingsDialog({
   onSignOut,
   onClose,
 }: SettingsDialogProps) {
-  const [tab, setTab] = useState<SettingsTab>(initialTab);
+  const [tab, setTab] = useState<SettingsTab>(
+    initialTab === 'video' ? 'audio' : initialTab === 'privacy' ? 'window' : initialTab,
+  );
+  const privacyRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (initialTab !== 'privacy') return;
+    const group = privacyRef.current;
+    group?.scrollIntoView?.({ block: 'nearest' });
+    group?.querySelector<HTMLElement>('button, input')?.focus();
+  }, [initialTab]);
   const [lists, setLists] = useState<DeviceLists | null>(null);
   // Always on top lives in the main process (saved there); this page only shows and changes it.
   const [alwaysOnTop, setAlwaysOnTop] = useState<boolean | null>(null);
@@ -179,6 +180,7 @@ export function SettingsDialog({
       current = false;
     };
   }, []);
+  const [reduced, setReduced] = useState(getGlass() === 'off');
   const dialog = useDialog<HTMLDivElement>(onClose);
 
   useEffect(() => {
@@ -196,17 +198,14 @@ export function SettingsDialog({
     };
   }, [devices]);
 
-  const tabs: Array<{ id: SettingsTab; label: string }> = [
-    { id: 'audio', label: 'Audio' },
-    { id: 'video', label: 'Video' },
-    { id: 'window', label: 'Window' },
-    { id: 'privacy', label: 'Privacy' },
-    { id: 'subtitles', label: 'Subtitles' },
-    ...(user ? [{ id: 'profile' as const, label: 'Profile' }] : []),
-    ...(myRooms ? [{ id: 'myrooms' as const, label: 'My rooms' }] : []),
-    ...(owner ? [{ id: 'room' as const, label: 'Room controls' }] : []),
-    { id: 'keys', label: 'Key mapping' },
-    { id: 'about', label: 'About' },
+  const tabs: Array<{ id: SettingsTab; label: string; icon: ReactNode }> = [
+    { id: 'audio', label: 'Audio & video', icon: <MicIcon /> },
+    { id: 'window', label: 'Window', icon: <WindowIcon /> },
+    { id: 'subtitles', label: 'Subtitles', icon: <CaptionsIcon /> },
+    ...(user ? [{ id: 'profile' as const, label: 'Profile', icon: <PersonIcon /> }] : []),
+    ...(myRooms ? [{ id: 'myrooms' as const, label: 'My rooms', icon: <UsersIcon /> }] : []),
+    { id: 'keys', label: 'Key mapping', icon: <KeyboardIcon /> },
+    { id: 'about', label: 'About', icon: <InfoIcon /> },
   ];
 
   const tabIds = tabs.map((item) => item.id);
@@ -219,19 +218,23 @@ export function SettingsDialog({
       role="dialog"
       aria-modal="true"
       aria-label="Settings"
-      className="fixed inset-x-0 top-9 bottom-0 z-50 grid place-items-center bg-scrim/70 p-3 backdrop-blur-sm sm:p-6"
+      // A click on the dimmed area outside the card closes Settings, like Escape.
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+      className="fixed inset-x-0 top-9 bottom-0 z-50 grid place-items-center bg-scrim/45 p-3 sm:p-6"
     >
-      <div className="card grid h-[min(34rem,100%)] w-full max-w-4xl animate-rise grid-cols-1 grid-rows-[auto_minmax(0,1fr)] overflow-hidden md:grid-cols-[13rem_1fr] md:grid-rows-1">
+      <div className="glass-strong grid rounded-card h-[min(34rem,100%)] w-full max-w-4xl animate-rise grid-cols-1 grid-rows-[auto_minmax(0,1fr)] overflow-hidden md:grid-cols-[13rem_1fr] md:grid-rows-1">
         <nav
           aria-label="Settings sections"
-          className="grid content-start gap-1 border-b border-line p-2 md:border-r md:border-b-0 md:p-4"
+          className="glass-nav grid content-start gap-1 border-b border-line p-2 md:border-r md:border-b-0 md:p-4"
         >
           <p className="eyebrow hidden px-3 pt-2 pb-4 md:block">Settings</p>
           <div
             role="tablist"
             aria-label="Settings pages"
             onKeyDown={onTabKeys}
-            className="flex gap-1 overflow-x-auto [scrollbar-width:none] md:grid"
+            className="-m-1.5 flex gap-1 overflow-x-auto p-1.5 [scrollbar-width:none] md:grid"
           >
             {tabs.map((item) => (
               <button
@@ -243,8 +246,9 @@ export function SettingsDialog({
                 tabIndex={tab === item.id ? 0 : -1}
                 aria-controls="settings-panel"
                 onClick={() => setTab(item.id)}
-                className={`shrink-0 rounded-field px-3 py-2 text-left whitespace-nowrap transition md:py-2.5 ${tab === item.id ? 'bg-surface-2 font-semibold text-accent shadow-raised' : 'text-muted hover:text-fg'}`}
+                className={`flex shrink-0 items-center gap-2.5 rounded-full px-3 py-2 text-left whitespace-nowrap transition md:py-2.5 [&_svg]:size-5 ${tab === item.id ? 'gold-glass font-semibold text-accent-ink' : 'text-muted hover:text-fg'}`}
               >
+                {item.icon}
                 {item.label}
               </button>
             ))}
@@ -255,9 +259,10 @@ export function SettingsDialog({
           role="tabpanel"
           id="settings-panel"
           aria-labelledby={`settings-tab-${tab}`}
-          className="grid content-start gap-4 overflow-y-auto p-4 [scrollbar-width:none] md:gap-5 md:p-8"
+          className="flex min-h-0 flex-col"
         >
-          <div className="flex items-start justify-between gap-4">
+          {/* The title and Close sit outside the scrolling part, so they never leave the view. */}
+          <div className="flex shrink-0 items-start justify-between gap-4 px-4 pt-4 pb-3 short:pt-2 short:pb-1 md:px-8 md:pt-8 short:md:pt-3">
             <h2 className="text-2xl font-semibold tracking-tight">
               {tabs.find((item) => item.id === tab)?.label}
             </h2>
@@ -266,215 +271,240 @@ export function SettingsDialog({
               onClick={onClose}
               aria-label="Close"
               title="Close"
-              className="ctl h-10 w-10 shrink-0"
+              className="ctl-glass h-10 w-10 shrink-0"
             >
               <CloseIcon />
             </button>
           </div>
 
-          {tab === 'audio' && (
-            <>
-              <Switch
-                label="Microphone"
-                hint={
-                  inCall ? 'Send your voice to the room.' : 'Join a call to use your microphone.'
-                }
-                on={state.micEnabled}
-                onChange={onToggleMicrophone}
-              />
-              <Dropdown
-                label="Microphone source"
-                value={state.selectedDevices.audioInput ?? 'default'}
-                options={withDefault(lists?.audioInputs)}
-                onChange={(id) => devices.set('audioinput', id)}
-              />
-              <Dropdown
-                label="Speaker"
-                value={state.selectedDevices.audioOutput ?? 'default'}
-                options={withDefault(lists?.audioOutputs)}
-                onChange={(id) => devices.set('audiooutput', id)}
-              />
-            </>
-          )}
-
-          {tab === 'video' && (
-            <>
-              <Switch
-                label="Camera"
-                hint={inCall ? 'Send your video to the room.' : 'Join a call to use your camera.'}
-                on={state.cameraEnabled}
-                onChange={onToggleCamera}
-              />
-              <Dropdown
-                label="Camera source"
-                value={state.selectedDevices.videoInput ?? 'default'}
-                options={withDefault(lists?.videoInputs)}
-                onChange={(id) => devices.set('videoinput', id)}
-              />
-              <Dropdown
-                label="Video resolution"
-                value={state.videoResolution}
-                options={RESOLUTIONS}
-                onChange={(id) => devices.setResolution(id as VideoResolution)}
-              />
-              <p className="text-sm text-muted">
-                Your own video is shown mirrored to you. Others see it the normal way round.
-              </p>
-            </>
-          )}
-
-          {tab === 'window' && (
-            <>
-              <div className="grid gap-3 rounded-field border border-line bg-bg p-4 shadow-inset">
-                <div className="flex items-center justify-between gap-6">
-                  <label htmlFor="window-opacity" className="font-medium">
-                    Window transparency
-                  </label>
-                  <span className="text-muted tabular-nums">
-                    {Math.round((info?.opacity ?? 1) * 100)}% solid
-                  </span>
-                </div>
-                <input
-                  id="window-opacity"
-                  type="range"
-                  min={30}
-                  max={100}
-                  step={5}
-                  value={Math.round((info?.opacity ?? 1) * 100)}
-                  disabled={!info}
-                  onChange={(event) => onChangeOpacity(Number(event.target.value) / 100)}
-                  className="w-full accent-accent"
+          <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-y-auto px-4 pt-2 pb-5 short:gap-2 short:pt-1.5 [scrollbar-width:none] md:gap-5 md:px-8 md:pb-8">
+            {tab === 'audio' && (
+              <>
+                <Switch
+                  label="Microphone"
+                  hint={
+                    inCall ? 'Send your voice to the room.' : 'Join a call to use your microphone.'
+                  }
+                  on={state.micEnabled}
+                  onChange={onToggleMicrophone}
+                />
+                <Dropdown
+                  label="Microphone source"
+                  value={state.selectedDevices.audioInput ?? 'default'}
+                  options={withDefault(lists?.audioInputs)}
+                  onChange={(id) => devices.set('audioinput', id)}
+                />
+                <Dropdown
+                  label="Speaker"
+                  value={state.selectedDevices.audioOutput ?? 'default'}
+                  options={withDefault(lists?.audioOutputs)}
+                  onChange={(id) => devices.set('audiooutput', id)}
+                />
+                <Switch
+                  label="Camera"
+                  hint={inCall ? 'Send your video to the room.' : 'Join a call to use your camera.'}
+                  on={state.cameraEnabled}
+                  onChange={onToggleCamera}
+                />
+                <Dropdown
+                  label="Camera source"
+                  value={state.selectedDevices.videoInput ?? 'default'}
+                  options={withDefault(lists?.videoInputs)}
+                  onChange={(id) => devices.set('videoinput', id)}
+                />
+                <Dropdown
+                  label="Video resolution"
+                  value={state.videoResolution}
+                  options={RESOLUTIONS}
+                  onChange={(id) => devices.setResolution(id as VideoResolution)}
                 />
                 <p className="text-sm text-muted">
-                  Lower it to see what is behind the window. It never goes below 30%, so the window
-                  always stays visible.
+                  Your own video is shown mirrored to you. Others see it the normal way round.
                 </p>
-              </div>
-              <Switch
-                label="Always on top"
-                hint="Keeps HostBridge above other windows."
-                on={alwaysOnTop ?? true}
-                onChange={() =>
-                  void window.hostbridge
-                    .setAlwaysOnTop(!(alwaysOnTop ?? true))
-                    .then(setAlwaysOnTop)
-                    .catch(() => undefined)
-                }
-              />
-              <Switch
-                label="Click through the window"
-                hint="Mouse clicks go to the window behind it. Always off when the app starts."
-                on={info?.clickThrough ?? false}
-                onChange={() => onToggleClickThrough(!(info?.clickThrough ?? false))}
-              />
-              <p className="text-sm text-muted">
-                While it is on, this window ignores the mouse and Settings closes. Turn it off with{' '}
-                <kbd className="rounded-lg border border-line bg-surface-2 px-2 py-0.5 font-mono text-xs">
-                  {clickThroughKey}
-                </kbd>
-                , or start HostBridge again from the Start Menu.
-              </p>
-              {clickThroughRefused && (
-                <p
-                  role="alert"
-                  className="rounded-field border border-danger/50 bg-danger/10 p-3 text-sm"
-                >
-                  Could not turn on click-through. Its key must be free ({clickThroughKey}); change
-                  it under Key mapping, and keep the window visible.
-                </p>
-              )}
-            </>
-          )}
-          {tab === 'privacy' && (
-            <>
-              <Switch
-                label="Hide from screen share"
-                hint="Other people cannot see this window in a screen share or recording."
-                on={info?.contentProtection ?? true}
-                onChange={onToggleContentProtection}
-              />
-              <p className="text-sm text-muted">
-                Turn this off if you need to show this window in a screen share.
-              </p>
-            </>
-          )}
-
-          {tab === 'profile' && user && (
-            <>
-              <dl>
-                <Row term="Name">{user.displayName}</Row>
-                <Row term="Email">{user.email}</Row>
-              </dl>
-              <div>
-                <button type="button" onClick={onSignOut} className="btn btn-secondary">
-                  Sign out
-                </button>
-              </div>
-            </>
-          )}
-
-          {tab === 'myrooms' && myRooms && <MyRooms {...myRooms} />}
-
-          <Suspense fallback={<p className="text-muted">Loading…</p>}>
-            {tab === 'room' && owner && (
-              <OwnerPanel
-                code={owner.code}
-                selfIdentity={owner.selfIdentity}
-                rooms={owner.rooms}
-                getAccessToken={owner.getAccessToken}
-                onEnded={() => {
-                  owner.onEnded();
-                  onClose();
-                }}
-              />
-            )}
-
-            {tab === 'subtitles' && (
-              <>
-                <SubtitleModelSettings
-                  api={window.hostbridge.subtitles}
-                  subtitlesRunning={subtitlesRunning}
-                />
-                <SubtitleCloudSettings
-                  api={window.hostbridge.subtitles}
-                  subtitlesRunning={subtitlesRunning}
-                />
               </>
             )}
 
-            {tab === 'keys' && (
-              <KeyMapping
-                keymap={keymap.value}
-                set={keymap.set}
-                onChanged={keymap.onChanged}
-                enabled={keymap.enabled}
-                setEnabled={keymap.setEnabled}
-                onEnabledChanged={keymap.onEnabledChanged}
-              />
-            )}
-          </Suspense>
-
-          {tab === 'about' && (
-            <dl>
-              <Row term="Version">{info?.version ?? '…'}</Row>
-              <Row term="Updates">
-                <UpdateSettings version={info?.version ?? ''} inCall={inCall} />
-              </Row>
-              <Row term="Platform">{info?.platform ?? '…'}</Row>
-              <Row term="Hidden from screen capture">
-                {info ? (info.contentProtection ? 'On' : 'Off') : '…'}
-              </Row>
-              <Row term="Problem report">
-                <button
-                  type="button"
-                  onClick={() => void window.hostbridge.openLogs().catch(() => undefined)}
-                  className="btn btn-secondary"
+            {tab === 'window' && (
+              <>
+                <div className="grid gap-3 glass rounded-field p-4">
+                  <div className="flex items-center justify-between gap-6">
+                    <label htmlFor="window-opacity" className="font-medium">
+                      Window transparency
+                    </label>
+                    <span className="text-muted tabular-nums">
+                      {Math.round((info?.opacity ?? 1) * 100)}% solid
+                    </span>
+                  </div>
+                  <input
+                    id="window-opacity"
+                    type="range"
+                    min={30}
+                    max={100}
+                    step={5}
+                    value={Math.round((info?.opacity ?? 1) * 100)}
+                    disabled={!info}
+                    onChange={(event) => onChangeOpacity(Number(event.target.value) / 100)}
+                    className="w-full accent-accent"
+                  />
+                  <p className="text-sm text-muted">
+                    Lower it to see what is behind the window. It never goes below 30%, so the
+                    window always stays visible. Saved automatically.
+                  </p>
+                </div>
+                <Switch
+                  label="Reduce transparency"
+                  hint="Use plain solid panels instead of frosted glass."
+                  on={reduced}
+                  onChange={() => {
+                    setGlass(reduced ? 'on' : 'off');
+                    setReduced(!reduced);
+                  }}
+                />
+                <Switch
+                  label="Always on top"
+                  hint="Keeps HostBridge above other windows."
+                  on={alwaysOnTop ?? true}
+                  onChange={() =>
+                    void window.hostbridge
+                      .setAlwaysOnTop(!(alwaysOnTop ?? true))
+                      .then(setAlwaysOnTop)
+                      .catch(() => undefined)
+                  }
+                />
+                <Switch
+                  label="Click through the window"
+                  hint="Mouse clicks go to the window behind it. Always off when the app starts."
+                  on={info?.clickThrough ?? false}
+                  onChange={() => onToggleClickThrough(!(info?.clickThrough ?? false))}
+                />
+                <p className="text-sm text-muted">
+                  While it is on, this window ignores the mouse and Settings closes. Turn it off
+                  with <kbd className="kbd-glass !text-xs">{clickThroughKey}</kbd>, or start
+                  HostBridge again from the Start Menu.
+                </p>
+                {clickThroughRefused && (
+                  <p role="alert" className="alert-glass p-3 text-sm">
+                    Could not turn on click-through. Its key must be free ({clickThroughKey});
+                    change it under Key mapping, and keep the window visible.
+                  </p>
+                )}
+                <section
+                  aria-labelledby="settings-privacy-heading"
+                  ref={privacyRef}
+                  className="grid gap-3 pt-2"
                 >
-                  Open logs folder
-                </button>
-              </Row>
-            </dl>
-          )}
+                  <h3 id="settings-privacy-heading" className="eyebrow">
+                    Privacy
+                  </h3>
+                  <Switch
+                    label="Hide from screen share"
+                    hint="Other people cannot see this window in a screen share or recording."
+                    on={info?.contentProtection ?? true}
+                    onChange={onToggleContentProtection}
+                  />
+                  <p className="text-sm text-muted">
+                    Turn this off if you need to show this window in a screen share.
+                  </p>
+                </section>
+              </>
+            )}
+
+            {tab === 'profile' && user && (
+              <>
+                <dl>
+                  <Row term="Name">{user.displayName}</Row>
+                  <Row term="Email">{user.email}</Row>
+                </dl>
+                <div>
+                  <button
+                    type="button"
+                    onClick={onSignOut}
+                    className="btn-secondary-glass btn [&_svg]:size-5"
+                  >
+                    <LogOutIcon />
+                    Sign out
+                  </button>
+                </div>
+              </>
+            )}
+
+            {tab === 'myrooms' && myRooms && (
+              <Suspense fallback={<Skeleton label="Loading" />}>
+                <MyRooms
+                  {...myRooms}
+                  renderLive={
+                    owner
+                      ? () => (
+                          <OwnerPanel
+                            code={owner.code}
+                            selfIdentity={owner.selfIdentity}
+                            rooms={owner.rooms}
+                            getAccessToken={owner.getAccessToken}
+                            onEnded={() => {
+                              owner.onEnded();
+                              onClose();
+                            }}
+                          />
+                        )
+                      : undefined
+                  }
+                />
+              </Suspense>
+            )}
+
+            <Suspense fallback={<Skeleton label="Loading" />}>
+              {tab === 'subtitles' && (
+                <>
+                  <SubtitleCloudSettings
+                    api={window.hostbridge.subtitles}
+                    subtitlesRunning={subtitlesRunning}
+                    localPanel={
+                      <SubtitleModelSettings
+                        api={window.hostbridge.subtitles}
+                        subtitlesRunning={subtitlesRunning}
+                      />
+                    }
+                  />
+                </>
+              )}
+
+              {tab === 'keys' && (
+                <>
+                  <p className="text-xs text-muted">Saved automatically.</p>
+                  <KeyMapping
+                    keymap={keymap.value}
+                    set={keymap.set}
+                    onChanged={keymap.onChanged}
+                    enabled={keymap.enabled}
+                    setEnabled={keymap.setEnabled}
+                    onEnabledChanged={keymap.onEnabledChanged}
+                  />
+                </>
+              )}
+            </Suspense>
+
+            {tab === 'about' && (
+              <dl>
+                <Row term="Version">{info?.version ?? '…'}</Row>
+                <Row term="Updates">
+                  <UpdateSettings version={info?.version ?? ''} inCall={inCall} />
+                </Row>
+                <Row term="Platform">{info?.platform ?? '…'}</Row>
+                <Row term="Hidden from screen capture">
+                  {info ? (info.contentProtection ? 'On' : 'Off') : '…'}
+                </Row>
+                <Row term="Problem report">
+                  <button
+                    type="button"
+                    onClick={() => void window.hostbridge.openLogs().catch(() => undefined)}
+                    className="btn-secondary-glass btn"
+                  >
+                    Open logs folder
+                  </button>
+                </Row>
+              </dl>
+            )}
+          </div>
         </div>
       </div>
     </div>

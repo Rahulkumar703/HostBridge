@@ -3,7 +3,6 @@ import type { SubtitleListening, SubtitleText } from '@hostbridge/shared';
 import {
   MAX_QUEUED_SEGMENTS,
   SubtitleEngine,
-  joinHotwords,
   normalizeText,
   type DiagKind,
   type EngineOptions,
@@ -41,7 +40,6 @@ function fakeVad(): VadLike {
 }
 
 interface Decoded {
-  hotwords: string | undefined;
   samples: number;
 }
 
@@ -51,8 +49,8 @@ function fakeRecognizer(manual = false, texts: (n: number) => string = (n) => `T
   const waiting: (() => void)[] = [];
   let n = 0;
   const recognizer: OfflineRecognizerLike = {
-    createStream(hotwords) {
-      const entry: Decoded = { hotwords, samples: 0 };
+    createStream() {
+      const entry: Decoded = { samples: 0 };
       decoded.push(entry);
       return {
         acceptWaveform: ({ samples }: { samples: Float32Array }) => {
@@ -139,25 +137,6 @@ describe('SubtitleEngine phrases', () => {
     expect(out).toEqual([{ sourceId: 'a', seq: 0, text: 'Hi', final: true }]);
   });
 
-  it('applies the corrector after normalizing', async () => {
-    const seen: string[] = [];
-    const { say, out } = make(
-      {
-        corrector: {
-          correct: (t) => {
-            seen.push(t);
-            return t.replace('Cube', 'Kubernetes');
-          },
-        },
-      },
-      fakeRecognizer(false, () => '  cube   i think '),
-    );
-    say();
-    await tick();
-    expect(seen).toEqual(['Cube I think']);
-    expect(out[0]?.text).toBe('Kubernetes I think');
-  });
-
   it('recovers from a decode error and reports it', async () => {
     const rec = fakeRecognizer();
     let calls = 0;
@@ -183,29 +162,6 @@ describe('SubtitleEngine phrases', () => {
     expect(engine.push({ sourceId: '', pcm: new Int16Array(10) })).toBe(false);
     expect(engine.push('nope')).toBe(false);
     expect(engine.activeStreams).toBe(0);
-  });
-});
-
-describe('SubtitleEngine hotwords', () => {
-  it('joins hotwords with "/" for each phrase and applies new terms to the next phrase', async () => {
-    const { engine, say, rec } = make({ hotwords: ['Kubernetes', 'PostgreSQL'] });
-    say();
-    await tick();
-    engine.setTerms(['React', 'Spring Boot']);
-    say();
-    await tick();
-    expect(rec.decoded.map((d) => d.hotwords)).toEqual([
-      'Kubernetes/PostgreSQL',
-      'React/Spring Boot',
-    ]);
-  });
-
-  it('passes no hotwords when the list is empty and drops entries that contain "/"', async () => {
-    expect(joinHotwords(['CI/CD', ' Redis ', '', 'a\nb'])).toBe('Redis');
-    const { say, rec } = make({ hotwords: [] });
-    say();
-    await tick();
-    expect(rec.decoded[0]?.hotwords).toBeUndefined();
   });
 });
 

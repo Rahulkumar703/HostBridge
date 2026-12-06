@@ -31,7 +31,6 @@ function setup(
   opts: {
     small?: Ensure;
     saved?: SubtitleModelId;
-    terms?: string[];
     cleanup?: () => Promise<void>;
   } = {},
 ) {
@@ -53,8 +52,6 @@ function setup(
   ];
   let saved: SubtitleModelId = opts.saved ?? 'parakeet-110m';
   const saveSelected = vi.fn(async (id: SubtitleModelId) => void (saved = id));
-  let storedTerms = opts.terms ?? [];
-  const saveTerms = vi.fn(async (t: string[]) => void (storedTerms = t));
   const cleanupLegacy = vi.fn(opts.cleanup ?? (async () => undefined));
   const logs: string[] = [];
   const service = createSubtitleService({
@@ -64,8 +61,6 @@ function setup(
     onModelInfo: (i) => infos.push(i),
     loadSelected: async () => saved,
     saveSelected,
-    loadTerms: async () => storedTerms,
-    saveTerms,
     cleanupLegacy,
     log: (m) => logs.push(m),
     hiddenStopMs: 1000,
@@ -82,7 +77,6 @@ function setup(
     port,
     small,
     saveSelected,
-    saveTerms,
     cleanupLegacy,
     logs,
   };
@@ -104,8 +98,8 @@ describe('subtitle service', () => {
     expect(service.status()).toEqual({ state: 'off' });
   });
 
-  it('sends the selected model files, the VAD file, threads and terms to the worker', async () => {
-    const { service, worker } = setup({ terms: ['Redis'] });
+  it('sends the selected model files, the VAD file, and threads to the worker', async () => {
+    const { service, worker } = setup();
     await service.start();
     expect(initOf(worker)).toMatchObject({
       type: 'init',
@@ -113,7 +107,6 @@ describe('subtitle service', () => {
       vad: 'd/small/v',
       tokens: 'd/small/t',
       numThreads: 2,
-      userTerms: ['Redis'],
     });
     expect(initOf(worker)).not.toHaveProperty('secondPass');
   });
@@ -250,27 +243,5 @@ describe('subtitle service', () => {
     vi.advanceTimersByTime(1001);
     expect(service.status().state).toBe('off');
     vi.useRealTimers();
-  });
-});
-
-describe('subtitle terms', () => {
-  it('loads and saves terms, validates them, and tells a running worker', async () => {
-    const { service, saveTerms, worker } = setup({ terms: ['Redis'] });
-    expect(await service.getTerms()).toEqual(['Redis']);
-    await service.setTerms(['Kafka', 'Vite']); // no worker yet: nothing posted
-    expect(saveTerms).toHaveBeenCalledWith(['Kafka', 'Vite']);
-    expect(worker.postMessage).not.toHaveBeenCalled();
-    await service.start();
-    await service.setTerms(['Angular']);
-    expect(worker.postMessage).toHaveBeenLastCalledWith({ type: 'terms', userTerms: ['Angular'] });
-    expect(await service.getTerms()).toEqual(['Angular']);
-  });
-
-  it('rejects too many or too long terms and saves nothing', async () => {
-    const { service, saveTerms } = setup();
-    await expect(service.setTerms(Array(201).fill('a'))).rejects.toThrow();
-    await expect(service.setTerms(['x'.repeat(61)])).rejects.toThrow();
-    await expect(service.setTerms([1 as never])).rejects.toThrow();
-    expect(saveTerms).not.toHaveBeenCalled();
   });
 });

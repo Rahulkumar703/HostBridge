@@ -50,6 +50,14 @@ React components worth knowing: `Dropdown` (the app's own listbox, used for ever
 - A fixed-position element must not have `relative` in its classes (it silently wins and the element stays in the page flow). Do not put an animation on an ancestor of a `fixed` element.
 - After a UI change, look at it in the real app at the minimum size (640 x 420) and a normal size.
 
+## 7. Glass layer
+
+- **Tokens** (`index.css`): `--glass-bg`, `--glass-bg-strong`, `--glass-border`, `--glass-highlight`, `--blur-sm` (12px), `--blur-md` (24px), `--shadow-glass`. The body has a static radial-gradient background (no image, no animation) for the glass to blur.
+- **Classes:** `glass` (blur sm), `glass-strong` (more opaque, blur md, for dialogs), `field-glass`, `pill-glass`, `ctl-glass`, `btn-secondary-glass`. Old classes (`card`, `field`, `ctl`, `pill`, `btn-*`) are unchanged.
+- **Primitives** (`components/ui/`): `GlassPanel`, `Dialog` (title, `nav`, `footer`, Escape, focus trap and return), `Toggle` (role switch, On/Off words), `SegmentedTabs` (tablist, arrow keys), `Toast` (role status).
+- **Fallbacks:** `data-glass="off"` on `<html>` (set with `setGlass` in `hooks/useGlass.ts`, in memory, default on), `prefers-reduced-transparency: reduce`, and no `backdrop-filter` support all switch `glass` and `glass-strong` to the solid `surface` colour with no blur.
+- **Blur budget:** blur only on chrome (bars, dialogs, panels), never on video tiles; at most 3 blurred layers on screen at once.
+
 ## 6. Not decided or not built
 
 A custom title bar, a light theme (not planned), an app icon and installer logo, a hidden-window screen, an always-on-top setting (it is always on, D-19), real-device checks of every screen by you.

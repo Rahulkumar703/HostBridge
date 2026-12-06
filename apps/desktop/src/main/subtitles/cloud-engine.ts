@@ -36,7 +36,6 @@ export interface CloudEngineOptions {
   /** No key is usable: the caller should switch to the local engine. Called once. */
   onUnavailable: () => void;
   onDiag?: (message: string) => void;
-  corrector?: { correct(text: string): string };
   model: string;
   languages: readonly string[];
   now?: () => number;
@@ -61,6 +60,30 @@ export function buildCloudUrl(token: string, model: string, languages: readonly 
   });
   if (languages.length > 0) params.set('language_codes', JSON.stringify(languages));
   return `${CLOUD_ENDPOINT}?${params.toString()}`;
+}
+
+/** A turn whose words AssemblyAI itself is unsure of (usually a very faint voice or noise). */
+const MIN_MEAN_CONFIDENCE = 0.45;
+
+/**
+ * Only English and Hindi are wanted. Forcing `language_codes` made English come out in Devanagari
+ * (live test 2026-12-06), so the model stays free and text in other scripts (Japanese, Korean,
+ * Arabic, Cyrillic, ...) is dropped here. Such text appears for faint voices and noise.
+ */
+export function isWantedText(text: string, words?: unknown): boolean {
+  const letters = text.match(/\p{L}/gu) ?? [];
+  if (letters.length === 0) return false;
+  const wanted = letters.filter((c) => /[A-Za-zÀ-ɏऀ-ॿ]/.test(c)).length;
+  if (wanted / letters.length < 0.8) return false;
+  if (Array.isArray(words) && words.length > 0) {
+    const conf = words
+      .map((w) => (w as { confidence?: unknown } | null)?.confidence)
+      .filter((c): c is number => typeof c === 'number');
+    if (conf.length > 0 && conf.reduce((a, b) => a + b, 0) / conf.length < MIN_MEAN_CONFIDENCE) {
+      return false;
+    }
+  }
+  return true;
 }
 
 export function rms(pcm: Int16Array): number {
@@ -104,10 +127,6 @@ export class CloudEngine {
 
   get activeStreams(): number {
     return this.sources.size;
-  }
-
-  setCorrector(corrector?: { correct(text: string): string }): void {
-    this.options.corrector = corrector;
   }
 
   /** Same contract as SubtitleEngine.push: false if the message was refused. */
@@ -266,10 +285,11 @@ export class CloudEngine {
       case 'Turn': {
         if (m['end_of_turn'] !== true) return;
         this.stopSpeaking(src);
-        let text = typeof m['transcript'] === 'string' ? m['transcript'].trim() : '';
-        if (text && this.options.corrector) text = this.options.corrector.correct(text);
-        text = text.slice(0, SUBTITLE_MAX_TEXT);
-        if (!text) return;
+        const text = (typeof m['transcript'] === 'string' ? m['transcript'].trim() : '').slice(
+          0,
+          SUBTITLE_MAX_TEXT,
+        );
+        if (!text || !isWantedText(text, m['words'])) return;
         this.options.emit({ sourceId: src.id, seq: src.seq++, text, final: true });
         return;
       }
