@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { APP_HOST, APP_SCHEME, IPC } from '@hostbridge/shared';
+import { APP_HOST, APP_SCHEME, EXTERNAL_LINK_IDS, IPC } from '@hostbridge/shared';
 
 type Handler = (event: unknown, payload?: unknown) => Promise<unknown>;
 
@@ -7,6 +7,7 @@ const h = vi.hoisted(() => ({
   handlers: new Map<string, (event: unknown, payload?: unknown) => Promise<unknown>>(),
   display: undefined as undefined | ((req: unknown, cb: (v: unknown) => void) => void),
   writeText: vi.fn(),
+  openExternal: vi.fn<(url: string) => Promise<void>>(async () => undefined),
 }));
 
 vi.mock('electron', () => ({
@@ -17,7 +18,7 @@ vi.mock('electron', () => ({
   session: {
     defaultSession: { setDisplayMediaRequestHandler: (fn: typeof h.display) => (h.display = fn) },
   },
-  shell: { openPath: vi.fn(async () => '') },
+  shell: { openPath: vi.fn(async () => ''), openExternal: (u: string) => h.openExternal(u) },
 }));
 
 import { registerIpcHandlers } from './ipc';
@@ -78,6 +79,7 @@ const validPayloads: Record<string, unknown> = {
   [IPC.selectCaptureSource]: 'screen:1:0',
   [IPC.log]: { level: 'info', scope: 'ui', message: 'hi' },
   [IPC.copyText]: 'ABC',
+  [IPC.openExternalLink]: 'get-gemini-key',
   [IPC.copySubtitleText]: 'hello there',
   [IPC.setShortcut]: { action: 'toggleClickThrough', accelerator: null },
   [IPC.setKeyEnabled]: { action: 'toggleCaptureVisibility', enabled: true },
@@ -94,6 +96,7 @@ const badPayloads: Record<string, unknown[]> = {
   [IPC.selectCaptureSource]: [123, '', 'x'.repeat(201), undefined],
   [IPC.log]: [{}, { level: 'trace', scope: 's', message: 'm' }, 'text', undefined],
   [IPC.copyText]: [123, '', 'x'.repeat(65), undefined],
+  [IPC.openExternalLink]: ['https://evil.example', 'get-other', '', 5, undefined],
   [IPC.copySubtitleText]: [123, '', undefined],
   [IPC.setShortcut]: [{}, { action: 'nope', accelerator: null }, 'x', undefined],
   [IPC.setKeyEnabled]: [
@@ -193,6 +196,10 @@ describe('IPC handlers', () => {
       IPC.updatesDownload,
       IPC.updatesInstall,
       IPC.updatesStatus,
+      // Environment channels are registered by registerEnvironmentIpc (environment-ipc.ts).
+      IPC.getEnvironmentState,
+      IPC.setEnvironmentSelection,
+      IPC.restartApp,
     ];
     const expected = Object.values(IPC).filter((c) => !events.includes(c as never));
     expect([...h.handlers.keys()].sort()).toEqual([...expected].sort());
@@ -208,6 +215,21 @@ describe('IPC handlers', () => {
     expect(alwaysOnTop.set).toHaveBeenCalledWith(false);
     expect(capture.set).toHaveBeenCalledWith(true);
     expect(keyEnabled.set).toHaveBeenCalledWith('toggleCaptureVisibility', true);
+  });
+
+  it('maps every external link id to an https URL and opens only that', async () => {
+    for (const id of EXTERNAL_LINK_IDS) {
+      h.openExternal.mockClear();
+      await call(IPC.openExternalLink, good, id);
+      expect(h.openExternal).toHaveBeenCalledTimes(1);
+      const calls = h.openExternal.mock.calls as unknown as string[][];
+      expect(calls[0]?.[0]).toMatch(/^https:\/\//);
+    }
+    h.openExternal.mockClear();
+    await expect(
+      call(IPC.openExternalLink, { sender: {}, senderFrame: mainFrame }, 'get-gemini-key'),
+    ).rejects.toThrow();
+    expect(h.openExternal).not.toHaveBeenCalled();
   });
 
   it('reports the capture state in the window state', async () => {

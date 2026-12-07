@@ -34,7 +34,7 @@ export function SegmentedTabs<T extends string>({ label, tabs, value, onChange }
             aria-selected={selected}
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(tab.id)}
-            className={`rounded-full px-4 py-1.5 text-sm font-semibold ${
+            className={`rounded-full px-4 py-1.5 text-sm font-semibold whitespace-nowrap short:px-3 short:py-1 ${
               selected ? 'gold-glass text-accent-ink' : 'text-muted hover:text-fg'
             }`}
           >

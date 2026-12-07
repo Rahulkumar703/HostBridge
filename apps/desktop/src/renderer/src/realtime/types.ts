@@ -163,7 +163,16 @@ export type ChatItem =
   /** Someone who was already in the call when you joined ("X is in the call", no time). */
   | { id: string; kind: 'present'; name: string }
   /** Someone turned their subtitles on or off ("<name> turned subtitles on"). */
-  | { id: string; kind: 'subtitles'; name: string; on: boolean; at: number };
+  | {
+      id: string;
+      kind: 'subtitles';
+      name: string;
+      on: boolean;
+      answers?: boolean;
+      /** The owner saves the subtitles on their PC. */
+      history?: boolean;
+      at: number;
+    };
 
 export interface ChatSnapshot {
   items: readonly ChatItem[];
@@ -188,8 +197,12 @@ export interface CallChat {
   send(text: string): Promise<void>;
   /** Tell the store whether the chat panel is open: opening clears `unread`. */
   setOpen(open: boolean): void;
-  /** Tells the others that your subtitles are on or off (a tiny data message; never throws). */
-  setSubtitlesOn(on: boolean): void;
+  /**
+   * Tells the others that your subtitles are on or off, whether AI answers are on too, and whether you (the owner) save
+   * them as room history (a tiny
+   * data message; never throws).
+   */
+  setSubtitlesOn(on: boolean, answers?: boolean, history?: boolean): void;
 }
 
 export interface PresenceEvent {

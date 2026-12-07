@@ -17,6 +17,7 @@ import {
   TrashIcon,
 } from './Icons';
 import { IconButton, PillButton } from './IconButton';
+import { GetKeyHelp, KEY_HELP } from './GetKeyHelp';
 
 /** The part of the subtitles bridge this section uses (tests pass a fake). */
 export type SubtitleCloudApi = Pick<
@@ -385,6 +386,8 @@ export function SubtitleCloudSettings({
           : 'Applies the next time subtitles start.'}{' '}
         If every key is used up, subtitles go on with the local engine when its model is downloaded.
       </p>
+
+      <GetKeyHelp help={KEY_HELP.assemblyai} />
 
       <div className="flex items-center justify-between gap-3 border-t border-line pt-5">
         <h3 className="flex items-center gap-2 text-base font-semibold">

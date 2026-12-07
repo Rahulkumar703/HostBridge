@@ -48,6 +48,8 @@ Stop with `pnpm services:stop` (data is kept). Deleting the data volume (`docker
 
 `pnpm services:up:preprod` needs `infrastructure/.env.preprod` (copy `infrastructure/env.preprod.example`) and its own secrets file `apps/api/.env.preprod.docker` (git-ignored; example: `apps/api/env.preprod.docker.example`). If that file is missing, the script creates it with random `JWT_SECRET`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` and `ALLOWED_ORIGINS=app://hostbridge`. It refuses to start if a secret is short or equals the dev value (`apps/api/.env.local`, `infrastructure/.env`). The preprod API container loads only this file, and the LiveKit container gets the same key and secret from it, so preprod never shares dev secrets. The database password still comes from `infrastructure/.env` (shared Postgres). Outside dev (preprod and prod) the API requires `ALLOWED_ORIGINS`; it has no default there. Preprod apps must be built with the preprod key (`pack:win:preprod`); a dev-built app cannot get tokens from preprod. Decision record: recommendation, implemented in code; not yet run against a real preprod stack unless noted in `docs/PROJECT_STATUS.md`.
 
+Environment choice (ADR-0020): every build bakes in the addresses of `.env.dev`, `.env.preprod` and `.env.prod` (empty or missing means "Not set"). The API and LiveKit address are picked by id (stored in `environment-selection.json` in the data folder) and apply after a restart; the default is the build's own environment.
+
 Docker uses memory. Stop the services when measuring the app's own CPU and memory (resource budgets).
 
 ## 4. Everyday checks

@@ -1,6 +1,8 @@
 # Project status
 
-_Last updated: 2026-12-06_
+_Last updated: 2026-12-07_
+
+**Subtitle history and answers in the list (2026-12-07, uncommitted, ADR-0021, `docs/product/SUBTITLE_HISTORY.md`):** AI answers are rows inside the subtitle list (Cancel, Copy, Dismiss), not a separate panel; RA-11 amended, `autoAnswer` added (default off). Encrypted local history (`userData/history`, one `safeStorage` batch per line) only for rooms you own; caps 2,000 entries, 1 MB per room, 20 MB total, 24 h; deleted on End room, after a successful My rooms refresh, at app start (age) and on sign-out. Owner Controls History view (search, Copy all, Export .txt; the export is **not** encrypted, with a warning). Switches default off: Auto copy lines, Auto copy answers, Answer automatically, Save history (privacy notice first). Chat notice says history is saved on the owner's PC. **Not verified:** no check in the real app, E2E not run, no measurement of memory or CPU with history or answers on. **Known gaps:** no indicator on video tiles; preferences refresh when Settings closes. **Next:** real-app check at 640 x 420, then E2E.
 
 **Technical words removed from subtitles (2026-12-06, main, preload, shared):** the term dictionary, user terms, hotword boost and term correction are gone, with the `subtitles:getTerms` and `subtitles:setTerms` channels; the local engine now decodes with greedy search and no `bpe.vocab` (accuracy and speed of that change not measured), an old `subtitleUserTerms` entry in the settings file is ignored. Renderer cleanup done by another agent; not run in the app.
 

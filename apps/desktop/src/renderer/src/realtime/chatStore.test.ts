@@ -381,6 +381,50 @@ describe('ChatStore subtitle notices', () => {
     expect(store.getSnapshot().subtitlesOn).toEqual([]);
   });
 
+  it('says AI answers are on when the notice carries it, and when only that changes', () => {
+    const { store, room, state } = setup();
+    store.attach(room);
+    const from = { id: 'a', name: 'Ann' };
+    state.data?.(SUBTITLE_NOTICE_TOPIC, notice(true, { answers: true }), from);
+    expect(store.getSnapshot().subtitlesOn).toEqual(['a']);
+    expect(store.getSnapshot().items.at(-1)).toMatchObject({ on: true, answers: true });
+    state.data?.(SUBTITLE_NOTICE_TOPIC, notice(true), from);
+    expect(store.getSnapshot().subtitlesOn).toEqual(['a']);
+    expect(store.getSnapshot().items.at(-1)).toMatchObject({ on: true });
+    expect(store.getSnapshot().items.at(-1)).not.toHaveProperty('answers');
+  });
+
+  it('sends the answers flag with your own notice', () => {
+    const { store, room } = setup();
+    store.attach(room);
+    store.setSubtitlesOn(true, true);
+    const bytes = vi.mocked(room.sendData).mock.calls.at(-1)?.[1] as Uint8Array;
+    expect(new TextDecoder().decode(bytes)).toBe('{"type":"subtitles","on":true,"answers":true}');
+    store.setSubtitlesOn(true, false);
+    expect(room.sendData).toHaveBeenCalledTimes(2);
+  });
+
+  it('says the owner saves the subtitles when the notice carries the history flag', () => {
+    const { store, room, state } = setup();
+    store.attach(room);
+    const from = { id: 'a', name: 'Ann' };
+    state.data?.(SUBTITLE_NOTICE_TOPIC, notice(true, { history: true }), from);
+    expect(store.getSnapshot().items.at(-1)).toMatchObject({ on: true, history: true });
+    state.data?.(SUBTITLE_NOTICE_TOPIC, notice(true), from);
+    expect(store.getSnapshot().items.at(-1)).not.toHaveProperty('history');
+    expect(store.getSnapshot().subtitlesOn).toEqual(['a']);
+  });
+
+  it('sends the history flag with your own notice', () => {
+    const { store, room } = setup();
+    store.attach(room);
+    store.setSubtitlesOn(true, false, true);
+    const bytes = vi.mocked(room.sendData).mock.calls.at(-1)?.[1] as Uint8Array;
+    expect(new TextDecoder().decode(bytes)).toBe('{"type":"subtitles","on":true,"history":true}');
+    store.setSubtitlesOn(true, false, true);
+    expect(room.sendData).toHaveBeenCalledTimes(1);
+  });
+
   it('ignores a name in the payload, bad packets and floods', () => {
     const { store, room, state } = setup();
     store.attach(room);

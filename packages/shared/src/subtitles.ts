@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { failureKindSchema } from './errorMessages';
 import { subtitleEngineSchema, type SubtitleCloudApi } from './subtitle-cloud';
 
 /** Audio the subtitle engine accepts: 16 kHz, mono, 16-bit signed samples (ADR-0016). */
@@ -66,7 +67,12 @@ export const subtitleStatusSchema = z.discriminatedUnion('state', [
     /** Which engine makes the text: 'cloud' means call audio is sent to AssemblyAI (ADR-0018). */
     engine: subtitleEngineSchema.optional(),
   }),
-  z.object({ state: z.literal('error'), message: z.string().max(300) }),
+  z.object({
+    state: z.literal('error'),
+    message: z.string().max(300),
+    /** Why it failed; the page words it with `describeFailure`. */
+    kind: failureKindSchema.optional(),
+  }),
 ]);
 export type SubtitleStatus = z.infer<typeof subtitleStatusSchema>;
 

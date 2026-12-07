@@ -12,6 +12,9 @@ import {
 import { useSubtitleFeeder } from './hooks/useSubtitleFeeder';
 import { useBridgeAdapter, useSubtitles } from './hooks/useSubtitles';
 import { SubtitleBar, SubtitleToggle } from './components/SubtitleControls';
+import { bridgeAnswers, useAnswers } from './hooks/useAnswers';
+import { SUBTITLE_PREFS_CHANGED, useSubtitlePrefs } from './hooks/useSubtitlePrefs';
+import { useHistoryRecorder } from './hooks/useHistoryRecorder';
 import { sourceKind, sourceParticipantId } from './subtitles/types';
 import {
   acceleratorFromKeyEvent,
@@ -36,9 +39,12 @@ import { TitleBar } from './components/TitleBar';
 import { JoinForm } from './components/JoinForm';
 import {
   BackIcon,
+  CameraIcon,
   GearIcon,
   LockIcon,
   LogoMark,
+  MicIcon,
+  ScreenIcon,
   ShieldIcon,
   UsersIcon,
   LogInIcon,
@@ -105,6 +111,15 @@ export default function App({ session, auth, rooms }: AppProps) {
   /** The person pinned to the big tile (video), or null. */
   const [pinnedId, setPinnedId] = useState<string | null>(null);
   const [locked, setLocked] = useState(false);
+  // Escape is a safe way out of the locked view (the call buttons are hidden while it is on).
+  useEffect(() => {
+    if (!locked) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setLocked(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [locked]);
   const [keymap, setKeymap] = useState<Keymap>({ ...DEFAULT_KEYMAP });
   const [keyEnabled, setKeyEnabled] = useState<KeyEnabled>({ ...DEFAULT_KEY_ENABLED });
   const refreshKeyEnabled = useCallback(() => {
@@ -164,6 +179,14 @@ export default function App({ session, auth, rooms }: AppProps) {
   );
 
   const inCall = state.status === 'connected' || state.status === 'reconnecting';
+  /** Locked in a call: the header is hidden and a small pill stays (title bar always stays). */
+  const lockedView = locked && inCall;
+  /** A tile fills the window: the header is covered, so the same pill shows the live states. */
+  const [tileFull, setTileFull] = useState(false);
+  const showPill =
+    inCall &&
+    (lockedView ||
+      (tileFull && (state.micEnabled || state.cameraEnabled || state.sharing || info !== null)));
   const connecting = state.status === 'connecting';
   const staged = isStaged(state, pinnedId);
   const participantsOpen = sidebarChoice ?? staged;
@@ -178,11 +201,13 @@ export default function App({ session, auth, rooms }: AppProps) {
     const name = person?.name ?? 'Guest';
     return sourceKind(sourceId) === 'share' ? `${name} (screen sound)` : name;
   }, []);
+  const subtitlePrefs = useSubtitlePrefs();
   const subtitles = useSubtitles({
     adapter: subtitleAdapter,
     copyText: (text) => window.hostbridge.copySubtitleText(text),
     nameOf: subtitleNameOf,
     inCall,
+    autoCopyLines: subtitlePrefs.autoCopyLines,
   });
   const feederInput = useMemo(
     () => ({
@@ -199,11 +224,58 @@ export default function App({ session, auth, rooms }: AppProps) {
     subtitles.isIdle,
     subtitles.pushPcm,
   );
-  // Tell the others (a tiny notice over the chat data channel) while your subtitles are on.
+  // Answers: read and listened to only while subtitles are on; main stops them with subtitles.
+  const [answersApi] = useState(bridgeAnswers);
+  // Answers are longer than the 64-character room-code copy channel allows; use the subtitle one.
+  const copyAnswer = useCallback((text: string) => window.hostbridge.copySubtitleText(text), []);
+  const linesRef = useRef(subtitles.lines);
+  linesRef.current = subtitles.lines;
+  const newestLineId = useCallback(() => linesRef.current.at(-1)?.id ?? null, []);
+  const answers = useAnswers({
+    api: answersApi,
+    subtitlesOn: subtitles.enabled,
+    inCall,
+    newestLineId,
+    autoCopy: subtitlePrefs.autoCopyAnswers,
+    copyText: copyAnswer,
+  });
+  const copyAnswerText = useCallback(
+    (text: string) =>
+      copyAnswer(text).then(
+        () => true,
+        () => false,
+      ),
+    [copyAnswer],
+  );
+  // Room history: only for a room you own, only when saving is on in the settings.
+  const ownsRoom = ownedCode !== null && ownedCode === roomCode;
+  const recordHistory = inCall && ownsRoom && subtitlePrefs.saveHistory;
+  const localId = state.participants.find((p) => p.isLocal)?.id;
+  const isOwnVoice = useCallback(
+    (sourceId: string) =>
+      sourceKind(sourceId) === 'mic' && sourceParticipantId(sourceId) === localId,
+    [localId],
+  );
+  useHistoryRecorder({
+    api: window.hostbridge?.history ?? null,
+    record: recordHistory && subtitles.enabled,
+    code: ownsRoom ? ownedCode : null,
+    lines: subtitles.lines,
+    answers: answers.answers,
+    nameOf: subtitleNameOf,
+    isOwnVoice,
+  });
+  // Tell the others (a tiny notice over the chat data channel) while your subtitles are on,
+  // whether AI answers are on too, and whether you save them as history.
   const subtitlesEnabled = subtitles.enabled;
+  const answersEnabled = answers.enabled;
   useEffect(() => {
-    session.chat.setSubtitlesOn(inCall && subtitlesEnabled);
-  }, [session, inCall, subtitlesEnabled]);
+    session.chat.setSubtitlesOn(
+      inCall && subtitlesEnabled,
+      inCall && answersEnabled,
+      recordHistory,
+    );
+  }, [session, inCall, subtitlesEnabled, answersEnabled, recordHistory]);
   /** An icon opens the sidebar on its tab, or closes it when that tab is already showing. */
   function toggleSidebarTab(tab: SidebarTab) {
     if (participantsOpen && sidebarTab === tab) {
@@ -393,7 +465,59 @@ export default function App({ session, auth, rooms }: AppProps) {
               : 'mx-auto flex h-full max-w-6xl flex-col gap-2 overflow-hidden px-5 py-3 short:py-1 sm:px-8 sm:py-4 short:sm:py-1'
           }
         >
-          <header className="flex shrink-0 items-center justify-between gap-4">
+          {showPill && (
+            // The header is hidden while locked; this small pill is the way out and keeps the
+            // privacy and live mic / camera / share indicators visible. Only the pill takes clicks.
+            <div
+              data-testid="locked-pill"
+              className={`pill-glass fixed top-11 z-50 gap-1.5 px-1.5 py-1 text-xs ${lockedView ? 'right-2' : 'left-2'}`}
+            >
+              {state.micEnabled && (
+                <span role="img" aria-label="Microphone is on" className="text-accent">
+                  <MicIcon />
+                </span>
+              )}
+              {state.cameraEnabled && (
+                <span role="img" aria-label="Camera is on" className="text-accent">
+                  <CameraIcon />
+                </span>
+              )}
+              {state.sharing && (
+                <span role="img" aria-label="Sharing your screen" className="text-accent">
+                  <ScreenIcon />
+                </span>
+              )}
+              {info && (
+                <span
+                  role="img"
+                  aria-label={
+                    info.contentProtection ? 'Hidden from screen share' : 'Visible in screen share'
+                  }
+                  title={
+                    info.contentProtection ? 'Hidden from screen share' : 'Visible in screen share'
+                  }
+                  className={info.contentProtection ? 'text-ok' : 'text-danger'}
+                >
+                  <ShieldIcon off={!info.contentProtection} />
+                </span>
+              )}
+              {lockedView && (
+                <button
+                  type="button"
+                  onClick={() => setLocked(false)}
+                  aria-label="Unlock view"
+                  title="Unlock view (Esc)"
+                  className="ctl-glass-on h-8 w-8"
+                >
+                  <LockIcon />
+                </button>
+              )}
+            </div>
+          )}
+          <header
+            hidden={lockedView}
+            className={`${lockedView ? 'hidden' : 'flex'} shrink-0 items-center justify-between gap-4`}
+          >
             <div className="flex shrink-0 items-center gap-3">
               <LogoMark />
               <h1 className="text-lg font-semibold tracking-tight">HostBridge</h1>
@@ -558,15 +682,29 @@ export default function App({ session, auth, rooms }: AppProps) {
               pinnedId={pinnedId}
               onPin={setPinnedId}
               locked={locked}
+              onFullWindowChange={setTileFull}
               subtitlesShown={subtitles.enabled}
               subtitleBar={(codePill, _controlsVisible, onFullChange) => (
-                <SubtitleBar
-                  subtitles={subtitles}
-                  nameOf={subtitleNameOf}
-                  codePill={codePill}
-                  onFullChange={onFullChange}
-                  className="mt-2"
-                />
+                <>
+                  <SubtitleBar
+                    subtitles={subtitles}
+                    nameOf={subtitleNameOf}
+                    codePill={codePill}
+                    onFullChange={onFullChange}
+                    className="mt-2"
+                    onAnswer={answers.enabled ? answers.answerThis : undefined}
+                    answerBusy={answers.busy}
+                    answerList={answers.answers}
+                    answerProblem={answers.status}
+                    onOpenSettings={(tab) => {
+                      setSettingsTab(tab);
+                      setSettingsOpen(true);
+                    }}
+                    onCancelAnswer={answers.cancel}
+                    onDismissAnswer={answers.dismiss}
+                    onCopyAnswer={copyAnswerText}
+                  />
+                </>
               )}
               owner={
                 ownedCode !== null && ownedCode === roomCode && account.user
@@ -717,7 +855,10 @@ export default function App({ session, auth, rooms }: AppProps) {
                   setSettingsOpen(false);
                   void leaveAndSignOut();
                 }}
-                onClose={() => setSettingsOpen(false)}
+                onClose={() => {
+                  setSettingsOpen(false);
+                  window.dispatchEvent(new Event(SUBTITLE_PREFS_CHANGED));
+                }}
               />
             </Suspense>
           )}

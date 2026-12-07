@@ -2,6 +2,7 @@ import { Skeleton } from './ui/Skeleton';
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useDialog } from '../hooks/useDialog';
 import { useTabKeys } from '../hooks/useTabKeys';
+import { useScrollFade } from '../hooks/useScrollFade';
 import type { AppInfo } from '@hostbridge/shared';
 import type { RoomsApi } from '../api/roomsClient';
 import type { CallState, DeviceKind, DeviceLists, VideoResolution } from '../realtime/types';
@@ -11,6 +12,7 @@ import {
   CloseIcon,
   InfoIcon,
   KeyboardIcon,
+  KeyIcon,
   LogOutIcon,
   MicIcon,
   PersonIcon,
@@ -26,8 +28,8 @@ import { getGlass, setGlass } from '../hooks/useGlass';
 const KeyMapping = lazy(() =>
   import('./KeyMapping').then((module) => ({ default: module.KeyMapping })),
 );
-const SubtitleCloudSettings = lazy(() =>
-  import('./SubtitleCloudSettings').then((module) => ({ default: module.SubtitleCloudSettings })),
+const ApiSettings = lazy(() =>
+  import('./ApiSettings').then((module) => ({ default: module.ApiSettings })),
 );
 const SubtitleModelSettings = lazy(() =>
   import('./SubtitleModelSettings').then((module) => ({ default: module.SubtitleModelSettings })),
@@ -40,7 +42,7 @@ const OwnerPanel = lazy(() =>
 export type SettingsOpenTab = SettingsTab | 'privacy';
 
 export type SettingsTab =
-  'audio' | 'video' | 'window' | 'subtitles' | 'profile' | 'myrooms' | 'keys' | 'about';
+  'audio' | 'video' | 'window' | 'subtitles' | 'apis' | 'profile' | 'myrooms' | 'keys' | 'about';
 
 interface SettingsDialogProps {
   state: CallState;
@@ -202,11 +204,22 @@ export function SettingsDialog({
     { id: 'audio', label: 'Audio & video', icon: <MicIcon /> },
     { id: 'window', label: 'Window', icon: <WindowIcon /> },
     { id: 'subtitles', label: 'Subtitles', icon: <CaptionsIcon /> },
+    { id: 'apis', label: 'APIs & keys', icon: <KeyIcon /> },
     ...(user ? [{ id: 'profile' as const, label: 'Profile', icon: <PersonIcon /> }] : []),
     ...(myRooms ? [{ id: 'myrooms' as const, label: 'My rooms', icon: <UsersIcon /> }] : []),
     { id: 'keys', label: 'Key mapping', icon: <KeyboardIcon /> },
     { id: 'about', label: 'About', icon: <InfoIcon /> },
   ];
+
+  const tabListRef = useRef<HTMLDivElement>(null);
+  useScrollFade(tabListRef, tabs.length);
+  // Keep the selected tab visible in the scrolling strip.
+  useEffect(() => {
+    document.getElementById(settingsTabDomId(tab))?.scrollIntoView?.({
+      block: 'nearest',
+      inline: 'nearest',
+    });
+  }, [tab]);
 
   const tabIds = tabs.map((item) => item.id);
   const onTabKeys = useTabKeys(tabIds, tab, setTab, settingsTabDomId, false);
@@ -231,10 +244,11 @@ export function SettingsDialog({
         >
           <p className="eyebrow hidden px-3 pt-2 pb-4 md:block">Settings</p>
           <div
+            ref={tabListRef}
             role="tablist"
             aria-label="Settings pages"
             onKeyDown={onTabKeys}
-            className="-m-1.5 flex gap-1 overflow-x-auto p-1.5 [scrollbar-width:none] md:grid"
+            className="scroll-fade -m-1.5 flex gap-1 overflow-x-auto p-1.5 pr-10 scroll-px-10 [scrollbar-width:none] md:scroll-px-0 md:grid md:pr-1.5"
           >
             {tabs.map((item) => (
               <button
@@ -259,22 +273,13 @@ export function SettingsDialog({
           role="tabpanel"
           id="settings-panel"
           aria-labelledby={`settings-tab-${tab}`}
-          className="flex min-h-0 flex-col"
+          className="relative flex min-h-0 flex-col"
         >
           {/* The title and Close sit outside the scrolling part, so they never leave the view. */}
-          <div className="flex shrink-0 items-start justify-between gap-4 px-4 pt-4 pb-3 short:pt-2 short:pb-1 md:px-8 md:pt-8 short:md:pt-3">
-            <h2 className="text-2xl font-semibold tracking-tight">
+          <div className="flex min-h-10 shrink-0 items-center px-4 pt-4 pb-3 pr-16 short:pt-2 short:pb-3 md:px-8 md:pt-8 md:pr-20 short:md:pt-3">
+            <h2 className="text-2xl font-semibold tracking-tight short:text-xl">
               {tabs.find((item) => item.id === tab)?.label}
             </h2>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close"
-              title="Close"
-              className="ctl-glass h-10 w-10 shrink-0"
-            >
-              <CloseIcon />
-            </button>
           </div>
 
           <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-y-auto px-4 pt-2 pb-5 short:gap-2 short:pt-1.5 [scrollbar-width:none] md:gap-5 md:px-8 md:pb-8">
@@ -454,19 +459,14 @@ export function SettingsDialog({
 
             <Suspense fallback={<Skeleton label="Loading" />}>
               {tab === 'subtitles' && (
-                <>
-                  <SubtitleCloudSettings
-                    api={window.hostbridge.subtitles}
-                    subtitlesRunning={subtitlesRunning}
-                    localPanel={
-                      <SubtitleModelSettings
-                        api={window.hostbridge.subtitles}
-                        subtitlesRunning={subtitlesRunning}
-                      />
-                    }
-                  />
-                </>
+                <SubtitleModelSettings
+                  api={window.hostbridge.subtitles}
+                  history={window.hostbridge.history}
+                  subtitlesRunning={subtitlesRunning}
+                />
               )}
+
+              {tab === 'apis' && <ApiSettings subtitlesRunning={subtitlesRunning} />}
 
               {tab === 'keys' && (
                 <>
@@ -505,6 +505,17 @@ export function SettingsDialog({
               </dl>
             )}
           </div>
+
+          {/* Last in the DOM so Tab goes tabs, then page, then Close; drawn top right. */}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            title="Close"
+            className="ctl-glass absolute top-4 right-4 h-10 w-10 shrink-0 short:top-2 md:top-8 md:right-8 short:md:top-3"
+          >
+            <CloseIcon />
+          </button>
         </div>
       </div>
     </div>

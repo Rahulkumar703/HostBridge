@@ -61,10 +61,15 @@ test('starts with secure defaults and shows app info', async () => {
   expect(exposure.ipcRenderer).toBe('undefined');
   expect(exposure.bridgeKeys).toEqual([
     'subtitles', // grouped subtitle methods (port handoff, start, stop, status)
+    'answers', // grouped realtime-answer methods (settings, keys, answer this)
     'openLogs', // opens the fixed log folder; takes nothing from the page
+    'openExternalLink', // opens a help page from a fixed list, by id only
     'log', // one-way log line to the main process (schema-checked)
     'getAppInfo',
     'getConfig',
+    'getEnvironmentState',
+    'setEnvironmentSelection',
+    'restartApp',
     'setContentProtection',
     'controlWindow',
     'getWindowState',

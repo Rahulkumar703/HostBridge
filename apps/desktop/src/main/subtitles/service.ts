@@ -61,7 +61,23 @@ export interface SubtitleServiceOptions {
   hiddenStopMs?: number;
 }
 
+/** A final subtitle line copied to main while answering is enabled. Ids: `${sourceId}:${seq}`. */
+export interface AnswerLine {
+  sourceId: string;
+  seq: number;
+  text: string;
+}
+
+/** Receiver of the copies (the answers controller). */
+export interface AnswerSink {
+  onLine(line: AnswerLine): void;
+  /** Subtitles ended (stop, worker exit, error): drop everything kept for answers. */
+  onStop(): void;
+}
+
 export interface SubtitleService {
+  /** Starts (sink) or stops (null) the copy of final lines to main. Nothing is posted while null. */
+  setAnswering(sink: AnswerSink | null): void;
   /** Gives the service the main end of the audio port (from the preload). */
   attachPort(port: MessagePortMain): void;
   start(): Promise<void>;
@@ -129,6 +145,7 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
   let engine: SubtitleEngine | null = null;
   let runningEngine: SubtitleEngine = 'local';
   let startNote: string | undefined;
+  let answerSink: AnswerSink | null = null;
 
   const setStatus = (next: SubtitleStatus): void => {
     status = subtitleStatusSchema.parse(next);
@@ -207,6 +224,7 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
   }
 
   function teardown(): void {
+    answerSink?.onStop();
     void options.keys?.flush();
     // Stopping subtitles ends a download that subtitles started; a Settings download goes on.
     if (download?.owner === 'start') download.controller.abort();
@@ -416,12 +434,26 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
         setStatus({
           state: 'error',
           message: 'The subtitle engine stopped. Turn subtitles on again.',
+          kind: 'subtitle-stopped',
         });
       });
       child.on('message', (message) => {
         if (worker !== child || !alive()) return;
         const m = message as { type?: unknown; message?: unknown };
-        if (m.type === 'ready') {
+        if (m.type === 'line') {
+          const l = m as { sourceId?: unknown; seq?: unknown; text?: unknown };
+          if (
+            answerSink &&
+            typeof l.sourceId === 'string' &&
+            l.sourceId.length <= 64 &&
+            typeof l.seq === 'number' &&
+            Number.isInteger(l.seq) &&
+            typeof l.text === 'string'
+          ) {
+            answerSink.onLine({ sourceId: l.sourceId, seq: l.seq, text: l.text });
+          }
+        } else if (m.type === 'ready') {
+          child.postMessage({ type: 'answering', enabled: answerSink !== null });
           setStatus({
             state: 'on',
             engine: runningEngine,
@@ -462,6 +494,8 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
               m.message === 'cloud-unavailable-no-local'
                 ? 'All cloud keys are used up and the local model is not downloaded. Download it in Settings > Subtitles.'
                 : 'The subtitle engine could not start.',
+            kind:
+              m.message === 'cloud-unavailable-no-local' ? 'subtitle-quota' : 'subtitle-stopped',
           });
         }
       });
@@ -494,7 +528,14 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
       }
       options.log?.('subtitle start failed', { error: String(error).slice(0, 200) });
       teardown();
-      setStatus({ state: 'error', message: friendlyError(error) });
+      setStatus({
+        state: 'error',
+        message: friendlyError(error),
+        kind:
+          error instanceof Error && error.message.includes('integrity')
+            ? 'subtitle-model'
+            : 'subtitle-network',
+      });
     }
   }
 
@@ -505,6 +546,10 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
   }
 
   return {
+    setAnswering(sink) {
+      answerSink = sink;
+      worker?.postMessage({ type: 'answering', enabled: sink !== null });
+    },
     attachPort(next) {
       try {
         port?.close();

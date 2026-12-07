@@ -58,14 +58,16 @@ function Harness({
   copy,
   inCall = true,
   onFull,
+  autoCopyLines = true,
 }: {
   adapter: SubtitlesAdapter;
   copy(t: string): Promise<void>;
   inCall?: boolean;
   onFull?(full: boolean): void;
+  autoCopyLines?: boolean;
 }) {
-  const nameOf = (id: string) => (id === 'mic:a' ? 'Ann' : id.startsWith('ai:') ? 'AI' : 'Guest');
-  const subtitles = useSubtitles({ adapter, copyText: copy, nameOf, inCall });
+  const nameOf = (id: string) => (id === 'mic:a' ? 'Ann' : 'Guest');
+  const subtitles = useSubtitles({ adapter, copyText: copy, nameOf, inCall, autoCopyLines });
   return (
     <>
       <SubtitleToggle subtitles={subtitles} />
@@ -90,6 +92,69 @@ describe('subtitle controls', () => {
     expect(screen.getByText(/42%/)).toBeTruthy();
     await act(async () => f.status({ state: 'error', message: 'raw detail' }));
     expect(screen.getByRole('alert').textContent).not.toContain('raw detail');
+  });
+
+  it('words a subtitle service failure inside the box and offers the settings', async () => {
+    const f = fakeAdapter();
+    const open = vi.fn();
+    function WithSettings() {
+      const subtitles = useSubtitles({
+        adapter: f.adapter,
+        copyText: async () => undefined,
+        nameOf: () => 'Ann',
+        inCall: true,
+      });
+      return (
+        <>
+          <SubtitleToggle subtitles={subtitles} />
+          <SubtitleBar subtitles={subtitles} nameOf={() => 'Ann'} onOpenSettings={open} />
+        </>
+      );
+    }
+    render(<WithSettings />);
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Turn subtitles on' })),
+    );
+    await act(async () =>
+      f.status({ state: 'error', message: 'HTTP 1008 RAW', kind: 'subtitle-key-invalid' }),
+    );
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain('Your AssemblyAI key was rejected');
+    expect(alert.textContent).not.toContain('1008');
+    fireEvent.click(screen.getByRole('button', { name: 'Open subtitle settings' }));
+    expect(open).toHaveBeenCalledWith('subtitles');
+    await act(async () => f.status({ state: 'on' }));
+    expect(screen.queryByRole('alert')).toBeNull(); // clears when fixed
+  });
+
+  it('shows a global answering problem as an alert row, and not a second live region', async () => {
+    const f = fakeAdapter();
+    function WithProblem() {
+      const subtitles = useSubtitles({
+        adapter: f.adapter,
+        copyText: async () => undefined,
+        nameOf: () => 'Ann',
+        inCall: true,
+      });
+      return (
+        <>
+          <SubtitleToggle subtitles={subtitles} />
+          <SubtitleBar
+            subtitles={subtitles}
+            nameOf={() => 'Ann'}
+            answerProblem={{ state: 'unavailable', kind: 'all-keys-out', retryMinutes: 5 }}
+          />
+        </>
+      );
+    }
+    render(<WithProblem />);
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Turn subtitles on' })),
+    );
+    await act(async () => f.status({ state: 'on' }));
+    expect(screen.getByRole('alert').textContent).toContain('out of quota');
+    expect(screen.getByRole('alert').textContent).toContain('about 5 min');
+    expect(screen.getAllByRole('status')).toHaveLength(1);
   });
 
   it('shows Listening while a source speaks and clears it on stop and on off', async () => {
@@ -161,6 +226,18 @@ describe('subtitle controls', () => {
     expect(f.adapter.stop).toHaveBeenCalled();
   });
 
+  it('does not copy finished lines unless auto copy is on', async () => {
+    const f = fakeAdapter();
+    const copy = vi.fn(async () => undefined);
+    render(<Harness adapter={f.adapter} copy={copy} autoCopyLines={false} />);
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Turn subtitles on' })),
+    );
+    await act(async () => f.text({ sourceId: 'mic:a', seq: 1, text: 'hello', final: true }));
+    expect(copy).not.toHaveBeenCalled();
+    expect(screen.queryByText('Auto-copied')).toBeNull();
+  });
+
   it('stays silent when the automatic copy fails', async () => {
     const f = fakeAdapter();
     const copy = vi.fn(async () => {
@@ -210,7 +287,7 @@ describe('subtitle controls', () => {
     expect(colours[0]).not.toBe(colours[3]); // same person's shared screen
   });
 
-  it('marks each run with a microphone or shared-screen label, and AI answers apart', async () => {
+  it('marks each run with a microphone or shared-screen label', async () => {
     const f = fakeAdapter();
     render(<Harness adapter={f.adapter} copy={async () => undefined} />);
     await act(async () =>
@@ -218,13 +295,10 @@ describe('subtitle controls', () => {
     );
     await act(async () => {
       f.text({ sourceId: 'mic:a', seq: 1, text: 'How are you?', final: true });
-      f.text({ sourceId: 'ai:model', seq: 1, text: 'I am good.', final: true });
       f.text({ sourceId: 'share:a', seq: 1, text: 'Movie sound', final: true });
     });
     expect(screen.getByText(/· microphone/)).toBeTruthy();
-    expect(screen.getByText(/· answer/)).toBeTruthy();
     expect(screen.getByText(/· shared screen/)).toBeTruthy();
-    expect(screen.getByText('AI')).toBeTruthy();
   });
 
   it('shows the speaker name once for consecutive lines and joins partial and final', async () => {

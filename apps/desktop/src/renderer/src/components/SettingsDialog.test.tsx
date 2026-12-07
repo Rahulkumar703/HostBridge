@@ -1,0 +1,85 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { SettingsDialog } from './SettingsDialog';
+
+afterEach(cleanup);
+
+function setup(initialTab: 'audio' | 'about' = 'audio') {
+  const onClose = vi.fn();
+  Object.defineProperty(window, 'hostbridge', {
+    configurable: true,
+    value: {
+      getAlwaysOnTop: vi.fn(async () => true),
+      updates: {
+        getStatus: vi.fn(async () => ({ state: 'disabled' })),
+        onStatus: vi.fn(() => () => undefined),
+      },
+    },
+  });
+  render(
+    <SettingsDialog
+      state={
+        {
+          micEnabled: false,
+          cameraEnabled: false,
+          selectedDevices: {},
+          videoResolution: '720p',
+        } as never
+      }
+      inCall={false}
+      user={null}
+      info={null}
+      owner={null}
+      myRooms={null}
+      keymap={{} as never}
+      devices={
+        { list: async () => ({ audioInputs: [], audioOutputs: [], videoInputs: [] }) } as never
+      }
+      initialTab={initialTab}
+      onToggleMicrophone={() => undefined}
+      onToggleCamera={() => undefined}
+      onToggleContentProtection={() => undefined}
+      onChangeOpacity={() => undefined}
+      onToggleClickThrough={() => undefined}
+      clickThroughRefused={false}
+      clickThroughKey="Ctrl + Alt + T"
+      onSignOut={() => undefined}
+      onClose={onClose}
+    />,
+  );
+  return { onClose };
+}
+
+describe('SettingsDialog', () => {
+  it('puts Close after the tabs and the page in tab order, and still closes', async () => {
+    const { onClose } = setup();
+    await act(async () => undefined);
+    const selected = screen.getByRole('tab', { selected: true });
+    const panel = screen.getByRole('tabpanel');
+    const close = screen.getByRole('button', { name: 'Close' });
+    expect(selected.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const focusable = Array.from(
+      document.querySelectorAll<HTMLElement>('[role="dialog"] button:not([tabindex="-1"])'),
+    );
+    expect(focusable.at(-1)).toBe(close);
+    expect(focusable[0]).toBe(selected);
+    fireEvent.click(close);
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('marks the tab strip as a scrolling strip for the edge fade', () => {
+    setup();
+    expect(screen.getByRole('tablist', { name: 'Settings pages' }).className).toContain(
+      'scroll-fade',
+    );
+  });
+
+  it('keeps the disabled updates card compact: text only, no empty button row', async () => {
+    setup('about');
+    const note = await screen.findByText('Updates are off in this run.');
+    const card = note.closest('.glass') as HTMLElement;
+    expect(card.querySelector('button')).toBeNull();
+    expect(card.children).toHaveLength(1);
+  });
+});

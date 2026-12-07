@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { MyRoom } from '@hostbridge/shared';
 import { LogInIcon } from './Icons';
 import { RoomControls } from './RoomControls';
+import { deleteRoomHistory, pruneRoomHistory } from './historyCleanup';
 import type { RoomsApi } from '../api/roomsClient';
 
 interface MyRoomsProps {
@@ -43,8 +44,10 @@ export function MyRooms({
     try {
       const token = await getAccessToken();
       if (!token) return;
-      setList(await rooms.listMyRooms(token));
+      const mine = await rooms.listMyRooms(token);
+      setList(mine);
       setFailed(false);
+      void pruneRoomHistory(mine.map((room) => room.code));
     } catch {
       setFailed(true);
     }
@@ -60,6 +63,7 @@ export function MyRooms({
       const token = await getAccessToken();
       if (!token) return;
       await rooms.endRoom(code, token);
+      void deleteRoomHistory(code);
       setConfirming(null);
       if (code === currentCode) onEndedCurrent();
       await refresh();
@@ -153,7 +157,7 @@ export function MyRooms({
                         onClick={() => setExpanded(expanded === room.code ? null : room.code)}
                         aria-label={`Controls for room ${formatRoomCode(room.code)}`}
                         aria-expanded={expanded === room.code}
-                        className="btn-secondary-glass px-4 py-2"
+                        className={`btn-secondary-glass px-4 py-2 ${expanded === room.code ? 'gold-glass border-transparent text-accent-ink' : ''}`}
                       >
                         Controls
                       </button>

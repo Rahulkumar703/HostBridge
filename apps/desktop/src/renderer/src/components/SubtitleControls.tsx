@@ -2,15 +2,21 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
+import { describeFailure, type FailureText } from '@hostbridge/shared';
+import type { AnswerCard, AnswerStatus } from '../hooks/useAnswers';
+import { ProblemRow } from './ProblemRow';
 import type { SubtitlesApi } from '../hooks/useSubtitles';
 import type { SubtitleStatus } from '../subtitles/types';
 import { sourceKind, sourceParticipantId } from '../subtitles/types';
+import { buildTimeline } from '../subtitles/timeline';
+import { AnswerEntry } from './AnswerEntry';
 import {
   CaptionsIcon,
   CheckIcon,
@@ -65,6 +71,8 @@ function SourceToggle({
   );
 }
 
+const NO_ANSWERS: readonly AnswerCard[] = [];
+
 /** Panel height in px: a drawer that can be dragged anywhere between these and the full call area. */
 const MIN_HEIGHT = 104;
 const DEFAULT_HEIGHT = 144;
@@ -99,6 +107,22 @@ export function useSpeakerColors(): (sourceId: string) => number {
   }, []);
 }
 
+/** Words for a global answering problem: from its kind when main sent one, else its plain message. */
+function answerProblemText(problem: AnswerStatus): FailureText | null {
+  if (problem.state !== 'unavailable') return null;
+  if (problem.kind) {
+    return describeFailure({
+      kind: problem.kind,
+      ...(problem.provider ? { provider: problem.provider } : {}),
+      ...(problem.retryMinutes !== undefined ? { retryMinutes: problem.retryMinutes } : {}),
+    });
+  }
+  return {
+    message: problem.message?.trim() || describeFailure({ kind: 'unknown' })!.message,
+    action: 'none',
+  };
+}
+
 /** One short plain sentence for each state that is not "on". */
 export function describeSubtitleStatus(status: SubtitleStatus): string | null {
   switch (status.state) {
@@ -107,7 +131,7 @@ export function describeSubtitleStatus(status: SubtitleStatus): string | null {
     case 'loading':
       return 'Getting subtitles ready…';
     case 'error':
-      return 'Subtitles stopped. Turn them off and on to try again.';
+      return null; // shown as a problem row inside the box, in plain words
     case 'on':
       return status.message?.trim() || null;
     default:
@@ -118,7 +142,7 @@ export function describeSubtitleStatus(status: SubtitleStatus): string | null {
 /**
  * The fixed-height panel docked above the control bar (it takes its own space, so the video
  * shrinks instead of being covered): an always-visible "Subtitles on" indicator with a stop
- * button, the engine status, and a scrolling list. A finished line is copied automatically; each line is a button that copies it again. The newest line
+ * button, the engine status, and a scrolling list. Each finished line is a button that copies it (it is copied on its own only when the user turned that on). The newest line
  * is at the bottom and the list follows it unless the reader scrolled up.
  */
 export function SubtitleBar({
@@ -127,7 +151,29 @@ export function SubtitleBar({
   codePill = null,
   className = '',
   onFullChange,
+  onAnswer,
+  answerBusy = false,
+  answerList,
+  answerProblem = null,
+  onOpenSettings,
+  onCancelAnswer,
+  onDismissAnswer,
+  onCopyAnswer,
 }: {
+  /** AI answers, shown inside the list right after the line they followed. */
+  answerList?: readonly AnswerCard[];
+  /** A global answering problem (no keys, every key used up), shown as a row at the top of the box. */
+  answerProblem?: AnswerStatus | null;
+  /** When given, problems that settings can fix get an "Open ... settings" button. */
+  onOpenSettings?(tab: 'apis' | 'subtitles'): void;
+  onCancelAnswer?(id: string): void;
+  onDismissAnswer?(id: string): void;
+  /** Copies an answer's text; true when it worked. */
+  onCopyAnswer?(text: string): Promise<boolean>;
+  /** Set only while answering is on: shows "Answer this" on each finished line of another person. */
+  onAnswer?(lineId: string): void;
+  /** An answer is streaming: the "Answer this" buttons wait. */
+  answerBusy?: boolean;
   /** Called with true while the drawer fills the whole call area. */
   onFullChange?(full: boolean): void;
   subtitles: SubtitlesApi;
@@ -149,6 +195,26 @@ export function SubtitleBar({
   const colorOf = useSpeakerColors();
   useEffect(() => () => clearTimeout(timer.current), []);
   const lines = subtitles.lines;
+  const answered = answerList ?? NO_ANSWERS;
+  const items = useMemo(() => buildTimeline(lines, answered), [lines, answered]);
+
+  // The one live region (the header status) says "Answer ready" once per answer and "Copied".
+  const [announce, setAnnounce] = useState('');
+  const announceTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const said = useRef(new Set<string>());
+  useEffect(() => () => clearTimeout(announceTimer.current), []);
+  const say = useCallback((message: string) => {
+    setAnnounce(message);
+    clearTimeout(announceTimer.current);
+    announceTimer.current = setTimeout(() => setAnnounce(''), 2500);
+  }, []);
+  useEffect(() => {
+    for (const card of answered) {
+      if (card.state !== 'done' || said.current.has(card.id)) continue;
+      said.current.add(card.id);
+      say('Answer ready');
+    }
+  }, [answered, say]);
 
   // Follow the newest text unless the reader scrolled up.
   useLayoutEffect(() => {
@@ -156,7 +222,7 @@ export function SubtitleBar({
     if (!list) return;
     if (stick.current) list.scrollTop = list.scrollHeight;
     setFaded(list.scrollTop > 2);
-  }, [lines]);
+  }, [items]);
 
   const onScroll = useCallback(() => {
     const list = listRef.current;
@@ -188,6 +254,7 @@ export function SubtitleBar({
   const copyLine = (id: number) => {
     void subtitles.copyLine(id).then((ok) => {
       if (!ok) return;
+      say('Copied');
       setCopiedId(id);
       clearTimeout(timer.current);
       timer.current = setTimeout(() => setCopiedId(null), 1500);
@@ -228,8 +295,27 @@ export function SubtitleBar({
     setDragging(false);
   };
   const toggleFull = () => setHeight(full ? DEFAULT_HEIGHT : maxHeight());
+  const copyAnswer = (text: string): Promise<boolean> =>
+    (onCopyAnswer?.(text) ?? Promise.resolve(false)).then((ok) => {
+      if (ok) say('Copied');
+      return ok;
+    });
   const note = describeSubtitleStatus(subtitles.status);
-  const failed = subtitles.status.state === 'error';
+  const subtitleProblem =
+    subtitles.status.state === 'error'
+      ? describeFailure({ kind: subtitles.status.kind ?? 'subtitle-stopped' })
+      : null;
+  const answerText = answerProblem ? answerProblemText(answerProblem) : null;
+  const settingsFor = (
+    problem: FailureText | null,
+    tab: 'apis' | 'subtitles',
+  ): { actionLabel: string; onAction(): void } | Record<string, never> =>
+    problem?.action === 'settings' && onOpenSettings
+      ? {
+          actionLabel: tab === 'apis' ? 'Open API settings' : 'Open subtitle settings',
+          onAction: () => onOpenSettings(tab),
+        }
+      : {};
 
   return (
     <section
@@ -239,7 +325,7 @@ export function SubtitleBar({
         el?.style.setProperty('height', `${height}px`);
       }}
       aria-label="Subtitles"
-      className={`glass relative flex max-h-full min-h-[6.5rem] shrink-0 flex-col gap-1 overflow-hidden rounded-card px-3 py-2 ${dragging ? '' : 'transition-[height] duration-300 ease-out'} ${className}`}
+      className={`glass relative flex max-h-[calc(100%-4.5rem)] min-h-[6.5rem] shrink flex-col gap-1 overflow-hidden rounded-card px-3 py-2 ${dragging ? '' : 'transition-[height] duration-300 ease-out'} ${className}`}
     >
       {/* Drag (or arrow keys) to resize; double-click puts the default height back. */}
       <div
@@ -268,15 +354,8 @@ export function SubtitleBar({
           {subtitles.status.state === 'on' && subtitles.status.engine === 'cloud' && (
             <span className="pill-glass ml-1 border-warn text-warn">Cloud · AssemblyAI</span>
           )}
-          {note && (
-            <span
-              role={failed ? 'alert' : undefined}
-              className={`truncate font-normal ${failed ? 'text-warn' : 'text-muted'}`}
-            >
-              {' '}
-              · {note}
-            </span>
-          )}
+          {note && <span className="truncate font-normal text-muted"> · {note}</span>}
+          {announce && <span className="sr-only">. {announce}</span>}
         </p>
         <div className="flex shrink-0 items-center gap-1">
           {codePill}
@@ -313,6 +392,15 @@ export function SubtitleBar({
           </button>
         </div>
       </div>
+      {subtitleProblem && (
+        <ProblemRow
+          message={subtitleProblem.message}
+          {...settingsFor(subtitleProblem, 'subtitles')}
+        />
+      )}
+      {answerText && (
+        <ProblemRow message={answerText.message} {...settingsFor(answerText, 'apis')} />
+      )}
       {subtitles.status.state === 'on' && (
         <p className="flex shrink-0 items-center gap-1.5 text-xs text-muted">
           {subtitles.listening.length > 0 ? (
@@ -321,7 +409,7 @@ export function SubtitleBar({
               Listening… {subtitles.listening.map(nameOf).join(', ')}
             </>
           ) : (
-            lines.length === 0 && <>Waiting for speech</>
+            items.length === 0 && <>Waiting for speech</>
           )}
         </p>
       )}
@@ -330,22 +418,36 @@ export function SubtitleBar({
         onScroll={onScroll}
         aria-label="Subtitle lines"
         tabIndex={0}
-        className={`sub-scroll min-h-0 flex-1 overflow-y-auto ${faded ? 'sub-fade' : ''} ${lines.length === 0 ? 'hidden' : ''}`}
+        className={`sub-scroll min-h-0 flex-1 overflow-y-auto ${faded ? 'sub-fade' : ''} ${items.length === 0 ? 'hidden' : ''}`}
       >
-        {lines.map((line, index) => {
-          const same = index > 0 && lines[index - 1]?.sourceId === line.sourceId;
-          const kind = sourceKind(line.sourceId);
-          const ai = kind === 'ai';
-          const tone = ai ? 'text-accent' : `sub-c${colorOf(line.sourceId)}`;
+        {items.map((item, index) => {
+          if (item.type === 'answer') {
+            return (
+              <li key={item.key} className="mt-2 first:mt-0">
+                <AnswerEntry
+                  answer={item.answer}
+                  onCancel={(id) => onCancelAnswer?.(id)}
+                  onDismiss={(id) => onDismissAnswer?.(id)}
+                  onCopy={copyAnswer}
+                  {...(onOpenSettings ? { onOpenSettings } : {})}
+                />
+              </li>
+            );
+          }
+          const line = item.line;
+          const prev = items[index - 1];
+          const same = prev?.type === 'line' && prev.line.sourceId === line.sourceId;
+          const share = sourceKind(line.sourceId) === 'share';
+          const tone = `sub-c${colorOf(line.sourceId)}`;
           const mark = subtitles.autoCopiedId === line.id;
           return (
-            <li key={line.id} className={`flex gap-2 ${same ? '' : 'mt-2 first:mt-0'}`}>
+            <li key={item.key} className={`flex gap-2 ${same ? '' : 'mt-2 first:mt-0'}`}>
               {/* A chat-style speaker badge on the first line of each run: mic or shared screen. */}
               <span
                 aria-hidden
                 className={`${tone} mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-white/10 [&_svg]:size-4 ${same ? 'invisible' : ''}`}
               >
-                {ai ? <SparkIcon /> : kind === 'share' ? <ScreenIcon /> : <MicIcon />}
+                {share ? <ScreenIcon /> : <MicIcon />}
               </span>
               <div className="min-w-0 flex-1">
                 {!same && (
@@ -353,31 +455,45 @@ export function SubtitleBar({
                     {nameOf(line.sourceId)}
                     <span className="font-normal text-muted">
                       {' '}
-                      · {ai ? 'answer' : kind === 'share' ? 'shared screen' : 'microphone'}
+                      · {share ? 'shared screen' : 'microphone'}
                     </span>
                   </p>
                 )}
                 {line.final ? (
-                  <button
-                    type="button"
-                    onClick={() => copyLine(line.id)}
-                    title="Click to copy this line"
-                    className="flex w-full items-start gap-2 rounded-field px-1 text-left text-lg leading-snug break-words text-fg transition hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-accent"
-                  >
-                    <span className="min-w-0 flex-1">{line.text}</span>
-                    {copiedId === line.id ? (
-                      <span className="pill-glass inline-flex shrink-0 items-center gap-1 px-2 text-xs text-fg [&_svg]:h-3 [&_svg]:w-3">
-                        <CheckIcon />
-                        <span aria-live="polite">Copied</span>
-                      </span>
-                    ) : (
-                      mark && (
-                        <span className="shrink-0 pt-1 text-xs text-muted">
-                          <span aria-hidden>• </span>Auto-copied
+                  <div className="flex items-start gap-1">
+                    <button
+                      type="button"
+                      onClick={() => copyLine(line.id)}
+                      title="Click to copy this line"
+                      className="flex min-w-0 flex-1 items-start gap-2 rounded-field px-1 text-left text-lg leading-snug break-words text-fg transition hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-accent"
+                    >
+                      <span className="min-w-0 flex-1">{line.text}</span>
+                      {copiedId === line.id ? (
+                        <span className="pill-glass inline-flex shrink-0 items-center gap-1 px-2 text-xs text-fg [&_svg]:h-3 [&_svg]:w-3">
+                          <CheckIcon />
+                          Copied
                         </span>
-                      )
+                      ) : (
+                        mark && (
+                          <span className="shrink-0 pt-1 text-xs text-muted">
+                            <span aria-hidden>• </span>Auto-copied
+                          </span>
+                        )
+                      )}
+                    </button>
+                    {onAnswer && line.seq !== undefined && (
+                      <button
+                        type="button"
+                        onClick={() => onAnswer(`${line.sourceId}:${line.seq}`)}
+                        disabled={answerBusy}
+                        aria-label="Answer this line"
+                        title="Answer this line"
+                        className="ctl-glass mt-1 !h-6 !w-6 shrink-0 text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40 [&_svg]:size-3.5"
+                      >
+                        <SparkIcon />
+                      </button>
                     )}
-                  </button>
+                  </div>
                 ) : (
                   <p className="px-1 text-lg leading-snug break-words text-fg opacity-70">
                     {line.text}
@@ -388,7 +504,7 @@ export function SubtitleBar({
           );
         })}
       </ul>
-      {!atBottom && lines.length > 0 && (
+      {!atBottom && items.length > 0 && (
         <button
           type="button"
           onClick={jump}

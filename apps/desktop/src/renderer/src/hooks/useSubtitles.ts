@@ -15,6 +15,8 @@ export interface UseSubtitlesOptions {
   nameOf(sourceId: string): string;
   /** Subtitles stop and clear when this turns false (leaving the call). */
   inCall: boolean;
+  /** Copy each finished line on its own (a user preference, off by default). */
+  autoCopyLines?: boolean;
 }
 
 export interface SubtitlesApi {
@@ -50,6 +52,7 @@ export function useSubtitles({
   copyText,
   nameOf,
   inCall,
+  autoCopyLines = false,
 }: UseSubtitlesOptions): SubtitlesApi {
   const [enabled, setEnabledState] = useState(false);
   const [status, setStatus] = useState<SubtitleStatus>({ state: 'off' });
@@ -130,10 +133,10 @@ export function useSubtitles({
       return false;
     }
   }, []);
-  // Each line is copied once, when it is finished: never partial or empty text, never again on a
-  // re-render or a correction. A failed copy stays silent.
+  // Only when the user turned it on: each line is copied once, when it is finished (never partial
+  // or empty text, never again on a re-render or a correction). A failed copy stays silent.
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !autoCopyLines) return;
     for (const line of text.lines) {
       if (!line.final || line.text.trim() === '' || autoDone.current.has(line.id)) continue;
       autoDone.current.add(line.id);
@@ -141,7 +144,7 @@ export function useSubtitles({
         if (ok) setAutoCopiedId(line.id);
       });
     }
-  }, [text.lines, enabled, copy]);
+  }, [text.lines, enabled, autoCopyLines, copy]);
   const copyAll = useCallback(
     () => copy(linesToText(linesRef.current, (id) => nameRef.current(id))),
     [copy],

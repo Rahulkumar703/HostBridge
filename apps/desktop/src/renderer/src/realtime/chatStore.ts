@@ -3,7 +3,7 @@ import {
   SUBTITLE_NOTICE_TOPIC,
   cleanChatText,
   decodeChatMessage,
-  decodeSubtitleNotice,
+  decodeSubtitleNoticeFull,
   encodeChatMessage,
   encodeSubtitleNotice,
   parseMeetingMetadata,
@@ -57,6 +57,10 @@ export class ChatStore implements CallChat {
   };
   /** Other people whose subtitles are on, and whether yours are (memory only). */
   private subtitlesOn: readonly string[] = [];
+  private readonly answersOn = new Set<string>();
+  private readonly historyOn = new Set<string>();
+  private localHistory = false;
+  private localAnswers = false;
   private localSubtitles = false;
   private readonly listeners = new Set<() => void>();
   private room: ChatRoom | null = null;
@@ -137,13 +141,26 @@ export class ChatStore implements CallChat {
     this.recent.clear();
     this.dropped = 0;
     this.subtitlesOn = [];
+    this.answersOn.clear();
+    this.historyOn.clear();
+    this.localHistory = false;
     this.localSubtitles = false;
+    this.localAnswers = false;
     this.publish();
   }
 
-  setSubtitlesOn = (on: boolean): void => {
-    if (this.localSubtitles === on) return;
+  setSubtitlesOn = (on: boolean, answers = false, history = false): void => {
+    const withAnswers = on && answers;
+    const withHistory = on && history;
+    if (
+      this.localSubtitles === on &&
+      this.localAnswers === withAnswers &&
+      this.localHistory === withHistory
+    )
+      return;
     this.localSubtitles = on;
+    this.localAnswers = withAnswers;
+    this.localHistory = withHistory;
     this.announceSubtitles();
   };
 
@@ -151,16 +168,44 @@ export class ChatStore implements CallChat {
     const room = this.room;
     if (!room) return;
     // Best effort: the owner may have closed data publishing, which only hides the notice.
-    room.sendData(SUBTITLE_NOTICE_TOPIC, encodeSubtitleNotice(this.localSubtitles)).catch(() => {
-      log.debug('chat', 'subtitle notice not sent');
-    });
+    room
+      .sendData(
+        SUBTITLE_NOTICE_TOPIC,
+        encodeSubtitleNotice(this.localSubtitles, this.localAnswers, this.localHistory),
+      )
+      .catch(() => {
+        log.debug('chat', 'subtitle notice not sent');
+      });
   }
 
-  private setRemoteSubtitles(id: string, on: boolean, name?: string): void {
-    if (this.subtitlesOn.includes(id) === on) return;
+  private setRemoteSubtitles(
+    id: string,
+    on: boolean,
+    name?: string,
+    answers = false,
+    history = false,
+  ): void {
+    const wasOn = this.subtitlesOn.includes(id);
+    const wasAnswers = this.answersOn.has(id);
+    const wasHistory = this.historyOn.has(id);
+    const flags = {
+      ...(answers ? { answers: true } : {}),
+      ...(history ? { history: true } : {}),
+    };
+    if (wasOn === on && wasAnswers === answers && wasHistory === history) return;
+    if (answers) this.answersOn.add(id);
+    else this.answersOn.delete(id);
+    if (history) this.historyOn.add(id);
+    else this.historyOn.delete(id);
+    if (wasOn === on) {
+      // Only a flag changed: say so in the chat; the list of people is unchanged.
+      if (name !== undefined)
+        this.add({ id: this.id(), kind: 'subtitles', name, on, ...flags, at: this.now() });
+      return;
+    }
     this.subtitlesOn = on ? [...this.subtitlesOn, id] : this.subtitlesOn.filter((x) => x !== id);
     if (name === undefined) this.publish();
-    else this.add({ id: this.id(), kind: 'subtitles', name, on, at: this.now() }); // publishes
+    else this.add({ id: this.id(), kind: 'subtitles', name, on, ...flags, at: this.now() }); // publishes
   }
 
   send = async (text: string): Promise<void> => {
@@ -201,8 +246,15 @@ export class ChatStore implements CallChat {
   ): void {
     if (topic === SUBTITLE_NOTICE_TOPIC) {
       if (!this.allow(`subtitles:${sender.id}`)) return;
-      const on = decodeSubtitleNotice(bytes);
-      if (on !== null) this.setRemoteSubtitles(sender.id, on, sender.name || 'Guest');
+      const notice = decodeSubtitleNoticeFull(bytes);
+      if (notice)
+        this.setRemoteSubtitles(
+          sender.id,
+          notice.on,
+          sender.name || 'Guest',
+          notice.answers,
+          notice.history,
+        );
       return;
     }
     if (topic !== CHAT_TOPIC) return;

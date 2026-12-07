@@ -4,6 +4,7 @@ import type { RoomsApi } from '../api/roomsClient';
 import { CloseIcon } from './Icons';
 import { IconButton } from './IconButton';
 import { RoomSwitches } from './RoomSwitches';
+import { HistoryDisclosure } from './HistoryDisclosure';
 import { Skeleton } from './ui/Skeleton';
 
 interface RoomControlsProps {
@@ -50,6 +51,7 @@ export function RoomControls({ code, rooms, getAccessToken }: RoomControlsProps)
   return (
     <section aria-label={`Controls for room ${code}`} className="grid gap-3">
       <RoomSwitches code={code} rooms={rooms} getAccessToken={getAccessToken} />
+      <HistoryDisclosure code={code} />
       {failed && (
         <p role="alert" className="alert-glass alert-glass-warn p-3 text-sm">
           Could not update the list or complete that action. Try again.

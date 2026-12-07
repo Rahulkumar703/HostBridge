@@ -3,6 +3,8 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 export interface DropdownOption {
   id: string;
   label: string;
+  /** Shown but cannot be chosen. */
+  disabled?: boolean;
 }
 
 interface DropdownProps {
@@ -11,6 +13,9 @@ interface DropdownProps {
   options: DropdownOption[];
   onChange(id: string): void;
 }
+
+/** Matches the popup's max-h-56 (14rem). */
+const POPUP_MAX_PX = 224;
 
 function Chevron({ open }: { open: boolean }) {
   return (
@@ -40,6 +45,7 @@ export function Dropdown({ label, value, options, onChange }: DropdownProps) {
   const listId = `${uid}-list`;
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
+  const [up, setUp] = useState(false);
   const root = useRef<HTMLDivElement>(null);
 
   const selectedIndex = Math.max(
@@ -63,12 +69,24 @@ export function Dropdown({ label, value, options, onChange }: DropdownProps) {
   }, [open, active, listId]);
 
   function openList() {
+    // One measurement at open time: flip upward when the list would not fit before the bottom
+    // edge of the dialog (or window) and there is more room above.
+    const button = root.current?.querySelector('button');
+    if (button) {
+      const rect = button.getBoundingClientRect();
+      const bounds = button.closest('[role="dialog"]')?.getBoundingClientRect();
+      const bottom = Math.min(bounds?.bottom ?? Infinity, window.innerHeight);
+      const top = Math.max(bounds?.top ?? 0, 0);
+      const needed = Math.min(options.length * 40 + 12, POPUP_MAX_PX) + 8;
+      setUp(bottom - rect.bottom < needed && rect.top - top > bottom - rect.bottom);
+    }
     setActive(selectedIndex);
     setOpen(true);
   }
 
   function choose(index: number) {
     const option = options[index];
+    if (option?.disabled) return;
     if (option) onChange(option.id);
     setOpen(false);
   }
@@ -139,7 +157,7 @@ export function Dropdown({ label, value, options, onChange }: DropdownProps) {
           id={listId}
           role="listbox"
           aria-labelledby={labelId}
-          className="glass-popover absolute top-full right-0 left-0 z-50 mt-2 max-h-56 overflow-y-auto p-1.5 [scrollbar-width:none]"
+          className={`glass-popover absolute right-0 left-0 z-50 max-h-56 overflow-y-auto p-1.5 [scrollbar-width:none] ${up ? 'bottom-full mb-2' : 'top-full mt-2'}`}
         >
           {options.map((option, index) => (
             <li
@@ -147,9 +165,10 @@ export function Dropdown({ label, value, options, onChange }: DropdownProps) {
               id={`${listId}-${index}`}
               role="option"
               aria-selected={option.id === value}
+              aria-disabled={option.disabled || undefined}
               onMouseEnter={() => setActive(index)}
               onClick={() => choose(index)}
-              className={`flex cursor-pointer items-center justify-between gap-3 rounded-field px-3 py-2 ${index === active ? 'bg-white/10' : ''} ${option.id === value ? 'text-accent' : ''}`}
+              className={`flex items-center justify-between gap-3 rounded-field px-3 py-2 ${option.disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'} ${index === active ? 'bg-white/10' : ''} ${option.id === value ? 'text-accent' : ''}`}
             >
               <span className="truncate">{option.label}</span>
               {option.id === value && <span aria-hidden>✓</span>}

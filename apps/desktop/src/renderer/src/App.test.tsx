@@ -147,6 +147,45 @@ function renderApp() {
 
 function setBridge(overrides: Partial<HostBridgeApi> = {}): void {
   const api: HostBridgeApi = {
+    history: {
+      append: async () => undefined,
+      get: async () => [],
+      summary: async () => ({ count: 0, bytes: 0, oldest: null, newest: null }),
+      copy: async () => ({ count: 0 }),
+      exportTxt: async () => ({ saved: false, count: 0 }),
+      delete: async () => undefined,
+      prune: async () => undefined,
+      deleteAll: async () => undefined,
+      getSubtitlePrefs: async () => ({
+        autoCopyLines: false,
+        autoCopyAnswers: false,
+        saveHistory: false,
+        historyNoticeAccepted: false,
+      }),
+      setSubtitlePrefs: async (prefs) => prefs,
+    },
+    answers: {
+      getSettings: async () => ({
+        enabled: false,
+        mode: 'questions' as const,
+        includeShareAudio: true,
+        autoAnswer: false,
+        providerOrder: ['gemini' as const, 'groq' as const],
+      }),
+      setSettings: async () => undefined,
+      getContextLengths: async () => ({ introduction: 0, resume: 0, project: 0, instructions: 0 }),
+      setContext: async () => undefined,
+      getKeys: async () => [],
+      addKey: async () => undefined,
+      removeKey: async () => undefined,
+      enableKey: async () => undefined,
+      renameKey: async () => undefined,
+      moveKey: async () => undefined,
+      recheckKeys: async () => undefined,
+      answerThis: async () => undefined,
+      cancel: async () => undefined,
+      onEvent: () => () => undefined,
+    },
     subtitles: {
       start: async () => undefined,
       stop: async () => undefined,
@@ -183,6 +222,7 @@ function setBridge(overrides: Partial<HostBridgeApi> = {}): void {
     },
     log: async () => undefined,
     openLogs: async () => true,
+    openExternalLink: async () => undefined,
     getAppInfo: async () => ({
       name: 'HostBridge',
       version: '1.2.3',
@@ -195,6 +235,22 @@ function setBridge(overrides: Partial<HostBridgeApi> = {}): void {
     setAlwaysOnTop: async (on) => on,
     onWindowVisibility: () => () => undefined,
     getConfig: async () => ({ apiUrl: 'http://127.0.0.1:8787', livekitUrl: 'ws://127.0.0.1:7880' }),
+    getEnvironmentState: async () => ({
+      choices: [
+        {
+          id: 'dev' as const,
+          label: 'Local (dev)',
+          apiUrl: 'http://127.0.0.1:8787',
+          livekitUrl: 'ws://127.0.0.1:7880',
+          selectable: true,
+        },
+      ],
+      selection: { apiId: 'dev' as const, livekitId: 'dev' as const },
+      active: { apiId: 'dev' as const, livekitId: 'dev' as const },
+      buildEnv: 'dev' as const,
+    }),
+    setEnvironmentSelection: async () => ({ restartRequired: true as const }),
+    restartApp: async () => undefined,
     login: async () => ({ status: 'failed' as const, httpStatus: 0 }),
     register: async () => ({ status: 'failed' as const, httpStatus: 0 }),
     refreshSession: async () => ({ status: 'signed_out' as const }),
@@ -376,7 +432,10 @@ describe('App shell', () => {
     expect(header?.parentElement?.getAttribute('role')).toBe('tabpanel');
     expect(header?.nextElementSibling?.className).toContain('overflow-y-auto');
     expect(header?.className).not.toContain('overflow');
-    expect(header?.contains(screen.getByRole('button', { name: 'Close' }))).toBe(true);
+    // Close is pinned too: a sibling of the scrolling part (last in tab order, drawn top right).
+    const close = screen.getByRole('button', { name: 'Close' });
+    expect(close.parentElement).toBe(header?.parentElement);
+    expect(header?.nextElementSibling?.contains(close)).toBe(false);
   });
 
   it('says why when click-through is refused', async () => {
@@ -586,6 +645,54 @@ describe('call screen', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Unlock view' }));
     expect(screen.getByText('Sam')).toBeTruthy();
+  });
+
+  it('hides the control bar without reserving space while locked, and Escape unlocks', () => {
+    renderApp();
+    session.set(inCall());
+    const bar = screen.getByTestId('control-bar');
+    expect(bar.hidden).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Lock view' }));
+    expect(bar.hidden).toBe(true);
+    expect(bar.className).toContain('hidden');
+    expect(bar.className).not.toContain('flex ');
+    expect(screen.queryByRole('button', { name: 'Leave' })).toBeNull();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.getByTestId('control-bar').hidden).toBe(false);
+    expect(screen.getByRole('button', { name: 'Leave' })).toBeTruthy();
+  });
+
+  it('hides the header while locked, keeps a pill with Unlock and live indicators, and restores it', () => {
+    renderApp();
+    session.set(inCall());
+    expect(screen.queryByTestId('locked-pill')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Lock view' }));
+
+    expect(document.querySelector('header')!.hidden).toBe(true);
+    const pill = screen.getByTestId('locked-pill');
+    expect(pill.querySelector('button')?.getAttribute('aria-label')).toBe('Unlock view');
+    expect(screen.getByRole('button', { name: 'Minimize window' })).toBeTruthy();
+    expect(screen.getByLabelText('Microphone is on')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock view' }));
+    expect(screen.queryByTestId('locked-pill')).toBeNull();
+    expect(document.querySelector('header')!.hidden).toBe(false);
+  });
+
+  it('hides the control bar while a tile fills the window and restores it on exit', () => {
+    renderApp();
+    session.set(inCall());
+    fireEvent.click(screen.getAllByRole('button', { name: 'Full window' })[0]!);
+    expect(screen.getByTestId('control-bar').hidden).toBe(true);
+    // The status pill stays for the live mic, without an Unlock button.
+    expect(screen.getByTestId('locked-pill')).toBeTruthy();
+    expect(screen.getByLabelText('Microphone is on')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Unlock view' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Exit full window' }));
+    expect(screen.getByTestId('control-bar').hidden).toBe(false);
+    expect(screen.queryByTestId('locked-pill')).toBeNull();
   });
 
   it('shares through the picker, and watches a share only after Watch', async () => {
@@ -941,7 +1048,7 @@ describe('call screen', () => {
     renderApp();
     await settle();
     session.set(inCall());
-    const header = screen.getByRole('banner');
+    const header = document.querySelector('header')!;
     const buttons = within(header).getAllByRole('button');
     expect(buttons[0]?.getAttribute('aria-label')).toMatch(/screen share/);
   });
@@ -1343,6 +1450,7 @@ describe('owner controls', () => {
     fireEvent.click(first);
     expect(await screen.findByText('Gus')).toBeTruthy();
     expect(first.getAttribute('aria-expanded')).toBe('true');
+    expect(first.className).toContain('gold-glass');
     fireEvent.click(screen.getByRole('button', { name: 'Remove Gus' }));
     await waitFor(() =>
       expect(rooms.removeParticipant).toHaveBeenCalledWith(

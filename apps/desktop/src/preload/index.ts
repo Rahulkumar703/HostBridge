@@ -1,7 +1,25 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import {
+  ANSWER_IPC,
+  answerContextLengthsSchema,
+  answerContextUpdateSchema,
+  answerEventSchema,
+  answerKeyAddSchema,
+  answerKeyEnableSchema,
+  answerKeyMoveSchema,
+  answerKeyRefSchema,
+  answerKeyRenameSchema,
+  answerKeyViewSchema,
+  answerProviderQuerySchema,
+  answerSetSettingsSchema,
+  answerSettingsSchema,
+  answerThisSchema,
+  type AnswerEvent,
   appConfigSchema,
   appInfoSchema,
+  environmentSelectionSchema,
+  environmentStateSchema,
+  setEnvironmentSelectionResultSchema,
   captureSourceIdSchema,
   contentProtectionPayloadSchema,
   opacityPayloadSchema,
@@ -13,7 +31,17 @@ import {
   windowVisibilitySchema,
   pendingLinkResultSchema,
   copySubtitleTextSchema,
+  HISTORY_IPC,
+  historyAppendSchema,
+  historyCopyResultSchema,
+  historyEntriesResultSchema,
+  historyExportResultSchema,
+  historyPruneSchema,
+  historyRoomSchema,
+  historySummarySchema,
+  subtitlePrefsSchema,
   copyTextSchema,
+  externalLinkIdSchema,
   captureSourcesResultSchema,
   selectCaptureSourceResultSchema,
   IPC,
@@ -196,16 +224,126 @@ const subtitles: HostBridgeApi['subtitles'] = {
   },
 };
 
+const answers: HostBridgeApi['answers'] = {
+  getSettings: async () =>
+    answerSettingsSchema.parse(await ipcRenderer.invoke(ANSWER_IPC.getSettings)),
+  setSettings: async (settings, confirmed) => {
+    await ipcRenderer.invoke(
+      ANSWER_IPC.setSettings,
+      answerSetSettingsSchema.parse({ settings, confirmed }),
+    );
+  },
+  getContextLengths: async () =>
+    answerContextLengthsSchema.parse(await ipcRenderer.invoke(ANSWER_IPC.getContextLengths)),
+  setContext: async (context) => {
+    await ipcRenderer.invoke(ANSWER_IPC.setContext, answerContextUpdateSchema.parse(context));
+  },
+  getKeys: async (provider) =>
+    answerKeyViewSchema
+      .array()
+      .parse(
+        await ipcRenderer.invoke(ANSWER_IPC.getKeys, answerProviderQuerySchema.parse({ provider })),
+      ),
+  addKey: async (input) => {
+    await ipcRenderer.invoke(ANSWER_IPC.addKey, answerKeyAddSchema.parse(input));
+  },
+  removeKey: async (input) => {
+    await ipcRenderer.invoke(ANSWER_IPC.removeKey, answerKeyRefSchema.parse(input));
+  },
+  enableKey: async (input) => {
+    await ipcRenderer.invoke(ANSWER_IPC.enableKey, answerKeyEnableSchema.parse(input));
+  },
+  renameKey: async (input) => {
+    await ipcRenderer.invoke(ANSWER_IPC.renameKey, answerKeyRenameSchema.parse(input));
+  },
+  moveKey: async (input) => {
+    await ipcRenderer.invoke(ANSWER_IPC.moveKey, answerKeyMoveSchema.parse(input));
+  },
+  recheckKeys: async (provider) => {
+    await ipcRenderer.invoke(ANSWER_IPC.recheckKeys, answerProviderQuerySchema.parse({ provider }));
+  },
+  answerThis: async (lineId) => {
+    await ipcRenderer.invoke(ANSWER_IPC.answerThis, answerThisSchema.parse({ lineId }));
+  },
+  cancel: async () => {
+    await ipcRenderer.invoke(ANSWER_IPC.cancel);
+  },
+  onEvent: (listener) => {
+    const handler = (_event: unknown, payload: unknown): void => {
+      const parsed = answerEventSchema.safeParse(payload);
+      if (parsed.success) listener(parsed.data as AnswerEvent);
+    };
+    ipcRenderer.on(ANSWER_IPC.event, handler);
+    return () => {
+      ipcRenderer.removeListener(ANSWER_IPC.event, handler);
+    };
+  },
+};
+
+const history: HostBridgeApi['history'] = {
+  append: async (input) => {
+    await ipcRenderer.invoke(HISTORY_IPC.append, historyAppendSchema.parse(input));
+  },
+  get: async (code) =>
+    historyEntriesResultSchema.parse(
+      await ipcRenderer.invoke(HISTORY_IPC.get, historyRoomSchema.parse({ code })),
+    ),
+  summary: async (code) =>
+    historySummarySchema.parse(
+      await ipcRenderer.invoke(HISTORY_IPC.summary, historyRoomSchema.parse({ code })),
+    ),
+  copy: async (code) =>
+    historyCopyResultSchema.parse(
+      await ipcRenderer.invoke(HISTORY_IPC.copy, historyRoomSchema.parse({ code })),
+    ),
+  exportTxt: async (code) =>
+    historyExportResultSchema.parse(
+      await ipcRenderer.invoke(HISTORY_IPC.export, historyRoomSchema.parse({ code })),
+    ),
+  delete: async (code) => {
+    await ipcRenderer.invoke(HISTORY_IPC.delete, historyRoomSchema.parse({ code }));
+  },
+  prune: async (liveCodes) => {
+    await ipcRenderer.invoke(HISTORY_IPC.prune, historyPruneSchema.parse({ liveCodes }));
+  },
+  deleteAll: async () => {
+    await ipcRenderer.invoke(HISTORY_IPC.deleteAll);
+  },
+  getSubtitlePrefs: async () =>
+    subtitlePrefsSchema.parse(await ipcRenderer.invoke(HISTORY_IPC.getSubtitlePrefs)),
+  setSubtitlePrefs: async (prefs) =>
+    subtitlePrefsSchema.parse(
+      await ipcRenderer.invoke(HISTORY_IPC.setSubtitlePrefs, subtitlePrefsSchema.parse(prefs)),
+    ),
+};
+
 // One method per IPC message. Never expose ipcRenderer itself.
 const api: HostBridgeApi = {
   subtitles,
+  answers,
+  history,
   updates,
   openLogs: async () => openLogsResultSchema.parse(await ipcRenderer.invoke(IPC.openLogs)),
+  openExternalLink: async (id) => {
+    await ipcRenderer.invoke(IPC.openExternalLink, externalLinkIdSchema.parse(id));
+  },
   log: async (entry) => {
     await ipcRenderer.invoke(IPC.log, logEntrySchema.parse(entry));
   },
   getAppInfo: async () => appInfoSchema.parse(await ipcRenderer.invoke(IPC.getAppInfo)),
   getConfig: async () => appConfigSchema.parse(await ipcRenderer.invoke(IPC.getConfig)),
+  getEnvironmentState: async () =>
+    environmentStateSchema.parse(await ipcRenderer.invoke(IPC.getEnvironmentState)),
+  setEnvironmentSelection: async (selection) =>
+    setEnvironmentSelectionResultSchema.parse(
+      await ipcRenderer.invoke(
+        IPC.setEnvironmentSelection,
+        environmentSelectionSchema.parse(selection),
+      ),
+    ),
+  restartApp: async () => {
+    await ipcRenderer.invoke(IPC.restartApp);
+  },
   setContentProtection: async (enabled) =>
     contentProtectionPayloadSchema.parse(
       await ipcRenderer.invoke(

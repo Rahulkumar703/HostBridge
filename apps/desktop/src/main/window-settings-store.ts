@@ -8,6 +8,9 @@ import {
   keyEnabledSchema,
   opacityPayloadSchema,
   subtitleEngineSchema,
+  subtitlePrefsSchema,
+  DEFAULT_SUBTITLE_PREFS,
+  type SubtitlePrefs,
   DEFAULT_SUBTITLE_ENGINE,
   subtitleModelIdSchema,
   type KeyEnabled,
@@ -65,6 +68,16 @@ export async function loadSubtitleEngine(file: string): Promise<SubtitleEngine> 
 
 export async function saveSubtitleEngine(file: string, engine: SubtitleEngine): Promise<void> {
   await saveKey(file, 'subtitleEngine', subtitleEngineSchema.parse(engine));
+}
+
+/** Subtitle preferences (auto copy, history); every missing or invalid value is off. Never throws. */
+export async function loadSubtitlePrefs(file: string): Promise<SubtitlePrefs> {
+  const parsed = subtitlePrefsSchema.safeParse((await readAll(file))['subtitlePrefs'] ?? {});
+  return parsed.success ? parsed.data : { ...DEFAULT_SUBTITLE_PREFS };
+}
+
+export async function saveSubtitlePrefs(file: string, prefs: SubtitlePrefs): Promise<void> {
+  await saveKey(file, 'subtitlePrefs', subtitlePrefsSchema.parse(prefs));
 }
 
 /**

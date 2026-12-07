@@ -14,6 +14,7 @@ import {
   contentProtectionPayloadSchema,
   copySubtitleTextSchema,
   copyTextSchema,
+  externalLinkIdSchema,
   IPC,
   logEntrySchema,
   noPayloadSchema,
@@ -37,7 +38,9 @@ import type { ClickThrough } from './click-through';
 import type { RuntimeConfig } from './config';
 import type { KeymapService } from './keymap-service';
 import type { SecureStore } from './secure-store';
+import type { HistoryAccount } from './history/ipc';
 import type { WindowSettingsSink } from './window-settings-store';
+import { externalLinkUrl } from './external-links';
 import { createCaptureSelection } from './capture-selection';
 import { createSessionRefresher } from './session-refresher';
 import type { Logger } from './logger';
@@ -207,6 +210,7 @@ export function registerIpcHandlers(
   alwaysOnTop: AlwaysOnTop,
   captureVisibility: CaptureVisibility,
   keyEnabled: KeyEnabledService,
+  history?: HistoryAccount,
 ): void {
   handle(win, IPC.getAppInfo, noPayloadSchema, () => ({
     name: APP_NAME,
@@ -270,6 +274,11 @@ export function registerIpcHandlers(
     if (failed) log.warn('app', 'could not open the log folder', { error: failed.slice(0, 200) });
     return failed === '';
   });
+  // Opens a help page from a fixed list by id (https only; the page never supplies an address).
+  handle(win, IPC.openExternalLink, externalLinkIdSchema, async (id) => {
+    const url = externalLinkUrl(id);
+    if (url) await shell.openExternal(url);
+  });
   handle(win, IPC.copyText, copyTextSchema, (text) => clipboard.writeText(text));
   handle(win, IPC.copySubtitleText, copySubtitleTextSchema, (text) => clipboard.writeText(text));
 
@@ -284,10 +293,19 @@ export function registerIpcHandlers(
   );
 
   const refresher = createSessionRefresher(config.apiUrl, store);
-  handle(win, IPC.login, loginPayloadSchema, (body) => refresher.signIn('/auth/login', body));
-  handle(win, IPC.register, registerPayloadSchema, (body) =>
-    refresher.signIn('/auth/register', body),
+  const knowUser = <T extends { status: string; user?: { id: string } }>(result: T): T => {
+    if (result.status === 'ok' && result.user) history?.setAccount(result.user.id);
+    return result;
+  };
+  handle(win, IPC.login, loginPayloadSchema, async (body) =>
+    knowUser(await refresher.signIn('/auth/login', body)),
   );
-  handle(win, IPC.refreshSession, noPayloadSchema, () => refresher.refresh());
-  handle(win, IPC.clearRefreshToken, noPayloadSchema, () => refresher.signOut());
+  handle(win, IPC.register, registerPayloadSchema, async (body) =>
+    knowUser(await refresher.signIn('/auth/register', body)),
+  );
+  handle(win, IPC.refreshSession, noPayloadSchema, async () => knowUser(await refresher.refresh()));
+  handle(win, IPC.clearRefreshToken, noPayloadSchema, async () => {
+    await history?.signedOut(); // this account's saved history goes with the sign-out
+    await refresher.signOut();
+  });
 }

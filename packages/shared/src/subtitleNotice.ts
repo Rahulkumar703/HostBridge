@@ -16,14 +16,34 @@ export const SUBTITLE_NOTICE_MAX_BYTES = 128;
 export const subtitleNoticeSchema = z.strictObject({
   type: z.literal('subtitles'),
   on: z.boolean(),
+  /** Optional and sent only when true, so a notice without answers is byte-identical to before. */
+  answers: z.boolean().optional(),
+  /** Optional and sent only when true: the owner saves the subtitles as history. */
+  history: z.boolean().optional(),
 });
 
-export function encodeSubtitleNotice(on: boolean): Uint8Array {
-  return new TextEncoder().encode(JSON.stringify({ type: 'subtitles', on }));
+export function encodeSubtitleNotice(on: boolean, answers = false, history = false): Uint8Array {
+  const notice: { type: 'subtitles'; on: boolean; answers?: true; history?: true } = {
+    type: 'subtitles',
+    on,
+  };
+  if (on && answers) notice.answers = true;
+  if (on && history) notice.history = true;
+  return new TextEncoder().encode(JSON.stringify(notice));
 }
 
 /** The flag of a received packet, or null when it must be dropped. */
 export function decodeSubtitleNotice(bytes: Uint8Array): boolean | null {
+  return decodeSubtitleNoticeFull(bytes)?.on ?? null;
+}
+
+/**
+ * The flags of a received packet (`answers`: AI answers are on too; `history`: the owner saves the
+ * subtitles), or null when dropped.
+ */
+export function decodeSubtitleNoticeFull(
+  bytes: Uint8Array,
+): { on: boolean; answers: boolean; history: boolean } | null {
   if (bytes.byteLength > SUBTITLE_NOTICE_MAX_BYTES) return null; // before decoding
   let value: unknown;
   try {
@@ -32,5 +52,11 @@ export function decodeSubtitleNotice(bytes: Uint8Array): boolean | null {
     return null;
   }
   const parsed = subtitleNoticeSchema.safeParse(value);
-  return parsed.success ? parsed.data.on : null;
+  return parsed.success
+    ? {
+        on: parsed.data.on,
+        answers: parsed.data.on && parsed.data.answers === true,
+        history: parsed.data.on && parsed.data.history === true,
+      }
+    : null;
 }

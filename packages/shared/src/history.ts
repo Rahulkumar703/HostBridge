@@ -1,0 +1,134 @@
+import { z } from 'zod';
+import { roomCodeSchema } from './room-code';
+
+/**
+ * Owner room history: finished subtitle lines and AI answers of rooms the user owns, kept only on
+ * this PC (encrypted in main), off by default. The page sends entries to main and asks for counts,
+ * a copy or an export; nothing here travels to other people.
+ */
+
+export const HISTORY_LIMITS = {
+  /** Entries and plain-text bytes kept per room (oldest dropped first). */
+  maxEntriesPerRoom: 2000,
+  maxBytesPerRoom: 1024 * 1024,
+  /** All history files together. */
+  maxBytesTotal: 20 * 1024 * 1024,
+  /** Entries older than this are deleted. */
+  maxAgeMs: 24 * 60 * 60 * 1000,
+  /** Entries in one append call. */
+  maxAppendEntries: 50,
+  maxTextLength: 4000,
+  maxLiveCodes: 50,
+} as const;
+
+export const historyEntrySchema = z.object({
+  /** Epoch ms when the line was finished. */
+  t: z.number().int().nonnegative(),
+  kind: z.enum(['line', 'answer']),
+  /** Who spoke (display name), or the heading of an answer. */
+  who: z.string().max(100),
+  src: z.enum(['mic', 'share']),
+  text: z.string().max(HISTORY_LIMITS.maxTextLength),
+  /** The question an answer replies to. */
+  q: z.string().max(HISTORY_LIMITS.maxTextLength).optional(),
+  model: z.string().max(100).optional(),
+});
+export type HistoryEntry = z.infer<typeof historyEntrySchema>;
+
+/** The session id groups entries of one stay in the room (random, made by the page). */
+export const historySessionSchema = z.string().min(1).max(64);
+
+export const historyAppendSchema = z.object({
+  code: roomCodeSchema,
+  session: historySessionSchema,
+  entries: z.array(historyEntrySchema).min(1).max(HISTORY_LIMITS.maxAppendEntries),
+});
+export type HistoryAppend = z.infer<typeof historyAppendSchema>;
+
+/** get, summary, copy, export and delete all name one room. */
+export const historyRoomSchema = z.object({ code: roomCodeSchema });
+export type HistoryRoom = z.infer<typeof historyRoomSchema>;
+
+/** Rooms that still exist; this account's history of any other room is deleted. */
+export const historyPruneSchema = z.object({
+  liveCodes: z.array(roomCodeSchema).max(HISTORY_LIMITS.maxLiveCodes),
+});
+export type HistoryPrune = z.infer<typeof historyPruneSchema>;
+
+export const historyEntriesResultSchema = z.array(historyEntrySchema);
+export const historySummarySchema = z.object({
+  count: z.number().int().min(0),
+  /** Plain-text size of the saved entries. */
+  bytes: z.number().int().min(0),
+  /** Epoch ms of the oldest and the newest entry; null when empty. */
+  oldest: z.number().nullable(),
+  newest: z.number().nullable(),
+});
+export type HistorySummary = z.infer<typeof historySummarySchema>;
+export const historyCopyResultSchema = z.object({ count: z.number().int().min(0) });
+export type HistoryCopyResult = z.infer<typeof historyCopyResultSchema>;
+/** `saved` is false when there was nothing to save or the user cancelled the dialog. */
+export const historyExportResultSchema = z.object({
+  saved: z.boolean(),
+  count: z.number().int().min(0),
+});
+export type HistoryExportResult = z.infer<typeof historyExportResultSchema>;
+
+/** One saved line of a history file, after decryption (main only). */
+export const historyBatchSchema = z.object({
+  v: z.literal(1),
+  account: z.string().min(1).max(128),
+  code: roomCodeSchema,
+  session: historySessionSchema,
+  entries: z.array(historyEntrySchema),
+});
+export type HistoryBatch = z.infer<typeof historyBatchSchema>;
+
+/** Subtitle preferences (plain values in the window settings file). Every field defaults to off. */
+export const subtitlePrefsSchema = z.object({
+  autoCopyLines: z.boolean().default(false),
+  autoCopyAnswers: z.boolean().default(false),
+  saveHistory: z.boolean().default(false),
+  /** The user confirmed the privacy notice for saving history. Needed before saveHistory can be on. */
+  historyNoticeAccepted: z.boolean().default(false),
+});
+export type SubtitlePrefs = z.infer<typeof subtitlePrefsSchema>;
+export const DEFAULT_SUBTITLE_PREFS: SubtitlePrefs = {
+  autoCopyLines: false,
+  autoCopyAnswers: false,
+  saveHistory: false,
+  historyNoticeAccepted: false,
+};
+
+export const HISTORY_IPC = {
+  append: 'history:append',
+  get: 'history:get',
+  summary: 'history:summary',
+  copy: 'history:copy',
+  export: 'history:export',
+  delete: 'history:delete',
+  prune: 'history:prune',
+  deleteAll: 'history:delete-all',
+  getSubtitlePrefs: 'prefs:get-subtitle',
+  setSubtitlePrefs: 'prefs:set-subtitle',
+} as const;
+
+/** The `window.hostbridge.history` part. The account is known to main, never sent by the page. */
+export interface HistoryApi {
+  /** Saves entries of a room the user owns. Ignored (resolves) while saving is off or not signed in. */
+  append(input: HistoryAppend): Promise<void>;
+  get(code: string): Promise<HistoryEntry[]>;
+  summary(code: string): Promise<HistorySummary>;
+  /** Main copies the whole history of the room to the clipboard. */
+  copy(code: string): Promise<HistoryCopyResult>;
+  /** Main opens a Save dialog and writes an unencrypted .txt file. */
+  exportTxt(code: string): Promise<HistoryExportResult>;
+  delete(code: string): Promise<void>;
+  /** Deletes this account's history of every room not in `liveCodes`. */
+  prune(liveCodes: string[]): Promise<void>;
+  /** Deletes every history file of this PC (all accounts). */
+  deleteAll(): Promise<void>;
+  getSubtitlePrefs(): Promise<SubtitlePrefs>;
+  /** Turning saveHistory on is refused unless historyNoticeAccepted is (or becomes) true. */
+  setSubtitlePrefs(prefs: SubtitlePrefs): Promise<SubtitlePrefs>;
+}

@@ -339,6 +339,22 @@ export function PlusIcon() {
   );
 }
 
+export function ArrowUpIcon() {
+  return (
+    <Svg>
+      <path d="M12 19V5M6 11l6-6 6 6" />
+    </Svg>
+  );
+}
+
+export function ArrowDownIcon() {
+  return (
+    <Svg>
+      <path d="M12 5v14M6 13l6 6 6-6" />
+    </Svg>
+  );
+}
+
 export function TrashIcon() {
   return (
     <Svg>
@@ -388,6 +404,15 @@ export function KeyIcon() {
     <Svg>
       <circle cx="8" cy="15" r="4" />
       <path d="M11 12l9-9M16 7l3 3M14 9l2 2" />
+    </Svg>
+  );
+}
+
+/** A box with an arrow leaving it: opens a page in the browser. */
+export function ExternalLinkIcon() {
+  return (
+    <Svg>
+      <path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" />
     </Svg>
   );
 }

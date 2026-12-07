@@ -2,6 +2,8 @@ import { defineConfig, loadEnv } from 'electron-vite';
 import { resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import { resolveEnvironment } from './src/main/config';
+import { ENVIRONMENT_IDS, buildEnvironmentList } from './src/main/environments';
 
 // A preprod or prod build must say where the API and LiveKit are: refuse to build otherwise, so a
 // broken installer is never produced (the app also checks this when it starts).
@@ -12,7 +14,22 @@ export default defineConfig(({ mode }) => {
       if (!env[name]) throw new Error(`${name} is required for --mode ${mode} (see env.example)`);
     }
   }
-  return config;
+  // The addresses of ALL environments go into the build (ADR-0020): the user may pick another
+  // environment's API or LiveKit address in the app. Env files are git-ignored and may be missing
+  // or empty ("Not set"). Only addresses are baked in, never secrets.
+  const raw: Parameters<typeof buildEnvironmentList>[0] = {};
+  for (const id of ENVIRONMENT_IDS) {
+    const env = loadEnv(id, process.cwd(), 'MAIN_VITE_');
+    raw[id] = { api: env['MAIN_VITE_API_URL'], livekit: env['MAIN_VITE_LIVEKIT_URL'] };
+  }
+  const environments = buildEnvironmentList(raw, resolveEnvironment(mode));
+  return {
+    ...config,
+    main: {
+      ...config.main,
+      define: { __HOSTBRIDGE_ENVIRONMENTS__: JSON.stringify(environments) },
+    },
+  };
 });
 
 const config = {

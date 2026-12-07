@@ -1,6 +1,13 @@
 import { z } from 'zod';
 import { roomCodeSchema } from './room-code';
 import { authUserSchema, loginRequestSchema, registerRequestSchema } from './auth';
+import type {
+  EnvironmentSelection,
+  EnvironmentState,
+  SetEnvironmentSelectionResult,
+} from './environments';
+import type { AnswersApi } from './answers';
+import type { HistoryApi } from './history';
 import type { SubtitlesApi } from './subtitles';
 import type { UpdatesApi } from './update';
 import type {
@@ -15,6 +22,9 @@ import type {
 export const IPC = {
   getAppInfo: 'app:getInfo',
   getConfig: 'app:getConfig',
+  getEnvironmentState: 'environment:getState',
+  setEnvironmentSelection: 'environment:setSelection',
+  restartApp: 'app:restart',
   login: 'auth:login',
   register: 'auth:register',
   refreshSession: 'auth:refreshSession',
@@ -42,6 +52,7 @@ export const IPC = {
   windowState: 'window:state',
   log: 'app:log',
   openLogs: 'app:openLogs',
+  openExternalLink: 'app:openExternalLink',
   subtitlesStart: 'subtitles:start',
   subtitlesStop: 'subtitles:stop',
   subtitlesGetStatus: 'subtitles:getStatus',
@@ -82,6 +93,14 @@ export const logEntrySchema = z.object({
 });
 /** True if the log folder was opened. */
 export const openLogsResultSchema = z.boolean();
+
+/**
+ * Fixed list of pages the UI may ask the main process to open in the default browser. The UI sends
+ * only an id, never an address; main maps the id to an https URL.
+ */
+export const EXTERNAL_LINK_IDS = ['get-gemini-key', 'get-groq-key', 'get-assemblyai-key'] as const;
+export const externalLinkIdSchema = z.enum(EXTERNAL_LINK_IDS);
+export type ExternalLinkId = z.infer<typeof externalLinkIdSchema>;
 export type LogEntry = z.infer<typeof logEntrySchema>;
 
 /** On or off for hiding the window from screen capture. Returns the state now in effect. */
@@ -234,6 +253,10 @@ export const selectCaptureSourceResultSchema = z.boolean();
 export interface HostBridgeApi {
   /** Local live subtitles (ADR-0016). */
   subtitles: SubtitlesApi;
+  /** Realtime answers from transcript text (ADR-0019). */
+  answers: AnswersApi;
+  /** Owner room history and subtitle preferences (off by default). */
+  history: HistoryApi;
   /** App updates from GitHub Releases (ADR-0017). */
   updates: UpdatesApi;
   getAppInfo(): Promise<AppInfo>;
@@ -241,7 +264,15 @@ export interface HostBridgeApi {
   log(entry: LogEntry): Promise<void>;
   /** Opens the folder with the log files and crash reports in Explorer. True if it opened. */
   openLogs(): Promise<boolean>;
+  /** Opens one of a fixed list of help pages in the default browser (by id, never an address). */
+  openExternalLink(id: ExternalLinkId): Promise<void>;
   getConfig(): Promise<AppConfig>;
+  /** The fixed list of API and LiveKit addresses, the saved choice and the build's own environment. */
+  getEnvironmentState(): Promise<EnvironmentState>;
+  /** Saves the choice by id (rejected if an address is not set). Applies at the next start. */
+  setEnvironmentSelection(selection: EnvironmentSelection): Promise<SetEnvironmentSelectionResult>;
+  /** Restarts the app (relaunch, then quit). */
+  restartApp(): Promise<void>;
   /** Hides or shows this window in screen capture. Resolves the state now in effect. */
   setContentProtection(enabled: boolean): Promise<boolean>;
   /** Minimizes, maximizes or restores, or closes (which ends the app) the window. */

@@ -235,10 +235,36 @@
   .glass-nav {
     background-color: var(--glass-bg-nav);
   }
+  /* Horizontal strip that fades at an edge only while more content lies beyond it
+     (data attributes come from useScrollFade). */
+  .scroll-fade[data-more-end] {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
+  }
+  .scroll-fade[data-more-start] {
+    -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 2.5rem), transparent);
+    mask-image: linear-gradient(to left, #000 calc(100% - 2.5rem), transparent);
+  }
+  .scroll-fade[data-more-start][data-more-end] {
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 2.5rem,
+      #000 calc(100% - 2.5rem),
+      transparent
+    );
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 2.5rem,
+      #000 calc(100% - 2.5rem),
+      transparent
+    );
+  }
   /* Popovers, menus, listboxes and tooltips: denser tint so text stays readable over content.
      Never on video tiles. */
   .glass-popover {
-    background-color: rgb(22 22 29 / 0.93);
+    background-color: rgb(22 22 29 / 0.985);
     border: 1px solid var(--glass-border);
     border-radius: var(--radius-field);
     box-shadow: var(--shadow-glass-rim), var(--shadow-glass-drop);
@@ -272,6 +298,17 @@
   .alert-glass-warn {
     border-color: rgb(245 190 80 / 0.35);
     background-color: rgb(120 80 10 / 0.25);
+  }
+  /* An AI answer inside the subtitle list: gold-tinted glass, clearly not a person's line. */
+  .answer-glass {
+    border-radius: var(--radius-field);
+    border: 1px solid rgb(246 222 168 / 0.28);
+    background-image: linear-gradient(180deg, rgb(246 222 168 / 0.1), rgb(205 160 80 / 0.04));
+    background-color: rgb(90 66 20 / 0.28);
+    box-shadow: var(--shadow-glass-rim);
+  }
+  html[data-glass='off'] .answer-glass {
+    background-color: var(--color-surface);
   }
   html[data-glass='off'] .alert-glass {
     -webkit-backdrop-filter: none;

@@ -2,7 +2,9 @@ import { Skeleton } from './ui/Skeleton';
 import { useCallback, useEffect, useState } from 'react';
 import { CheckIcon, CloseIcon, DownloadIcon, MicIcon, TrashIcon } from './Icons';
 import { IconButton } from './IconButton';
+import { SubtitleHistoryToggles } from './SubtitlePrefToggles';
 import type {
+  HistoryApi,
   SubtitleModelEntry,
   SubtitleModelId,
   SubtitleModelsState,
@@ -193,10 +195,13 @@ function ModelCard({
 export function SubtitleModelSettings({
   api,
   subtitlesRunning,
+  history,
 }: {
   api: SubtitleModelApi;
   /** Subtitles are on in a call: models in use cannot be removed now. */
   subtitlesRunning: boolean;
+  /** Copy and history switches; left out when not given (tests). */
+  history?: HistoryApi;
 }) {
   const [state, setState] = useState<SubtitleModelsState | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -241,6 +246,7 @@ export function SubtitleModelSettings({
 
   return (
     <div className="grid gap-2">
+      {history && <SubtitleHistoryToggles api={history} />}
       {failed && (
         <p role="alert" className="alert-glass p-3 text-sm">
           {failed}

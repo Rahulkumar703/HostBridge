@@ -1,12 +1,12 @@
 # Realtime answers (spec)
 
-_Written 2026-12-06. Status: **spec, not built**. Nothing here is implemented yet._
+_Written 2026-12-06. Amended 2026-12-07 (RA-11 and autoAnswer; answers shown in the subtitle list). Status: **partly built in code** (core, keys and UI exist, uncommitted); **not verified** in the real app, E2E not run. Current state: `docs/PROJECT_STATUS.md`. Answer history: `docs/product/SUBTITLE_HISTORY.md`, ADR-0021._
 
 Labels used below: **[decision]** = you decided it, **[recommendation]** = my suggestion, **[unverified]** = a fact I could not confirm from an official source. `requirement.md` has no requirement for subtitles or AI answers, so this is a **new requirement** (IDs `RA-xx`). Design reasoning: ADR-0019. Related: ADR-0016 (local subtitles), ADR-0018 (AssemblyAI cloud subtitles).
 
 ## 1. What it is (plain words)
 
-While subtitles run, other people's spoken questions appear as text lines. This feature sends that **text only** (never audio) to an AI model and shows a short suggested answer in a panel, as soon as the question is finished. The answer is based on four things you write once: **Introduction, Resume, Project and Custom instructions**. It is off until you turn it on.
+While subtitles run, other people's spoken questions appear as text lines. This feature sends that **text only** (never audio) to an AI model and shows a short suggested answer as a row inside the subtitle list, as soon as the question is finished. The answer is based on four things you write once: **Introduction, Resume, Project and Custom instructions**. It is off until you turn it on.
 
 Your own voice is never transcribed by the app, so only other people's speech (and shared-screen sound) can trigger an answer.
 
@@ -19,7 +19,7 @@ Your own voice is never transcribed by the app, so only other people's speech (a
 | 3 | Other participants | **[decision]** the existing "subtitles are on" notice also says that answers are on |
 | 4 | Gemini free tier | **[decision]** accepted, with a clear notice that Google may use free-tier data to improve its products; a paid key can be used instead |
 | 5 | Context size | **[decision]** Introduction 2,000, Resume 8,000, Project 6,000, Custom instructions 2,000 characters |
-| 6 | Screen capture | **[decision]** the answer panel is excluded from capture (ADR-0006), like the rest of the window |
+| 6 | Screen capture | **[decision]** answers are rows in the subtitle list, inside the app window, so they are excluded from capture (ADR-0006) like the rest of the window |
 | 7 | Models | **[recommendation]** main: Gemini 3.5 Flash-Lite with minimal thinking; fallback: Groq `openai/gpt-oss-20b`. **[decision]** OpenRouter is not included. Ids live in one editable catalog |
 
 ## 3. Requirements
@@ -36,7 +36,7 @@ Your own voice is never transcribed by the app, so only other people's speech (a
 | RA-08 | The prompt is built as: system rules, Custom instructions, Introduction, Resume, Project (stable text first so providers can cache it), then recent history, then the question. Fields are capped at the sizes in section 2; the UI shows a counter. |
 | RA-09 | History is the last 6 question-and-answer pairs or about 2,000 characters of transcript, whichever is smaller. Memory only; cleared when the call ends. |
 | RA-10 | The answer streams in. Pieces are sent to the window in batches about every 80 ms; the batch timer runs only while a stream is open. Output is limited to about 250 tokens. |
-| RA-11 | The answer panel shows the question, the streamed answer, which provider and model answered, and a Copy button. The answer also appears in the subtitle list as an `ai:` line. |
+| RA-11 | **Amended 2026-12-07 [decision].** There is no separate answer panel. Each answer is a row inside the subtitle list (gold-tinted, full width, left-aligned) that shows the question, the streamed answer, which provider, key name and model answered, and the buttons **Cancel** (while streaming), **Copy** and **Dismiss**. Lines and answers share one live region for screen readers. A new setting **Answer automatically** (`autoAnswer`, default **off**) controls whether questions are answered on their own; off means only "Answer this line" works. Details: `docs/product/SUBTITLE_HISTORY.md` SH-01 to SH-05 and SH-52. |
 | RA-12 | The context fields are stored encrypted with Electron `safeStorage`, like the API keys. They are never logged. |
 | RA-13 | Nothing is logged except status codes and timings. No transcript, context or key text in any log. |
 | RA-14 | No timers, listeners or network connections while the feature is off or idle (NFR budgets, `performance.md`). The code is loaded only when the feature is turned on. |

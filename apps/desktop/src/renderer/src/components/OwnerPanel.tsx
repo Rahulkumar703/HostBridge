@@ -4,6 +4,8 @@ import type { RoomsApi } from '../api/roomsClient';
 import { CloseIcon, TrashIcon } from './Icons';
 import { IconButton } from './IconButton';
 import { RoomSwitches } from './RoomSwitches';
+import { HistoryDisclosure } from './HistoryDisclosure';
+import { deleteRoomHistory } from './historyCleanup';
 
 const PILL = 'btn-secondary-glass !px-3 !py-1.5 !text-sm !font-medium';
 
@@ -69,6 +71,7 @@ export function OwnerPanel({
   return (
     <section aria-label="Room owner controls" className="grid gap-3">
       <RoomSwitches code={code} rooms={rooms} getAccessToken={getAccessToken} />
+      <HistoryDisclosure code={code} />
       {failed && (
         <p role="alert" className="alert-glass alert-glass-warn p-3 text-sm">
           Could not update the list or complete that action. Try again.
@@ -118,6 +121,7 @@ export function OwnerPanel({
               onClick={() =>
                 void act(async (token) => {
                   await rooms.endRoom(code, token);
+                  void deleteRoomHistory(code);
                   onEnded();
                 })
               }

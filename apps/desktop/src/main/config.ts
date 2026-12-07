@@ -1,4 +1,13 @@
-import type { HostBridgeEnv } from '@hostbridge/shared';
+import type { EnvironmentSelection, HostBridgeEnv } from '@hostbridge/shared';
+import {
+  LOCAL_API_URL,
+  LOCAL_LIVEKIT_URL,
+  effectiveSelection,
+  parse,
+  type BakedEnvironment,
+} from './environments';
+
+export { LOCAL_API_URL, LOCAL_LIVEKIT_URL };
 
 /**
  * Build-time configuration of the desktop app: which environment it is built for, and where the
@@ -17,6 +26,8 @@ export interface RuntimeConfig {
   livekitUrl: string;
   /** Exact origins the page may connect to (CSP connect-src). */
   connectOrigins: string[];
+  /** Which environment's API and LiveKit address are in use (the build's own unless the user chose). */
+  selection: EnvironmentSelection;
 }
 
 /**
@@ -32,9 +43,6 @@ export function resolveEnvironment(mode: string | undefined): HostBridgeEnv {
   throw new Error(`Unknown build mode "${mode}" (use dev, preprod or prod)`);
 }
 
-export const LOCAL_API_URL = 'http://127.0.0.1:8787';
-export const LOCAL_LIVEKIT_URL = 'ws://127.0.0.1:7880';
-
 interface BuildEnv {
   /** The electron-vite mode of the build (import.meta.env.MODE). */
   MODE?: string | undefined;
@@ -42,37 +50,49 @@ interface BuildEnv {
   MAIN_VITE_LIVEKIT_URL?: string | undefined;
 }
 
-function parse(name: string, value: string, protocols: string[]): URL {
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    throw new Error(`${name} is not a valid URL`);
-  }
-  if (!protocols.includes(url.protocol)) {
-    throw new Error(`${name} must use ${protocols.join(' or ')}`);
-  }
-  if (url.username || url.password) throw new Error(`${name} must not contain credentials`);
-  return url;
+export interface ConfigOptions {
+  /** The addresses of all environments baked into the build (ADR-0020). */
+  environments?: readonly BakedEnvironment[];
+  /** The saved choice (by id); unknown or unset parts fall back to the build's own environment. */
+  saved?: Partial<EnvironmentSelection>;
 }
 
-export function loadRuntimeConfig(env: BuildEnv): RuntimeConfig {
+export function loadRuntimeConfig(env: BuildEnv, options: ConfigOptions = {}): RuntimeConfig {
   const environment = resolveEnvironment(env.MODE);
-  const apiValue = env.MAIN_VITE_API_URL || (environment === 'dev' ? LOCAL_API_URL : '');
+  const list = options.environments ?? [];
+  const selection = effectiveSelection(list, environment, options.saved ?? {});
+  // A chosen entry always has its address (effectiveSelection checks); otherwise this build's own value.
+  const chosen = (id: HostBridgeEnv, field: 'apiUrl' | 'livekitUrl'): string | null =>
+    list.find((e) => e.id === id)?.[field] ?? null;
+  const apiValue =
+    chosen(selection.apiId, 'apiUrl') ||
+    env.MAIN_VITE_API_URL ||
+    (environment === 'dev' ? LOCAL_API_URL : '');
   const livekitValue =
-    env.MAIN_VITE_LIVEKIT_URL || (environment === 'dev' ? LOCAL_LIVEKIT_URL : '');
+    chosen(selection.livekitId, 'livekitUrl') ||
+    env.MAIN_VITE_LIVEKIT_URL ||
+    (environment === 'dev' ? LOCAL_LIVEKIT_URL : '');
   if (!apiValue) throw new Error(`MAIN_VITE_API_URL is required in ${environment}`);
   if (!livekitValue) throw new Error(`MAIN_VITE_LIVEKIT_URL is required in ${environment}`);
 
-  const secure = environment === 'prod';
-  const api = parse('MAIN_VITE_API_URL', apiValue, secure ? ['https:'] : ['http:', 'https:']);
-  const livekit = parse('MAIN_VITE_LIVEKIT_URL', livekitValue, secure ? ['wss:'] : ['ws:', 'wss:']);
+  // Strictness follows the target: prod addresses must be https and wss.
+  const api = parse(
+    'MAIN_VITE_API_URL',
+    apiValue,
+    selection.apiId === 'prod' ? ['https:'] : ['http:', 'https:'],
+  );
+  const livekit = parse(
+    'MAIN_VITE_LIVEKIT_URL',
+    livekitValue,
+    selection.livekitId === 'prod' ? ['wss:'] : ['ws:', 'wss:'],
+  );
 
   // LiveKit's client also calls HTTP(S) endpoints on the same host (connection checks).
   const livekitHttp = `${livekit.protocol === 'wss:' ? 'https:' : 'http:'}//${livekit.host}`;
 
   return {
     env: environment,
+    selection,
     apiUrl: api.origin,
     livekitUrl: `${livekit.protocol}//${livekit.host}`,
     connectOrigins: [...new Set([api.origin, `${livekit.protocol}//${livekit.host}`, livekitHttp])],

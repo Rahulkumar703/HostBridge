@@ -28,7 +28,7 @@ function Row({ item, ownerIdentity }: { item: ChatItem; ownerIdentity: string | 
     } else if (item.kind === 'present') {
       line = `${item.name} is in the call`;
     } else if (item.kind === 'subtitles') {
-      line = `${item.name} turned subtitles ${item.on ? 'on' : 'off'} at ${formatClockIST(item.at)}`;
+      line = `${item.name} turned subtitles ${item.on ? 'on' : 'off'}${item.on && item.answers ? ' (AI answers are on)' : ''}${item.on && item.history ? " (subtitles are saved on the owner's PC)" : ''} at ${formatClockIST(item.at)}`;
     } else if (item.kind === 'started') {
       line = `Meeting started by ${item.name} at ${formatClockIST(item.at)}`;
     } else {

@@ -14,8 +14,12 @@ import { createAppLinkService, type AppLinkService } from './app-links';
 import { APP_LINK_SCHEME, IPC } from '@hostbridge/shared';
 import { registerAppProtocol, registerAppScheme } from './app-protocol';
 import { loadRuntimeConfig } from './config';
+import { ENVIRONMENT_FILE_NAME, loadEnvironmentSelectionSync } from './environment-store';
+import { registerEnvironmentIpc } from './environment-ipc';
 import { registerIpcHandlers } from './ipc';
 import { registerSubtitleIpc } from './subtitles/ipc';
+import { registerAnswersIpc } from './answers/ipc';
+import { createHistoryService, historyDir, registerHistoryIpc } from './history/ipc';
 import { createKeymapService } from './keymap-service';
 import { loadKeymap, saveKeymap } from './keymap-store';
 import { createLogger } from './logger';
@@ -49,18 +53,26 @@ const SHORTCUT_RETRY_MS = 2000;
 // Must happen before the app is ready.
 registerAppScheme();
 
-// Where the API and LiveKit are (build-time values; local services by default).
-const config = loadRuntimeConfig({
-  MODE: import.meta.env.MODE,
-  MAIN_VITE_API_URL: import.meta.env.MAIN_VITE_API_URL,
-  MAIN_VITE_LIVEKIT_URL: import.meta.env.MAIN_VITE_LIVEKIT_URL,
-});
-
 // Keep the data folder (sign-in, key map, window settings) exactly where earlier versions put it,
 // whatever the installed package is called (D-31). A launch with its own profile folder (tests) keeps it.
 if (!app.commandLine.hasSwitch('user-data-dir')) {
   app.setPath('userData', join(app.getPath('appData'), '@hostbridge', 'desktop'));
 }
+
+// Where the API and LiveKit are: build-time values for all environments, and the user's saved choice
+// by id (applies at start, ADR-0020). Needs the data folder, so it comes after the path above.
+const environmentFile = join(app.getPath('userData'), ENVIRONMENT_FILE_NAME);
+const config = loadRuntimeConfig(
+  {
+    MODE: import.meta.env.MODE,
+    MAIN_VITE_API_URL: import.meta.env.MAIN_VITE_API_URL,
+    MAIN_VITE_LIVEKIT_URL: import.meta.env.MAIN_VITE_LIVEKIT_URL,
+  },
+  {
+    environments: __HOSTBRIDGE_ENVIRONMENTS__,
+    saved: loadEnvironmentSelectionSync(environmentFile),
+  },
+);
 
 // Native crashes of any Electron process are saved as small dump files next to the log file
 // (userData/logs/crashes). They are never uploaded: to report one, send the files
@@ -103,6 +115,8 @@ if (!app.requestSingleInstanceLock()) {
       os: process.getSystemVersion(),
       apiUrl: config.apiUrl,
       livekitUrl: config.livekitUrl,
+      apiEnv: config.selection.apiId,
+      livekitEnv: config.selection.livekitId,
       logFile: log.file,
     });
     process.on('uncaughtException', (error) =>
@@ -233,6 +247,7 @@ if (!app.requestSingleInstanceLock()) {
         if (action === 'toggleWindow' && !win.isVisible()) win.show();
       },
     });
+    const history = createHistoryService(historyDir(), safeStorage, log);
     registerIpcHandlers(
       win,
       config,
@@ -245,6 +260,7 @@ if (!app.requestSingleInstanceLock()) {
       alwaysOnTop,
       captureVisibility,
       keyEnabled,
+      history,
     ); // before the UI loads, so its first call has a handler
     // If the page process dies, load the join screen again once; if it keeps dying, say so (a call is lost).
     const crashRecovery = createCrashRecovery({
@@ -292,11 +308,20 @@ if (!app.requestSingleInstanceLock()) {
       },
     });
     registerUpdateIpc(win, updater);
+    registerEnvironmentIpc(win, {
+      environments: __HOSTBRIDGE_ENVIRONMENTS__,
+      buildEnv: config.env,
+      active: config.selection,
+      file: environmentFile,
+      log,
+    });
     updater.start();
     app.on('will-quit', updater.stop);
     // Local subtitles (ADR-0016): nothing runs until the user switches them on.
     const subtitles = registerSubtitleIpc(win, log, settingsFile);
     win.webContents.on('did-start-loading', () => subtitles.stop()); // a reload drops the audio port
+    registerHistoryIpc(win, log, history, settingsFile); // saves nothing unless the owner turned it on
+    registerAnswersIpc(win, log, subtitles); // nothing runs unless the user turned answers on
     // The page decodes video only while the window is really visible (hide() keeps the page "visible").
     const sendVisibility = (): void => {
       if (win.isDestroyed()) return;

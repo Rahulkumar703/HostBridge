@@ -9,6 +9,7 @@ import {
   type VadLike,
   type EngineOptions,
 } from './engine';
+import { createAnswerTap } from './answer-tap';
 import { CloudEngine, type CloudSocket, type TokenResult } from './cloud-engine';
 
 const KEYS = ['encoder', 'decoder', 'joiner', 'tokens', 'vad'] as const;
@@ -52,6 +53,9 @@ function parseInit(data: unknown): Init | null {
 
 const parentPort = process.parentPort;
 
+// Copies of final lines for answers; off until main says answering is enabled.
+const answerTap = createAnswerTap((message) => parentPort.postMessage(message));
+
 interface Active {
   push(message: unknown): boolean;
   dispose(): void;
@@ -75,7 +79,10 @@ function createLocal(init: NonNullable<Init['local']>, port: MessagePortMain) {
   const options: EngineOptions = {
     recognizer,
     createVad: () => new sherpa.Vad(vadConfig, VAD_BUFFER_S),
-    emit: (text) => port.postMessage({ type: 'text', ...text }),
+    emit: (text) => {
+      port.postMessage({ type: 'text', ...text });
+      answerTap.offer(text);
+    },
     onListening: (e) => port.postMessage(e),
     onDiag: (kind, count, detail) =>
       parentPort.postMessage({
@@ -113,7 +120,10 @@ function createCloud(
   return new CloudEngine({
     connect: (url) => new WebSocket(url) as unknown as CloudSocket,
     getToken: requestToken,
-    emit: (text) => port.postMessage({ type: 'text', ...text }),
+    emit: (text) => {
+      port.postMessage({ type: 'text', ...text });
+      answerTap.offer(text);
+    },
     onListening: (e) => port.postMessage(e),
     onUsage: (keyId, audioSeconds, billedSeconds) =>
       parentPort.postMessage({ type: 'usage', keyId, audioSeconds, billedSeconds }),
@@ -132,7 +142,12 @@ parentPort.on('message', (event) => {
     result?: unknown;
     token?: unknown;
     keyId?: unknown;
+    enabled?: unknown;
   } | null;
+  if (data && data.type === 'answering') {
+    answerTap.setEnabled(data.enabled === true);
+    return;
+  }
   if (data && data.type === 'token' && typeof data.reqId === 'number') {
     const done = waiting.get(data.reqId);
     waiting.delete(data.reqId);

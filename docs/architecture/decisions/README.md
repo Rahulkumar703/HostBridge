@@ -19,6 +19,7 @@ One file per significant decision. **Status values:** *Accepted* = follows a pro
 | [0013](0013-guest-permissions.md) | Guests have the same call permissions as signed-in users | Accepted (2026-12-05) |
 | [0014](0014-environments-and-preprod.md) | Three environments and the preprod test setup | Accepted (2026-12-05) |
 | [0015](0015-in-call-chat.md) | In-call chat over the LiveKit data channel | Accepted (2026-12-05) |
+| [0021](0021-local-encrypted-subtitle-history.md) | Local encrypted subtitle history, and answers in the subtitle list | Accepted (user decisions 2026-12-07); built, not verified in the real app |
 
 ## Template
 

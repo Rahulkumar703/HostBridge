@@ -49,6 +49,8 @@ interface CallViewProps {
   onPin(participantId: string | null): void;
   /** Locked view: hovering never brings the buttons, code or share messages back. */
   locked: boolean;
+  /** Told whenever a tile enters or leaves full-window mode (the app shows its status pill). */
+  onFullWindowChange?(full: boolean): void;
   /**
    * The subtitle panel: fixed height, in flow below the video row (the video shrinks for it).
    * It receives the room code pill to show in its header (null while the sidebar holds the code).
@@ -101,6 +103,7 @@ export function CallView({
   pinnedId,
   onPin,
   locked,
+  onFullWindowChange,
   subtitleBar,
   subtitlesShown = false,
   owner,
@@ -185,6 +188,14 @@ export function CallView({
 
   const { active: awake, wake } = useIdle(CONTROLS_HIDE_MS);
   const active = awake && !locked;
+  // Locked view or a full-window tile: the interaction chrome (control bar, code pill) is hidden
+  // with display:none (so it is unreachable by keyboard) and reserves no space.
+  const chromeHidden = locked || maxKey !== null;
+  const tileFull = maxKey !== null;
+  useEffect(() => {
+    onFullWindowChange?.(tileFull);
+    return () => onFullWindowChange?.(false);
+  }, [tileFull, onFullWindowChange]);
   const sharers = remote.filter((participant) => participant.shareAvailable);
   const watched = sharers.filter((participant) => participant.shareTrack);
   const pinned = state.participants.find((participant) => participant.id === pinnedId) ?? null;
@@ -303,7 +314,7 @@ export function CallView({
   }, [sharers]);
   const count = state.participants.length;
   // The floating control bar floats over the bottom edge: room is kept only while it shows.
-  const rowPad = active && !subtitlesShown ? 'pb-24 short:pb-[4.5rem]' : '';
+  const rowPad = active && !subtitlesShown && !chromeHidden ? 'pb-24 short:pb-[4.5rem]' : '';
   // Subtitles stretched over the whole call area: the tiles and sidebar are hidden (display:none),
   // not unmounted, so every subscription and the RemoteAudio elements keep running.
   const rowHide = subsFull && subtitlesShown ? 'hidden' : '';
@@ -319,7 +330,7 @@ export function CallView({
       {/* Room code: a floating pill that fades with the control bar, so video gets the full height.
           On a narrow window it sits above the control bar instead of beside it, so they never overlap.
           While the sidebar is open the code is a row at the top of the chat view (none in the people view). */}
-      {!participantsOpen && !subtitlesShown && (
+      {!participantsOpen && !subtitlesShown && !chromeHidden && (
         <div
           className={`pointer-events-none absolute right-1 bottom-2 z-40 transition-opacity duration-300 focus-within:opacity-100 max-[1000px]:bottom-[5.5rem] ${active ? 'opacity-100' : 'opacity-0'}`}
         >
@@ -407,7 +418,7 @@ export function CallView({
               // Bottom padding reserves the floating control bar's height, so the button always clears it.
               <div
                 data-testid="own-share-card"
-                className={`row-glass rounded-card grid min-h-0 place-items-center overflow-auto px-4 pt-2 text-center ${participantsOpen ? 'pb-24' : 'pb-24 max-[1000px]:pb-32'}`}
+                className={`row-glass rounded-card grid min-h-0 place-items-center overflow-auto px-4 pt-2 text-center ${chromeHidden ? 'pb-2' : participantsOpen ? 'pb-24' : 'pb-24 max-[1000px]:pb-32'}`}
               >
                 <div className="grid justify-items-center gap-2">
                   <span className="grid h-10 w-10 place-items-center gold-glass rounded-full text-accent-ink">
@@ -465,7 +476,9 @@ export function CallView({
       {/* Floating control bar: shows on movement, hides when idle, takes no space of its own.
           The icons show their own state (gold = on, slashed = off). Keyboard focus keeps it open. */}
       <div
-        className={`pointer-events-none z-40 flex justify-center transition-opacity duration-300 focus-within:opacity-100 ${subtitlesShown && active ? 'relative shrink-0 pt-2 pb-1' : 'absolute inset-x-0 bottom-2'} ${active ? 'opacity-100' : 'opacity-0'}`}
+        data-testid="control-bar"
+        hidden={chromeHidden}
+        className={`pointer-events-none z-40 justify-center transition-opacity duration-300 focus-within:opacity-100 ${chromeHidden ? 'hidden' : 'flex'} ${subtitlesShown ? 'relative shrink-0 pt-2 pb-1' : 'absolute inset-x-0 bottom-2'} ${active ? 'opacity-100' : 'opacity-0'}`}
       >
         <div
           role="toolbar"

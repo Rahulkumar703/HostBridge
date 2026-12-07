@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { IPC } from '@hostbridge/shared';
+import { ANSWER_IPC, HISTORY_IPC, IPC } from '@hostbridge/shared';
 
 const h = vi.hoisted(() => ({
-  exposed: [] as [string, Record<string, (...a: unknown[]) => unknown>][],
   invoked: [] as string[],
+  exposed: [] as [string, Record<string, (...a: unknown[]) => unknown>][],
   listened: [] as string[],
   removed: [] as string[],
+  reply: undefined as unknown,
 }));
 
 vi.mock('electron', () => ({
@@ -16,7 +17,7 @@ vi.mock('electron', () => ({
   ipcRenderer: {
     invoke: (c: string) => {
       h.invoked.push(c);
-      return Promise.resolve(undefined);
+      return Promise.resolve(h.reply);
     },
     postMessage: (c: string) => {
       h.invoked.push(c);
@@ -38,7 +39,7 @@ describe('preload bridge', () => {
 
   it('exposes only functions and never ipcRenderer, send or invoke', () => {
     for (const [name, value] of Object.entries(api)) {
-      if (name === 'subtitles' || name === 'updates') {
+      if (name === 'subtitles' || name === 'updates' || name === 'answers' || name === 'history') {
         for (const [inner, fn] of Object.entries(value as object)) {
           expect(typeof fn, `${name}.${inner}`).toBe('function');
         }
@@ -62,9 +63,11 @@ describe('preload bridge', () => {
       login: ['o@example.com', 'a-password'],
       register: ['o@example.com', 'a-long-password', 'Olly'],
       copyText: ['ABC'],
+      openExternalLink: ['get-groq-key'],
       copySubtitleText: ['hello'],
       setShortcut: ['toggleClickThrough', null],
       setKeyEnabled: ['toggleCaptureVisibility', true],
+      setEnvironmentSelection: [{ apiId: 'dev', livekitId: 'preprod' }],
       selectCaptureSource: ['screen:1:0'],
       'subtitles.selectModel': ['parakeet-110m'],
       'subtitles.downloadModel': ['parakeet-110m'],
@@ -74,6 +77,46 @@ describe('preload bridge', () => {
       'subtitles.renameKey': ['abcdefgh-1234', 'New name'],
       'subtitles.removeKey': ['abcdefgh-1234'],
       'subtitles.moveKey': ['abcdefgh-1234', 'up'],
+      'answers.setSettings': [
+        {
+          enabled: false,
+          mode: 'questions',
+          includeShareAudio: true,
+          autoAnswer: false,
+          providerOrder: ['gemini'],
+        },
+        false,
+      ],
+      'answers.setContext': [{ resume: 'text' }],
+      'answers.getKeys': ['gemini'],
+      'answers.addKey': [{ provider: 'gemini', label: 'One', key: 'k'.repeat(32) }],
+      'answers.removeKey': [{ provider: 'gemini', id: 'abcdefgh-1234' }],
+      'answers.enableKey': [{ provider: 'gemini', id: 'abcdefgh-1234', enabled: true }],
+      'answers.renameKey': [{ provider: 'gemini', id: 'abcdefgh-1234', label: 'New' }],
+      'answers.moveKey': [{ provider: 'gemini', id: 'abcdefgh-1234', direction: 'up' }],
+      'answers.recheckKeys': ['gemini'],
+      'answers.answerThis': ['mic:a:1'],
+      'history.append': [
+        {
+          code: 'ABCDEFGHJK',
+          session: 's1',
+          entries: [{ t: 1, kind: 'line', who: 'A', src: 'mic', text: 'hi' }],
+        },
+      ],
+      'history.get': ['ABCDEFGHJK'],
+      'history.summary': ['ABCDEFGHJK'],
+      'history.copy': ['ABCDEFGHJK'],
+      'history.exportTxt': ['ABCDEFGHJK'],
+      'history.delete': ['ABCDEFGHJK'],
+      'history.prune': [['ABCDEFGHJK']],
+      'history.setSubtitlePrefs': [
+        {
+          autoCopyLines: false,
+          autoCopyAnswers: false,
+          saveHistory: false,
+          historyNoticeAccepted: false,
+        },
+      ],
     };
     const subscribers = [
       'onWindowState',
@@ -87,10 +130,11 @@ describe('preload bridge', () => {
       'subtitles.onModelInfo',
       'subtitles.onCloudState',
       'updates.onStatus',
+      'answers.onEvent',
     ];
     const flat: [string, (...a: unknown[]) => unknown][] = [];
     for (const [name, value] of Object.entries(api)) {
-      if (name === 'subtitles' || name === 'updates') {
+      if (name === 'subtitles' || name === 'updates' || name === 'answers' || name === 'history') {
         for (const [inner, fn] of Object.entries(value as object)) {
           flat.push([`${name}.${inner}`, fn as (...a: unknown[]) => unknown]);
         }
@@ -105,8 +149,57 @@ describe('preload bridge', () => {
         await Promise.resolve(fn(...(args[name] ?? []))).catch(() => undefined);
       }
     }
-    expect(new Set([...h.invoked, ...h.listened])).toEqual(new Set(Object.values(IPC)));
+    expect(new Set([...h.invoked, ...h.listened])).toEqual(
+      new Set([...Object.values(IPC), ...Object.values(ANSWER_IPC), ...Object.values(HISTORY_IPC)]),
+    );
     expect(h.removed.sort()).toEqual([...h.listened].sort());
+  });
+
+  it('rejects a bad history payload before it is sent', async () => {
+    h.invoked.length = 0;
+    await expect(
+      api['history'] &&
+        (api['history'] as never as { get(c: string): Promise<unknown> }).get('bad'),
+    ).rejects.toThrow();
+    expect(h.invoked).toEqual([]);
+  });
+
+  it('parses environment answers and refuses a bad one', async () => {
+    const good = {
+      choices: [
+        {
+          id: 'dev',
+          label: 'Local (dev)',
+          apiUrl: 'http://127.0.0.1:8787',
+          livekitUrl: 'ws://127.0.0.1:7880',
+          selectable: true,
+        },
+        { id: 'prod', label: 'Prod', apiUrl: null, livekitUrl: null, selectable: false },
+      ],
+      selection: { apiId: 'dev', livekitId: 'dev' },
+      active: { apiId: 'dev', livekitId: 'dev' },
+      buildEnv: 'dev',
+    };
+    h.reply = good;
+    await expect(api['getEnvironmentState']?.()).resolves.toEqual(good);
+    h.reply = { ...good, buildEnv: 'staging' };
+    await expect(api['getEnvironmentState']?.()).rejects.toThrow();
+    h.reply = { restartRequired: false };
+    await expect(
+      api['setEnvironmentSelection']?.({ apiId: 'dev', livekitId: 'dev' }),
+    ).rejects.toThrow();
+    h.reply = { restartRequired: true };
+    await expect(
+      api['setEnvironmentSelection']?.({ apiId: 'dev', livekitId: 'dev' }),
+    ).resolves.toEqual({ restartRequired: true });
+    h.reply = undefined;
+  });
+
+  it('lets an answer-sized text (1,500 characters, with a newline) be copied, which the room-code copy rejects', async () => {
+    const answer = `${'a'.repeat(750)}
+${'b'.repeat(749)}`;
+    await expect(api['copySubtitleText']?.(answer)).resolves.toBeUndefined();
+    await expect(api['copyText']?.(answer)).rejects.toThrow();
   });
 
   it('rejects bad arguments before anything is sent', async () => {
@@ -114,10 +207,15 @@ describe('preload bridge', () => {
     await expect(api['setOpacity']?.('x')).rejects.toThrow();
     await expect(api['controlWindow']?.('explode')).rejects.toThrow();
     await expect(api['copyText']?.('')).rejects.toThrow();
+    await expect(api['openExternalLink']?.('https://evil.example')).rejects.toThrow();
     await expect(api['copyText']?.('a'.repeat(65))).rejects.toThrow();
     await expect(api['copySubtitleText']?.('a'.repeat(4001))).rejects.toThrow();
     await expect(api['setKeyEnabled']?.('nope', true)).rejects.toThrow();
     await expect(api['setKeyEnabled']?.('toggleWindow', 'yes')).rejects.toThrow();
+    await expect(api['setEnvironmentSelection']?.({ apiId: 'dev' })).rejects.toThrow();
+    await expect(
+      api['setEnvironmentSelection']?.({ apiId: 'http://evil.example', livekitId: 'dev' }),
+    ).rejects.toThrow();
     await expect(api['login']?.('not-an-email', 'x')).rejects.toThrow();
     await expect(api['register']?.('o@example.com', 'short', 'Olly')).rejects.toThrow();
     const sub = api['subtitles'] as unknown as Record<string, (id: unknown) => Promise<void>>;
