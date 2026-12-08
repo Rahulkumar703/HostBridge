@@ -45,8 +45,14 @@ export const historyAppendSchema = z.object({
 });
 export type HistoryAppend = z.infer<typeof historyAppendSchema>;
 
-/** get, summary, copy, export and delete all name one room. */
-export const historyRoomSchema = z.object({ code: roomCodeSchema });
+/**
+ * get, summary, copy, export and delete all name one room. With `session` the call is about that one
+ * meeting only (get, copy, export, delete); without it, about the whole room as before.
+ */
+export const historyRoomSchema = z.object({
+  code: roomCodeSchema,
+  session: historySessionSchema.optional(),
+});
 export type HistoryRoom = z.infer<typeof historyRoomSchema>;
 
 /** Rooms that still exist; this account's history of any other room is deleted. */
@@ -54,6 +60,21 @@ export const historyPruneSchema = z.object({
   liveCodes: z.array(roomCodeSchema).max(HISTORY_LIMITS.maxLiveCodes),
 });
 export type HistoryPrune = z.infer<typeof historyPruneSchema>;
+
+/**
+ * One meeting of a room: a stay in the room, in the order the user joined. `start` is the time of
+ * its first saved entry (shown as the meeting's date and time), `end` its last.
+ */
+export const historySessionSummarySchema = z.object({
+  session: historySessionSchema,
+  start: z.number().int().nonnegative(),
+  end: z.number().int().nonnegative(),
+  count: z.number().int().min(0),
+  /** How many of `count` are AI answers. */
+  answers: z.number().int().min(0),
+});
+export type HistorySessionSummary = z.infer<typeof historySessionSummarySchema>;
+export const historySessionsResultSchema = z.array(historySessionSummarySchema);
 
 export const historyEntriesResultSchema = z.array(historyEntrySchema);
 export const historySummarySchema = z.object({
@@ -87,7 +108,14 @@ export type HistoryBatch = z.infer<typeof historyBatchSchema>;
 /** Subtitle preferences (plain values in the window settings file). Every field defaults to off. */
 export const subtitlePrefsSchema = z.object({
   autoCopyLines: z.boolean().default(false),
-  autoCopyAnswers: z.boolean().default(false),
+  /** Keep the subtitle list at the newest line or answer, even after the reader scrolled up. */
+  scrollToLatest: z.boolean().default(false),
+  /** Subtitle (and answer) what the other people say and share. */
+  subtitleOthers: z.boolean().default(true),
+  /** Subtitle (and answer) your own microphone. Off by default. */
+  subtitleMyVoice: z.boolean().default(false),
+  /** Subtitle (and answer) this PC's own sound (what you hear), with or without sharing. Off by default. */
+  subtitleMySound: z.boolean().default(false),
   saveHistory: z.boolean().default(false),
   /** The user confirmed the privacy notice for saving history. Needed before saveHistory can be on. */
   historyNoticeAccepted: z.boolean().default(false),
@@ -95,7 +123,10 @@ export const subtitlePrefsSchema = z.object({
 export type SubtitlePrefs = z.infer<typeof subtitlePrefsSchema>;
 export const DEFAULT_SUBTITLE_PREFS: SubtitlePrefs = {
   autoCopyLines: false,
-  autoCopyAnswers: false,
+  scrollToLatest: false,
+  subtitleOthers: true,
+  subtitleMyVoice: false,
+  subtitleMySound: false,
   saveHistory: false,
   historyNoticeAccepted: false,
 };
@@ -103,6 +134,7 @@ export const DEFAULT_SUBTITLE_PREFS: SubtitlePrefs = {
 export const HISTORY_IPC = {
   append: 'history:append',
   get: 'history:get',
+  sessions: 'history:sessions',
   summary: 'history:summary',
   copy: 'history:copy',
   export: 'history:export',
@@ -117,13 +149,17 @@ export const HISTORY_IPC = {
 export interface HistoryApi {
   /** Saves entries of a room the user owns. Ignored (resolves) while saving is off or not signed in. */
   append(input: HistoryAppend): Promise<void>;
-  get(code: string): Promise<HistoryEntry[]>;
+  /** The room's saved entries, oldest first; of one meeting when `session` is given. */
+  get(code: string, session?: string): Promise<HistoryEntry[]>;
+  /** The room's meetings, newest first. */
+  sessions(code: string): Promise<HistorySessionSummary[]>;
   summary(code: string): Promise<HistorySummary>;
-  /** Main copies the whole history of the room to the clipboard. */
-  copy(code: string): Promise<HistoryCopyResult>;
-  /** Main opens a Save dialog and writes an unencrypted .txt file. */
-  exportTxt(code: string): Promise<HistoryExportResult>;
-  delete(code: string): Promise<void>;
+  /** Main copies the history (of one meeting when `session` is given) to the clipboard. */
+  copy(code: string, session?: string): Promise<HistoryCopyResult>;
+  /** Main opens a Save dialog and writes an unencrypted .txt file (one meeting with `session`). */
+  exportTxt(code: string, session?: string): Promise<HistoryExportResult>;
+  /** Deletes the whole room's history, or only one meeting's with `session`. */
+  delete(code: string, session?: string): Promise<void>;
   /** Deletes this account's history of every room not in `liveCodes`. */
   prune(liveCodes: string[]): Promise<void>;
   /** Deletes every history file of this PC (all accounts). */

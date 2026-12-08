@@ -318,6 +318,9 @@ export function CallView({
   // Subtitles stretched over the whole call area: the tiles and sidebar are hidden (display:none),
   // not unmounted, so every subscription and the RemoteAudio elements keep running.
   const rowHide = subsFull && subtitlesShown ? 'hidden' : '';
+  // The room code floats in the control bar's row (bottom right). On a narrow window the bar moves
+  // left to leave it room, so they never overlap and the code stays in the same row.
+  const codeFloating = !participantsOpen && !subtitlesShown && !chromeHidden;
 
   return (
     <section
@@ -328,11 +331,11 @@ export function CallView({
       className="relative flex min-h-0 flex-1 flex-col"
     >
       {/* Room code: a floating pill that fades with the control bar, so video gets the full height.
-          On a narrow window it sits above the control bar instead of beside it, so they never overlap.
+          On a narrow window the control bar shifts left so the code stays in the same row without overlap.
           While the sidebar is open the code is a row at the top of the chat view (none in the people view). */}
-      {!participantsOpen && !subtitlesShown && !chromeHidden && (
+      {codeFloating && (
         <div
-          className={`pointer-events-none absolute right-1 bottom-2 z-40 transition-opacity duration-300 focus-within:opacity-100 max-[1000px]:bottom-[5.5rem] ${active ? 'opacity-100' : 'opacity-0'}`}
+          className={`pointer-events-none absolute right-1 bottom-2 z-40 transition-opacity duration-300 focus-within:opacity-100 ${active ? 'opacity-100' : 'opacity-0'}`}
         >
           {codePill(active ? 'pointer-events-auto' : 'focus-within:pointer-events-auto')}
         </div>
@@ -478,7 +481,7 @@ export function CallView({
       <div
         data-testid="control-bar"
         hidden={chromeHidden}
-        className={`pointer-events-none z-40 justify-center transition-opacity duration-300 focus-within:opacity-100 ${chromeHidden ? 'hidden' : 'flex'} ${subtitlesShown ? 'relative shrink-0 pt-2 pb-1' : 'absolute inset-x-0 bottom-2'} ${active ? 'opacity-100' : 'opacity-0'}`}
+        className={`pointer-events-none z-40 justify-center transition-opacity duration-300 focus-within:opacity-100 ${chromeHidden ? 'hidden' : 'flex'} ${subtitlesShown ? 'relative shrink-0 pt-2 pb-1' : 'absolute inset-x-0 bottom-2'} ${codeFloating ? 'max-[1000px]:pr-44' : ''} ${active ? 'opacity-100' : 'opacity-0'}`}
       >
         <div
           role="toolbar"

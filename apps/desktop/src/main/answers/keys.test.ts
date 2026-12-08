@@ -42,6 +42,36 @@ beforeEach(async () => {
 afterEach(() => rm(dir, { recursive: true, force: true }));
 
 describe('answer key manager', () => {
+  it('shows the provider-reported daily quota until its reset time passes', async () => {
+    const m = make();
+    await m.add('One', A);
+    const id = (await m.views())[0]?.id ?? '';
+    await m.recordUse(id, { limit: 1000, remaining: 970, resetMs: 60_000 });
+    expect((await m.views())[0]?.quota).toEqual({
+      limit: 1000,
+      remaining: 970,
+      resetsAt: time + 60_000,
+    });
+    time += 61_000;
+    expect((await m.views())[0]?.quota).toBeUndefined();
+  });
+
+  it('counts requests per key for today and this month, and rolls over', async () => {
+    const m = make();
+    await m.add('One', A);
+    const id = (await m.views())[0]?.id ?? '';
+    expect((await m.views())[0]?.usage).toEqual({ today: 0, month: 0 });
+    await m.recordUse(id);
+    await m.recordUse(id);
+    expect((await m.views())[0]?.usage).toEqual({ today: 2, month: 2 });
+    time += 2 * 86_400_000; // two days later, same month
+    expect((await m.views())[0]?.usage).toEqual({ today: 0, month: 2 });
+    await m.recordUse(id);
+    expect((await m.views())[0]?.usage).toEqual({ today: 1, month: 3 });
+    time += 40 * 86_400_000; // next month
+    expect((await m.views())[0]?.usage).toEqual({ today: 0, month: 0 });
+  });
+
   it('stores keys encrypted and shows only label, last 4 and state', async () => {
     const m = make();
     await m.add('One', A);

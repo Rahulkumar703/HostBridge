@@ -41,6 +41,7 @@ function fakeManager(): AnswerKeyManager {
     acquire: async () => ({ id: 'key-00000001', label: 'One', secret: KEY_SECRET }),
     hasKeys: async () => true,
     report: async () => undefined,
+    recordUse: async () => undefined,
     nextAvailableAt: async () => null,
   };
 }

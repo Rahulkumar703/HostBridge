@@ -45,6 +45,21 @@ describe('capture selection', () => {
     expect(sel.take()?.id).toBe('screen:0:0');
   });
 
+  it('audio-only grant is returned once, then cleared', () => {
+    const { sel } = setup();
+    expect(sel.takeAudioOnly()).toBe(false);
+    sel.armAudioOnly();
+    expect(sel.takeAudioOnly()).toBe(true);
+    expect(sel.takeAudioOnly()).toBe(false);
+  });
+
+  it('audio-only grant expires at the time limit', () => {
+    const { sel, advance } = setup();
+    sel.armAudioOnly();
+    advance(10_000);
+    expect(sel.takeAudioOnly()).toBe(false);
+  });
+
   it('a new listing drops the old selection and ids', () => {
     const { sel } = setup();
     sel.select('screen:0:0');

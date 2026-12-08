@@ -10,9 +10,10 @@ import type { KeyEnabled, Keymap, KeymapAction, SetShortcutResult } from '@hostb
 import {
   CaptionsIcon,
   CloseIcon,
+  ExternalLinkIcon,
   InfoIcon,
-  KeyboardIcon,
   KeyIcon,
+  KeyboardIcon,
   LogOutIcon,
   MicIcon,
   PersonIcon,
@@ -424,7 +425,7 @@ export function SettingsDialog({
                   <button
                     type="button"
                     onClick={onSignOut}
-                    className="btn-secondary-glass btn [&_svg]:size-5"
+                    className="btn-secondary-glass btn btn-sm"
                   >
                     <LogOutIcon />
                     Sign out
@@ -484,25 +485,41 @@ export function SettingsDialog({
             </Suspense>
 
             {tab === 'about' && (
-              <dl>
-                <Row term="Version">{info?.version ?? '…'}</Row>
-                <Row term="Updates">
-                  <UpdateSettings version={info?.version ?? ''} inCall={inCall} />
-                </Row>
-                <Row term="Platform">{info?.platform ?? '…'}</Row>
-                <Row term="Hidden from screen capture">
-                  {info ? (info.contentProtection ? 'On' : 'Off') : '…'}
-                </Row>
-                <Row term="Problem report">
-                  <button
-                    type="button"
-                    onClick={() => void window.hostbridge.openLogs().catch(() => undefined)}
-                    className="btn-secondary-glass btn"
-                  >
-                    Open logs folder
-                  </button>
-                </Row>
-              </dl>
+              <>
+                <div className="grid gap-5 short:gap-3">
+                  <div className="flex items-center justify-between gap-4">
+                    <div>
+                      <p className="text-lg font-semibold">HostBridge</p>
+                      <p className="text-xs text-muted">Calls and screen sharing</p>
+                    </div>
+                    <span className="pill-glass">
+                      Version <span>{info?.version ?? '…'}</span>
+                    </span>
+                  </div>
+                  <section aria-label="Updates" className="grid gap-2">
+                    <h3 className="text-xs font-medium tracking-wide text-muted uppercase">
+                      Updates
+                    </h3>
+                    <UpdateSettings version={info?.version ?? ''} inCall={inCall} />
+                  </section>
+                </div>
+                <dl className="mt-2">
+                  <Row term="Platform">{info?.platform ?? '…'}</Row>
+                  <Row term="Hidden from screen capture">
+                    {info ? (info.contentProtection ? 'On' : 'Off') : '…'}
+                  </Row>
+                  <Row term="Problem report">
+                    <button
+                      type="button"
+                      onClick={() => void window.hostbridge.openLogs().catch(() => undefined)}
+                      className="btn-secondary-glass btn btn-sm"
+                    >
+                      <ExternalLinkIcon />
+                      Open logs folder
+                    </button>
+                  </Row>
+                </dl>
+              </>
             )}
           </div>
 

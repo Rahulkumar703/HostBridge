@@ -69,6 +69,7 @@ describe('preload bridge', () => {
       setKeyEnabled: ['toggleCaptureVisibility', true],
       setEnvironmentSelection: [{ apiId: 'dev', livekitId: 'preprod' }],
       selectCaptureSource: ['screen:1:0'],
+      armComputerSound: [],
       'subtitles.selectModel': ['parakeet-110m'],
       'subtitles.downloadModel': ['parakeet-110m'],
       'subtitles.removeModel': ['parakeet-110m'],
@@ -104,15 +105,19 @@ describe('preload bridge', () => {
         },
       ],
       'history.get': ['ABCDEFGHJK'],
+      'history.sessions': ['ABCDEFGHJK'],
       'history.summary': ['ABCDEFGHJK'],
       'history.copy': ['ABCDEFGHJK'],
       'history.exportTxt': ['ABCDEFGHJK'],
-      'history.delete': ['ABCDEFGHJK'],
+      'history.delete': ['ABCDEFGHJK', 's1'],
       'history.prune': [['ABCDEFGHJK']],
       'history.setSubtitlePrefs': [
         {
           autoCopyLines: false,
-          autoCopyAnswers: false,
+          scrollToLatest: false,
+          subtitleOthers: true,
+          subtitleMyVoice: false,
+          subtitleMySound: false,
           saveHistory: false,
           historyNoticeAccepted: false,
         },
@@ -161,6 +166,22 @@ describe('preload bridge', () => {
       api['history'] &&
         (api['history'] as never as { get(c: string): Promise<unknown> }).get('bad'),
     ).rejects.toThrow();
+    expect(h.invoked).toEqual([]);
+  });
+
+  it('passes the optional session through and refuses a bad one', async () => {
+    const hist = api['history'] as never as {
+      get(c: string, s?: string): Promise<unknown>;
+      sessions(c: string): Promise<unknown>;
+    };
+    h.invoked.length = 0;
+    await Promise.resolve(hist.get('ABCDEFGHJK', 's1')).catch(() => undefined);
+    await Promise.resolve(hist.sessions('ABCDEFGHJK')).catch(() => undefined);
+    expect(h.invoked).toContain(HISTORY_IPC.get);
+    expect(h.invoked).toContain(HISTORY_IPC.sessions);
+    h.invoked.length = 0;
+    await expect(hist.get('ABCDEFGHJK', '')).rejects.toThrow();
+    await expect(hist.sessions('bad')).rejects.toThrow();
     expect(h.invoked).toEqual([]);
   });
 

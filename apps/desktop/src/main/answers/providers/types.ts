@@ -20,10 +20,26 @@ export type FetchLike = (
   init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal },
 ) => Promise<Response>;
 
+/** Daily request limit info a provider reports on a reply (Groq headers; Gemini sends none). */
+export interface RateLimitInfo {
+  limit: number;
+  remaining: number;
+  /** Ms from the reply until the daily counter resets, when the provider says. */
+  resetMs?: number;
+}
+
 export interface AnswerProvider {
   readonly id: AnswerProviderId;
-  /** Yields answer text pieces. Throws `ProviderHttpError` for a non-2xx reply. */
-  stream(request: AnswerRequest, key: string, signal: AbortSignal): AsyncIterable<string>;
+  /**
+   * Yields answer text pieces. Throws `ProviderHttpError` for a non-2xx reply. `onLimits` is called
+   * once, with the exact daily request numbers, when the reply carries them.
+   */
+  stream(
+    request: AnswerRequest,
+    key: string,
+    signal: AbortSignal,
+    onLimits?: (info: RateLimitInfo) => void,
+  ): AsyncIterable<string>;
   classify(status: number, body: string, headers: Headers): FailureClass;
   /** How long to wait after a rate limit, if the provider says (Retry-After or similar). */
   cooldownMs(body: string, headers: Headers, now: number): number | undefined;
@@ -70,4 +86,19 @@ export function parseDuration(text: string): number | undefined {
     total += m[2] === 'h' ? n * 3_600_000 : m[2] === 'm' ? n * 60_000 : m[2] === 's' ? n * 1000 : n;
   }
   return found ? Math.round(total) : undefined;
+}
+
+/** `x-ratelimit-*-requests` headers (always requests per day on Groq). Undefined when absent. */
+export function parseDailyLimits(headers: Headers): RateLimitInfo | undefined {
+  const limit = Number(headers.get('x-ratelimit-limit-requests'));
+  const remaining = Number(headers.get('x-ratelimit-remaining-requests'));
+  if (!headers.get('x-ratelimit-limit-requests') || !headers.get('x-ratelimit-remaining-requests'))
+    return undefined;
+  if (!Number.isFinite(limit) || !Number.isFinite(remaining) || limit <= 0) return undefined;
+  const resetMs = parseDuration(headers.get('x-ratelimit-reset-requests') ?? '');
+  return {
+    limit,
+    remaining: Math.max(0, remaining),
+    ...(resetMs !== undefined ? { resetMs } : {}),
+  };
 }

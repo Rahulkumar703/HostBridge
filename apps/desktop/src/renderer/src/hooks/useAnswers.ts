@@ -127,8 +127,6 @@ export interface AnswersState {
   answerThis(lineId: string): void;
   /** Stops a streaming answer and removes it. */
   cancel(id: string): void;
-  /** Removes an answer from the list. */
-  dismiss(id: string): void;
 }
 
 /** The default bridge from the preload API, if present. */
@@ -147,17 +145,12 @@ export function useAnswers({
   subtitlesOn,
   inCall,
   newestLineId,
-  autoCopy = false,
-  copyText,
 }: {
   api: AnswersApi | null;
   subtitlesOn: boolean;
   inCall: boolean;
   /** The newest subtitle line right now; an answer is placed after it. Read when it starts. */
   newestLineId?(): number | null;
-  /** Copy each answer when it finishes. */
-  autoCopy?: boolean;
-  copyText?(text: string): Promise<void>;
 }): AnswersState {
   const [enabled, setEnabled] = useState(false);
   const [model, dispatch] = useReducer(reduceAnswers, EMPTY);
@@ -165,9 +158,6 @@ export function useAnswers({
   const active = api !== null && subtitlesOn && inCall;
   const newestRef = useRef(newestLineId);
   newestRef.current = newestLineId;
-  const copyRef = useRef(copyText);
-  copyRef.current = copyText;
-  const copied = useRef(new Set<string>());
 
   useEffect(() => {
     if (!api || !active) return;
@@ -197,19 +187,8 @@ export function useAnswers({
       off();
       dispatch({ type: 'clear' });
       setStartFailed(false);
-      copied.current.clear();
     };
   }, [api, listening]);
-
-  // Each finished answer is copied once, only when the user turned that on.
-  useEffect(() => {
-    if (!autoCopy) return;
-    for (const card of model.answers) {
-      if (card.state !== 'done' || card.text === '' || copied.current.has(card.id)) continue;
-      copied.current.add(card.id);
-      copyRef.current?.(card.text).catch(() => undefined);
-    }
-  }, [model.answers, autoCopy]);
 
   const answerThis = useCallback(
     (lineId: string) => {
@@ -227,7 +206,6 @@ export function useAnswers({
     },
     [api],
   );
-  const dismiss = useCallback((id: string) => dispatch({ type: 'dismiss', id }), []);
 
   const status: AnswerStatus | null = startFailed
     ? {
@@ -245,9 +223,8 @@ export function useAnswers({
       busy,
       answerThis,
       cancel,
-      dismiss,
     }),
     // `status` is derived from the two values below.
-    [listening, model.answers, model.status, startFailed, busy, answerThis, cancel, dismiss],
+    [listening, model.answers, model.status, startFailed, busy, answerThis, cancel],
   );
 }

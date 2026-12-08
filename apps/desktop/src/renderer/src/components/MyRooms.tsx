@@ -2,7 +2,7 @@ import { Skeleton } from './ui/Skeleton';
 import { formatRoomCode } from '@hostbridge/shared';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { MyRoom } from '@hostbridge/shared';
-import { LogInIcon } from './Icons';
+import { CloseIcon, GearIcon, LogInIcon, TrashIcon } from './Icons';
 import { RoomControls } from './RoomControls';
 import { deleteRoomHistory, pruneRoomHistory } from './historyCleanup';
 import type { RoomsApi } from '../api/roomsClient';
@@ -126,15 +126,17 @@ export function MyRooms({
                       type="button"
                       disabled={busy}
                       onClick={() => void end(room.code)}
-                      className="btn btn-danger px-4 py-2"
+                      className="btn btn-danger btn-sm"
                     >
+                      <TrashIcon />
                       Yes, end {formatRoomCode(room.code)}
                     </button>
                     <button
                       type="button"
                       onClick={() => setConfirming(null)}
-                      className="btn-secondary-glass px-4 py-2"
+                      className="btn-secondary-glass btn-sm"
                     >
+                      <CloseIcon />
                       Keep it
                     </button>
                   </div>
@@ -145,7 +147,7 @@ export function MyRooms({
                         type="button"
                         onClick={() => onJoin(room.code)}
                         aria-label={`Join room ${formatRoomCode(room.code)}`}
-                        className="btn btn-primary px-4 py-2 [&_svg]:size-5"
+                        className="btn btn-primary btn-sm"
                       >
                         <LogInIcon />
                         Join
@@ -157,8 +159,9 @@ export function MyRooms({
                         onClick={() => setExpanded(expanded === room.code ? null : room.code)}
                         aria-label={`Controls for room ${formatRoomCode(room.code)}`}
                         aria-expanded={expanded === room.code}
-                        className={`btn-secondary-glass px-4 py-2 ${expanded === room.code ? 'gold-glass border-transparent text-accent-ink' : ''}`}
+                        className={`btn-secondary-glass btn-sm ${expanded === room.code ? 'gold-glass border-transparent text-accent-ink' : ''}`}
                       >
+                        <GearIcon />
                         Controls
                       </button>
                     )}
@@ -166,8 +169,9 @@ export function MyRooms({
                       type="button"
                       onClick={() => setConfirming(room.code)}
                       aria-label={`End room ${formatRoomCode(room.code)}`}
-                      className="btn-secondary-glass px-4 py-2"
+                      className="btn-secondary-glass btn-sm"
                     >
+                      <TrashIcon />
                       End
                     </button>
                   </div>

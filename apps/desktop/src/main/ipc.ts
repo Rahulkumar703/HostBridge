@@ -169,12 +169,39 @@ function registerCapture(win: BrowserWindow, log: Logger): void {
     return ok;
   });
 
+  // Click-initiated, one-time grant for computer sound without a screen share.
+  handle(win, IPC.armComputerSound, noPayloadSchema, () => {
+    selection.armAudioOnly();
+    log.debug('capture', 'computer sound armed');
+    return true;
+  });
+
   // Grants only the stored one-time selection. Computer sound (Windows loopback) is added only
   // when the page asked for audio; the page's choice comes from the picker's sound switch.
   session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
     const picked = selection.take();
     const fromMainFrame = request.frame === win.webContents.mainFrame;
     const trustedOrigin = isTrustedUrl(request.securityOrigin, getDevUrl(app.isPackaged));
+    // A picked video selection always wins; audio-only is used only when none was picked.
+    if (!picked && fromMainFrame && trustedOrigin && selection.takeAudioOnly()) {
+      // Chromium rejects a request that asked for video but got none, so the primary screen is
+      // granted next to the sound; the page stops that video track at once (it is never shown,
+      // sent or recorded).
+      desktopCapturer
+        .getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } })
+        .then((screens) => {
+          const screen = screens[0];
+          if (!screen) {
+            log.warn('capture', 'computer sound denied', { reason: 'no screen' });
+            callback(null);
+            return;
+          }
+          log.info('capture', 'computer sound granted');
+          callback({ video: { id: screen.id, name: screen.name }, audio: 'loopback' });
+        })
+        .catch(() => callback(null));
+      return;
+    }
     if (!picked || !fromMainFrame || !trustedOrigin) {
       log.warn('capture', 'display media denied', {
         reason: !picked

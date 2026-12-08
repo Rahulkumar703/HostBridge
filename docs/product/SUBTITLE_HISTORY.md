@@ -69,7 +69,6 @@ A **history** can keep those lines and answers on your PC, so a room owner can s
 | ID | Switch | Default | Note | Source |
 |---|---|---|---|---|
 | SH-50 | Auto copy finished lines | off | Each finished subtitle line goes to the clipboard. | [decision] 2026-12-07 |
-| SH-51 | Auto copy answers | off | Each completed answer goes to the clipboard. | [decision] 2026-12-07 |
 | SH-52 | Answer automatically | off | Turns on automatic answers (see RA-11 in `REALTIME_ANSWERS.md`). Off: only "Answer this line" works. | [decision] 2026-12-07 |
 | SH-53 | Save history | off | The first time you turn it on, a **privacy notice** must be confirmed. Without that, the switch cannot be on. | [decision] 2026-12-07 |
 

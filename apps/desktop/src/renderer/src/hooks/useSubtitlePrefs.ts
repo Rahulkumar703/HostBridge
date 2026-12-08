@@ -24,7 +24,10 @@ export function useSubtitlePrefs(): SubtitlePrefs {
           // Keep the same object when nothing changed, so nothing re-renders for it.
           setPrefs((prev) =>
             prev.autoCopyLines === next.autoCopyLines &&
-            prev.autoCopyAnswers === next.autoCopyAnswers &&
+            prev.scrollToLatest === next.scrollToLatest &&
+            prev.subtitleOthers === next.subtitleOthers &&
+            prev.subtitleMyVoice === next.subtitleMyVoice &&
+            prev.subtitleMySound === next.subtitleMySound &&
             prev.saveHistory === next.saveHistory &&
             prev.historyNoticeAccepted === next.historyNoticeAccepted
               ? prev

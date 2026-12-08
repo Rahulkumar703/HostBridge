@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { CheckIcon, TrashIcon } from './Icons';
 import { createPortal } from 'react-dom';
 import type { HistoryApi, SubtitlePrefs } from '@hostbridge/shared';
 import { Dialog } from './ui/Dialog';
@@ -59,10 +60,34 @@ export function SubtitleHistoryToggles({ api }: { api: HistoryApi }) {
       <Failure message={error} />
       <div className="glass rounded-field px-4">
         <Toggle
+          label="Subtitle other people"
+          description="Their voices and shared screen sound get subtitles and AI answers."
+          checked={prefs.subtitleOthers}
+          onChange={(subtitleOthers) => void update({ ...prefs, subtitleOthers })}
+        />
+        <Toggle
+          label="Subtitle my own voice"
+          description="Your microphone gets subtitles and AI answers too."
+          checked={prefs.subtitleMyVoice}
+          onChange={(subtitleMyVoice) => void update({ ...prefs, subtitleMyVoice })}
+        />
+        <Toggle
+          label="Subtitle my computer sound"
+          description="What this PC plays, like a video or a meeting, even when you are not sharing your screen."
+          checked={prefs.subtitleMySound}
+          onChange={(subtitleMySound) => void update({ ...prefs, subtitleMySound })}
+        />
+        <Toggle
           label="Auto copy finished lines"
           description="Each finished subtitle line is copied to the clipboard."
           checked={prefs.autoCopyLines}
           onChange={(autoCopyLines) => void update({ ...prefs, autoCopyLines })}
+        />
+        <Toggle
+          label="Always scroll to the newest line"
+          description="The list jumps to the newest line or answer, even if you scrolled up."
+          checked={prefs.scrollToLatest}
+          onChange={(scrollToLatest) => void update({ ...prefs, scrollToLatest })}
         />
         <Toggle
           label="Save subtitle and answer history on this PC"
@@ -82,7 +107,7 @@ export function SubtitleHistoryToggles({ api }: { api: HistoryApi }) {
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              className="btn btn-danger px-4 py-2"
+              className="btn btn-danger btn-sm"
               onClick={() => {
                 setOffering(false);
                 void update({ ...prefs, saveHistory: false }).then(async (ok) => {
@@ -90,16 +115,18 @@ export function SubtitleHistoryToggles({ api }: { api: HistoryApi }) {
                 });
               }}
             >
+              <TrashIcon />
               Delete it
             </button>
             <button
               type="button"
-              className="btn-secondary-glass px-4 py-2"
+              className="btn-secondary-glass btn-sm"
               onClick={() => {
                 setOffering(false);
                 void update({ ...prefs, saveHistory: false });
               }}
             >
+              <CheckIcon />
               Keep it
             </button>
           </div>
@@ -115,12 +142,13 @@ export function SubtitleHistoryToggles({ api }: { api: HistoryApi }) {
             footer={
               <button
                 type="button"
-                className="btn btn-primary"
+                className="btn btn-primary btn-sm"
                 onClick={() => {
                   setAsking(false);
                   void update({ ...prefs, saveHistory: true, historyNoticeAccepted: true });
                 }}
               >
+                <CheckIcon />
                 Turn on
               </button>
             }
@@ -135,24 +163,5 @@ export function SubtitleHistoryToggles({ api }: { api: HistoryApi }) {
           document.body,
         )}
     </section>
-  );
-}
-
-/** Settings > APIs & keys > Answers: copy each finished answer to the clipboard. */
-export function AutoCopyAnswersToggle({ api }: { api: HistoryApi }) {
-  const { prefs, error, update } = useSubtitlePrefs(api);
-  if (!prefs) return <Failure message={error} />;
-  return (
-    <div className="grid gap-2">
-      <Failure message={error} />
-      <div className="glass rounded-field px-4">
-        <Toggle
-          label="Auto copy answers"
-          description="Each finished answer is copied to the clipboard."
-          checked={prefs.autoCopyAnswers}
-          onChange={(autoCopyAnswers) => void update({ ...prefs, autoCopyAnswers })}
-        />
-      </div>
-    </div>
   );
 }

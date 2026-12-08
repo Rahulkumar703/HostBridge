@@ -42,7 +42,10 @@ const safe = {
 const entry = { t: Date.now(), kind: 'line', who: 'A', src: 'mic', text: 'hi' };
 const prefsOn = {
   autoCopyLines: false,
-  autoCopyAnswers: false,
+  scrollToLatest: false,
+  subtitleOthers: true,
+  subtitleMyVoice: false,
+  subtitleMySound: false,
   saveHistory: true,
   historyNoticeAccepted: true,
 };
@@ -137,12 +140,47 @@ describe('history IPC', () => {
     expect(await call(HISTORY_IPC.export, good, { code: CODE })).toMatchObject({ saved: true });
     const { readFile } = await import('node:fs/promises');
     expect(await readFile(out, 'utf8')).toContain('A: hi');
+    expect(h.save.mock.calls.at(-1)?.[1]).toMatchObject({
+      defaultPath: expect.stringMatching(/hostbridge-room-ABCDEFGHJK\.txt$/),
+    });
+  });
+
+  it('lists, copies, exports and deletes one session only', async () => {
+    service.setAccount('acc');
+    await call(HISTORY_IPC.setSubtitlePrefs, good, prefsOn);
+    const a = { ...entry, t: Date.now() - 5000, text: 'first' };
+    const b = { ...entry, t: Date.now() - 1000, text: 'second' };
+    await call(HISTORY_IPC.append, good, { code: CODE, session: 'a', entries: [a] });
+    await call(HISTORY_IPC.append, good, { code: CODE, session: 'b', entries: [b] });
+    const list = (await call(HISTORY_IPC.sessions, good, { code: CODE })) as { session: string }[];
+    expect(list.map((x) => x.session)).toEqual(['b', 'a']);
+    expect(await call(HISTORY_IPC.get, good, { code: CODE, session: 'a' })).toEqual([a]);
+    expect(await call(HISTORY_IPC.copy, good, { code: CODE, session: 'b' })).toEqual({ count: 1 });
+    const text = h.writeText.mock.calls.at(-1)?.[0] as string;
+    expect(text).toContain('Meeting started');
+    expect(text).toContain('second');
+    expect(text).not.toContain('first');
+    const out = join(dir, 'one.txt');
+    h.save.mockResolvedValueOnce({ canceled: false, filePath: out });
+    await call(HISTORY_IPC.export, good, { code: CODE, session: 'a' });
+    expect(h.save.mock.calls.at(-1)?.[1]).toMatchObject({
+      defaultPath: expect.stringMatching(/hostbridge-room-ABCDEFGHJK-\d{8}-\d{4}\.txt$/),
+    });
+    await call(HISTORY_IPC.delete, good, { code: CODE, session: 'a' });
+    expect(await call(HISTORY_IPC.get, good, { code: CODE })).toEqual([b]);
+    expect(await call(HISTORY_IPC.summary, good, { code: CODE })).toMatchObject({ count: 1 });
+    await call(HISTORY_IPC.delete, good, { code: CODE });
+    expect(await call(HISTORY_IPC.get, good, { code: CODE })).toEqual([]);
+    await expect(call(HISTORY_IPC.sessions, good, { code: 'bad' })).rejects.toThrow();
   });
 
   it('prefs read as all off by default', async () => {
     expect(await call(HISTORY_IPC.getSubtitlePrefs, good)).toEqual({
       autoCopyLines: false,
-      autoCopyAnswers: false,
+      scrollToLatest: false,
+      subtitleOthers: true,
+      subtitleMyVoice: false,
+      subtitleMySound: false,
       saveHistory: false,
       historyNoticeAccepted: false,
     });

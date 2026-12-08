@@ -34,7 +34,7 @@ export const DEFAULT_ANSWER_SETTINGS: AnswerSettings = {
   mode: 'questions',
   includeShareAudio: true,
   autoAnswer: false,
-  providerOrder: ['gemini', 'groq'],
+  providerOrder: ['groq', 'gemini'],
 };
 
 /** Character caps (decision 5). */
@@ -98,6 +98,17 @@ export const answerKeyViewSchema = z.object({
   state: answerKeyStateSchema,
   /** Epoch ms when a cooldown or used-up quota ends (state cooldown or exhausted). */
   resetsAt: z.number().optional(),
+  /** Answer requests sent with this key (counted here; the providers offer no usage lookup). */
+  usage: z.object({ today: z.number().int().min(0), month: z.number().int().min(0) }).optional(),
+  /** Exact daily request numbers the provider reported on its last reply (Groq). Not for Gemini. */
+  quota: z
+    .object({
+      limit: z.number().int().min(1),
+      remaining: z.number().int().min(0),
+      /** Epoch ms when the daily counter resets, when the provider said. */
+      resetsAt: z.number().optional(),
+    })
+    .optional(),
 });
 export type AnswerKeyView = z.infer<typeof answerKeyViewSchema>;
 
@@ -137,6 +148,24 @@ export const answerKeyRecordSchema = z.object({
   state: answerKeyStateSchema,
   /** Epoch ms: cooldown or used-up quota ends. */
   until: z.number().optional(),
+  /** Request counts with the local day (YYYY-MM-DD) and month (YYYY-MM) they belong to. */
+  usage: z
+    .object({
+      day: z.string().max(10),
+      dayCount: z.number().int().min(0),
+      month: z.string().max(7),
+      monthCount: z.number().int().min(0),
+    })
+    .optional(),
+  /** The provider's own daily request numbers from its last reply, with when we saw them. */
+  quota: z
+    .object({
+      limit: z.number().int().min(1),
+      remaining: z.number().int().min(0),
+      /** Epoch ms of the reply; a reset time passed since then means the counter is full again. */
+      resetsAt: z.number().optional(),
+    })
+    .optional(),
 });
 export type AnswerKeyRecord = z.infer<typeof answerKeyRecordSchema>;
 export const answerKeyFileSchema = z.object({

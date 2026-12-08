@@ -96,7 +96,7 @@ describe('useAnswers', () => {
     });
   });
 
-  it('cancel and dismiss remove one entry; a call end clears everything', async () => {
+  it('cancel removes one entry; a call end clears everything', async () => {
     const f = fakeApi(true);
     const { result, rerender } = renderHook(
       ({ inCall }) => useAnswers({ api: f.api, subtitlesOn: true, inCall }),
@@ -107,40 +107,28 @@ describe('useAnswers', () => {
     act(() => result.current.cancel('a1'));
     expect(f.raw.cancel).toHaveBeenCalledTimes(1);
     expect(result.current.answers).toEqual([]);
-    f.emit({ ...STARTED, id: 'a2' });
     f.emit({ ...STARTED, id: 'a3' });
-    act(() => result.current.dismiss('a2'));
     expect(result.current.answers.map((a) => a.id)).toEqual(['a3']);
     rerender({ inCall: false });
     expect(result.current.answers).toEqual([]);
     expect(f.off).toHaveBeenCalled();
   });
 
-  it('remembers the newest line, keeps 20 answers and copies finished ones only when asked', async () => {
+  it('remembers the newest line and keeps 20 answers', async () => {
     const f = fakeApi(true);
-    const copyText = vi.fn(async () => undefined);
-    const { result, rerender } = renderHook(
-      ({ autoCopy }) =>
-        useAnswers({
-          api: f.api,
-          subtitlesOn: true,
-          inCall: true,
-          newestLineId: () => 7,
-          autoCopy,
-          copyText,
-        }),
-      { initialProps: { autoCopy: false } },
+    const { result } = renderHook(() =>
+      useAnswers({
+        api: f.api,
+        subtitlesOn: true,
+        inCall: true,
+        newestLineId: () => 7,
+      }),
     );
     await waitFor(() => expect(result.current.enabled).toBe(true));
     f.emit({ ...STARTED, id: 'c1' });
     f.emit({ type: 'delta', id: 'c1', text: 'Yes' });
     f.emit({ type: 'done', id: 'c1' });
     expect(result.current.answers[0]?.afterLineId).toBe(7);
-    expect(copyText).not.toHaveBeenCalled();
-    rerender({ autoCopy: true });
-    expect(copyText).toHaveBeenCalledWith('Yes');
-    f.emit({ type: 'status', state: 'idle' });
-    expect(copyText).toHaveBeenCalledTimes(1);
     for (let i = 0; i < 25; i++) f.emit({ ...STARTED, id: `n${i}` });
     expect(result.current.answers).toHaveLength(20);
     expect(result.current.answers[0]?.id).toBe('n5');

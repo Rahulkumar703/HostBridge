@@ -95,6 +95,7 @@ test('starts with secure defaults and shows app info', async () => {
     'getKeyEnabled',
     'setKeyEnabled',
     'selectCaptureSource',
+    'armComputerSound',
   ]);
 });
 

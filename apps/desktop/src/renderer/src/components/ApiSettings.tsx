@@ -41,7 +41,7 @@ export function ApiSettings({ subtitlesRunning }: { subtitlesRunning: boolean })
       )}
       {page === 'gemini' && <AnswerKeySettings api={bridge.answers} provider="gemini" />}
       {page === 'groq' && <AnswerKeySettings api={bridge.answers} provider="groq" />}
-      {page === 'answers' && <AnswerSettingsPanel api={bridge.answers} history={bridge.history} />}
+      {page === 'answers' && <AnswerSettingsPanel api={bridge.answers} />}
     </div>
   );
 }

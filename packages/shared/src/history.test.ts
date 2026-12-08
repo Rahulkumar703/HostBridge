@@ -11,10 +11,12 @@ import {
 const entry = { t: 1, kind: 'line', who: 'A', src: 'mic', text: 'hi' } as const;
 
 describe('history schemas', () => {
-  it('defaults every subtitle preference to off, also from an empty or old object', () => {
+  it('defaults everything to off except subtitling other people, also from an empty or old object', () => {
     expect(subtitlePrefsSchema.parse({})).toEqual(DEFAULT_SUBTITLE_PREFS);
     expect(subtitlePrefsSchema.parse({ autoCopyLines: true }).saveHistory).toBe(false);
-    expect(Object.values(DEFAULT_SUBTITLE_PREFS).every((v) => v === false)).toBe(true);
+    const { subtitleOthers, ...rest } = DEFAULT_SUBTITLE_PREFS;
+    expect(Object.values(rest).every((v) => v === false)).toBe(true);
+    expect(subtitleOthers).toBe(true);
   });
 
   it('parses old answer settings without autoAnswer as off', () => {
@@ -22,7 +24,7 @@ describe('history schemas', () => {
       enabled: true,
       mode: 'questions',
       includeShareAudio: true,
-      providerOrder: ['gemini', 'groq'],
+      providerOrder: ['groq', 'gemini'],
     };
     expect(answerSettingsSchema.parse(old).autoAnswer).toBe(false);
   });

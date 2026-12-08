@@ -25,6 +25,7 @@ import {
   PersonIcon,
   ScreenIcon,
   SparkIcon,
+  SpeakerIcon,
 } from './Icons';
 
 /** The header control: one button turns subtitles on or off. The sources live in the subtitle panel. */
@@ -72,6 +73,9 @@ function SourceToggle({
 }
 
 const NO_ANSWERS: readonly AnswerCard[] = [];
+
+/** Fired on `window` (by the answer shortcut) so the subtitle list scrolls to its newest entry. */
+export const SUBTITLES_JUMP_LATEST = 'hostbridge:subtitles-jump-latest';
 
 /** Panel height in px: a drawer that can be dragged anywhere between these and the full call area. */
 const MIN_HEIGHT = 104;
@@ -152,13 +156,15 @@ export function SubtitleBar({
   className = '',
   onFullChange,
   onAnswer,
+  scrollToLatest = false,
   answerBusy = false,
   answerList,
   answerProblem = null,
   onOpenSettings,
   onCancelAnswer,
-  onDismissAnswer,
   onCopyAnswer,
+  computerSoundOn = false,
+  onStopComputerSound,
 }: {
   /** AI answers, shown inside the list right after the line they followed. */
   answerList?: readonly AnswerCard[];
@@ -167,11 +173,16 @@ export function SubtitleBar({
   /** When given, problems that settings can fix get an "Open ... settings" button. */
   onOpenSettings?(tab: 'apis' | 'subtitles'): void;
   onCancelAnswer?(id: string): void;
-  onDismissAnswer?(id: string): void;
   /** Copies an answer's text; true when it worked. */
   onCopyAnswer?(text: string): Promise<boolean>;
+  /** This PC's sound is being captured for subtitles: show the always-visible pill. */
+  computerSoundOn?: boolean;
+  /** Turns "Subtitle my computer sound" off (and so stops the capture). */
+  onStopComputerSound?(): void;
   /** Set only while answering is on: shows "Answer this" on each finished line of another person. */
   onAnswer?(lineId: string): void;
+  /** Keep the list at the newest line or answer even after the reader scrolled up (a preference). */
+  scrollToLatest?: boolean;
   /** An answer is streaming: the "Answer this" buttons wait. */
   answerBusy?: boolean;
   /** Called with true while the drawer fills the whole call area. */
@@ -216,13 +227,14 @@ export function SubtitleBar({
     }
   }, [answered, say]);
 
-  // Follow the newest text unless the reader scrolled up.
+  // Follow the newest text unless the reader scrolled up (or always, when the user chose that).
   useLayoutEffect(() => {
     const list = listRef.current;
     if (!list) return;
+    if (scrollToLatest) stick.current = true;
     if (stick.current) list.scrollTop = list.scrollHeight;
     setFaded(list.scrollTop > 2);
-  }, [items]);
+  }, [items, scrollToLatest]);
 
   const onScroll = useCallback(() => {
     const list = listRef.current;
@@ -240,6 +252,12 @@ export function SubtitleBar({
     setAtBottom(true);
     setFaded(list.scrollTop > 2);
   }, []);
+
+  // The answer shortcut asks the list to show the newest entry.
+  useEffect(() => {
+    window.addEventListener(SUBTITLES_JUMP_LATEST, jump);
+    return () => window.removeEventListener(SUBTITLES_JUMP_LATEST, jump);
+  }, [jump]);
 
   // Tell the call view when the drawer fills the call area, so it can hide the tiles and sidebar.
   useEffect(() => {
@@ -358,6 +376,17 @@ export function SubtitleBar({
           {announce && <span className="sr-only">. {announce}</span>}
         </p>
         <div className="flex shrink-0 items-center gap-1">
+          {computerSoundOn && (
+            <button
+              type="button"
+              onClick={() => onStopComputerSound?.()}
+              aria-label="Computer sound is on. Turn it off"
+              title="Computer sound is on. Click to turn it off"
+              className="btn-secondary-glass btn-sm !px-2 [&_svg]:size-4"
+            >
+              <SpeakerIcon />
+            </button>
+          )}
           {codePill}
           {/* What gets subtitles: people's voices (person icon) and shared screen sound. */}
           <SourceToggle
@@ -427,7 +456,6 @@ export function SubtitleBar({
                 <AnswerEntry
                   answer={item.answer}
                   onCancel={(id) => onCancelAnswer?.(id)}
-                  onDismiss={(id) => onDismissAnswer?.(id)}
                   onCopy={copyAnswer}
                   {...(onOpenSettings ? { onOpenSettings } : {})}
                 />
@@ -447,16 +475,24 @@ export function SubtitleBar({
                 aria-hidden
                 className={`${tone} mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-white/10 [&_svg]:size-4 ${same ? 'invisible' : ''}`}
               >
-                {share ? <ScreenIcon /> : <MicIcon />}
+                {line.sourceId === 'share:computer' ? (
+                  <SpeakerIcon />
+                ) : share ? (
+                  <ScreenIcon />
+                ) : (
+                  <MicIcon />
+                )}
               </span>
               <div className="min-w-0 flex-1">
                 {!same && (
                   <p className={`${tone} text-xs leading-tight font-semibold`}>
                     {nameOf(line.sourceId)}
-                    <span className="font-normal text-muted">
-                      {' '}
-                      · {share ? 'shared screen' : 'microphone'}
-                    </span>
+                    {line.sourceId !== 'share:computer' && (
+                      <span className="font-normal text-muted">
+                        {' '}
+                        · {share ? 'shared screen' : 'microphone'}
+                      </span>
+                    )}
                   </p>
                 )}
                 {line.final ? (

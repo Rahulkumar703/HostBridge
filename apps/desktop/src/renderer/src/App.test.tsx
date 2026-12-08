@@ -147,9 +147,11 @@ function renderApp() {
 
 function setBridge(overrides: Partial<HostBridgeApi> = {}): void {
   const api: HostBridgeApi = {
+    armComputerSound: async () => true,
     history: {
       append: async () => undefined,
       get: async () => [],
+      sessions: async () => [],
       summary: async () => ({ count: 0, bytes: 0, oldest: null, newest: null }),
       copy: async () => ({ count: 0 }),
       exportTxt: async () => ({ saved: false, count: 0 }),
@@ -158,7 +160,10 @@ function setBridge(overrides: Partial<HostBridgeApi> = {}): void {
       deleteAll: async () => undefined,
       getSubtitlePrefs: async () => ({
         autoCopyLines: false,
-        autoCopyAnswers: false,
+        scrollToLatest: false,
+        subtitleOthers: true,
+        subtitleMyVoice: true,
+        subtitleMySound: false,
         saveHistory: false,
         historyNoticeAccepted: false,
       }),
@@ -1140,6 +1145,92 @@ describe('call screen', () => {
     await openSettings();
     fireEvent.keyDown(window, { key: 'd', code: 'KeyD', ctrlKey: true });
     expect(session.toggleMicrophone).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers the newest line from others with its mapped key, skipping your own voice when mine is off', async () => {
+    let emit: (e: { sourceId: string; seq: number; text: string; final: boolean }) => void = () =>
+      undefined;
+    const answerThis = vi.fn(async () => undefined);
+    setBridge({
+      history: {
+        ...window.hostbridge.history,
+        getSubtitlePrefs: async () => ({
+          autoCopyLines: false,
+          scrollToLatest: false,
+          subtitleOthers: true,
+          subtitleMyVoice: false,
+          subtitleMySound: false,
+          saveHistory: false,
+          historyNoticeAccepted: false,
+        }),
+      },
+      subtitles: {
+        ...window.hostbridge.subtitles,
+        onText: ((cb: typeof emit) => {
+          emit = cb;
+          return () => undefined;
+        }) as never,
+      },
+      answers: {
+        ...window.hostbridge.answers,
+        getSettings: async () => ({
+          enabled: true,
+          mode: 'questions' as const,
+          includeShareAudio: true,
+          autoAnswer: false,
+          providerOrder: ['gemini' as const, 'groq' as const],
+        }),
+        answerThis,
+      },
+    });
+    renderApp();
+    session.set(inCall({ participants: [person('me', true), person('guest')] }));
+    await settle();
+    fireEvent.click(await screen.findByRole('button', { name: 'Turn subtitles on' }));
+    await settle();
+    await act(async () => {
+      emit({ sourceId: 'mic:guest', seq: 1, text: 'What is a closure?', final: true });
+      emit({ sourceId: 'mic:me', seq: 2, text: 'let me think', final: true });
+    });
+    fireEvent.keyDown(window, { key: 'A', code: 'KeyA', ctrlKey: true, shiftKey: true });
+    expect(answerThis).toHaveBeenCalledWith('mic:guest:1');
+  });
+
+  it('answers the newest line including your own voice when mine is on', async () => {
+    let emit: (e: { sourceId: string; seq: number; text: string; final: boolean }) => void = () =>
+      undefined;
+    const answerThis = vi.fn(async () => undefined);
+    setBridge({
+      subtitles: {
+        ...window.hostbridge.subtitles,
+        onText: ((cb: typeof emit) => {
+          emit = cb;
+          return () => undefined;
+        }) as never,
+      },
+      answers: {
+        ...window.hostbridge.answers,
+        getSettings: async () => ({
+          enabled: true,
+          mode: 'questions' as const,
+          includeShareAudio: true,
+          autoAnswer: false,
+          providerOrder: ['gemini' as const, 'groq' as const],
+        }),
+        answerThis,
+      },
+    });
+    renderApp();
+    session.set(inCall({ participants: [person('me', true), person('guest')] }));
+    await settle();
+    fireEvent.click(await screen.findByRole('button', { name: 'Turn subtitles on' }));
+    await settle();
+    await act(async () => {
+      emit({ sourceId: 'mic:guest', seq: 1, text: 'What is a closure?', final: true });
+      emit({ sourceId: 'mic:me', seq: 2, text: 'let me think', final: true });
+    });
+    fireEvent.keyDown(window, { key: 'A', code: 'KeyA', ctrlKey: true, shiftKey: true });
+    expect(answerThis).toHaveBeenCalledWith('mic:me:2');
   });
 
   it('changes a shortcut from the Key mapping page', async () => {

@@ -95,3 +95,38 @@ describe('openai-compatible provider', () => {
     expect(parseDuration('nothing')).toBeUndefined();
   });
 });
+
+describe('daily limit headers', () => {
+  it('reports exact requests left from the reply headers', async () => {
+    const body = new ReadableStream({
+      start(c) {
+        c.enqueue(new TextEncoder().encode('data: [DONE]\n\n'));
+        c.close();
+      },
+    });
+    const fetchFn = async () =>
+      new Response(body, {
+        status: 200,
+        headers: {
+          'x-ratelimit-limit-requests': '1000',
+          'x-ratelimit-remaining-requests': '970',
+          'x-ratelimit-reset-requests': '2m59.5s',
+        },
+      });
+    const provider = createOpenAiCompatProvider('groq', fetchFn);
+    const seen: unknown[] = [];
+    const request = {
+      model: 'm',
+      baseUrl: 'https://x',
+      system: 's',
+      turns: [],
+      maxOutputTokens: 10,
+    };
+    for await (const _ of provider.stream(request, 'k', new AbortController().signal, (i) =>
+      seen.push(i),
+    )) {
+      void _;
+    }
+    expect(seen).toEqual([{ limit: 1000, remaining: 970, resetMs: 179_500 }]);
+  });
+});

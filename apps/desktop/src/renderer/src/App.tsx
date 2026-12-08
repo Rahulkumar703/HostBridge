@@ -9,10 +9,11 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { useSubtitleFeeder } from './hooks/useSubtitleFeeder';
+import { COMPUTER_SOURCE_ID, useSubtitleFeeder } from './hooks/useSubtitleFeeder';
 import { useBridgeAdapter, useSubtitles } from './hooks/useSubtitles';
-import { SubtitleBar, SubtitleToggle } from './components/SubtitleControls';
+import { SUBTITLES_JUMP_LATEST, SubtitleBar, SubtitleToggle } from './components/SubtitleControls';
 import { bridgeAnswers, useAnswers } from './hooks/useAnswers';
+import { useComputerSound } from './hooks/useComputerSound';
 import { SUBTITLE_PREFS_CHANGED, useSubtitlePrefs } from './hooks/useSubtitlePrefs';
 import { useHistoryRecorder } from './hooks/useHistoryRecorder';
 import { sourceKind, sourceParticipantId } from './subtitles/types';
@@ -131,6 +132,17 @@ export default function App({ session, auth, rooms }: AppProps) {
   const [updateStatus] = useUpdateStatus();
   const updateReady = updateStatus.state === 'available' || updateStatus.state === 'downloaded';
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // The subtitle preferences are saved as they are changed in Settings. However the dialog closes
+  // (Close, Esc, click-through, joining a room), the call re-reads them, so a switch turned off
+  // there never stays on in the call.
+  const settingsWasOpen = useRef(false);
+  useEffect(() => {
+    if (settingsOpen) settingsWasOpen.current = true;
+    else if (settingsWasOpen.current) {
+      settingsWasOpen.current = false;
+      window.dispatchEvent(new Event(SUBTITLE_PREFS_CHANGED));
+    }
+  }, [settingsOpen]);
   const [settingsTab, setSettingsTab] = useState<SettingsOpenTab>('audio');
   const [roomLimit, setRoomLimit] = useState(false);
   /** Turning click-through on was refused (its key is not available, or the window is hidden). */
@@ -197,11 +209,18 @@ export default function App({ session, auth, rooms }: AppProps) {
   participantsRef.current = state.participants;
   const subtitleNameOf = useCallback((sourceId: string) => {
     if (sourceKind(sourceId) === 'ai') return 'AI';
+    if (sourceId === COMPUTER_SOURCE_ID) return 'Computer sound';
     const person = participantsRef.current.find((p) => p.id === sourceParticipantId(sourceId));
     const name = person?.name ?? 'Guest';
     return sourceKind(sourceId) === 'share' ? `${name} (screen sound)` : name;
   }, []);
   const subtitlePrefs = useSubtitlePrefs();
+  const localId = state.participants.find((p) => p.isLocal)?.id;
+  const isOwnVoice = useCallback(
+    (sourceId: string) =>
+      sourceKind(sourceId) === 'mic' && sourceParticipantId(sourceId) === localId,
+    [localId],
+  );
   const subtitles = useSubtitles({
     adapter: subtitleAdapter,
     copyText: (text) => window.hostbridge.copySubtitleText(text),
@@ -209,14 +228,42 @@ export default function App({ session, auth, rooms }: AppProps) {
     inCall,
     autoCopyLines: subtitlePrefs.autoCopyLines,
   });
+  const sharingSound = state.participants.some((p) => p.isLocal && p.ownShareAudioTrack);
+  const computerSound = useComputerSound(
+    subtitles.enabled &&
+      subtitles.status.state === 'on' &&
+      subtitlePrefs.subtitleMySound &&
+      !sharingSound,
+  );
+  const stopComputerSound = useCallback(() => {
+    const history = window.hostbridge.history;
+    void history
+      .getSubtitlePrefs()
+      .then((prefs) => history.setSubtitlePrefs({ ...prefs, subtitleMySound: false }))
+      .then(() => window.dispatchEvent(new Event(SUBTITLE_PREFS_CHANGED)))
+      .catch(() => undefined);
+  }, []);
   const feederInput = useMemo(
     () => ({
       participants: state.participants,
       shareSound: subtitles.shareSound,
       voices: subtitles.voices,
+      others: subtitlePrefs.subtitleOthers,
+      myVoice: subtitlePrefs.subtitleMyVoice,
+      mySound: subtitlePrefs.subtitleMySound,
+      computerSound: computerSound.track,
       lines: subtitles.lines,
     }),
-    [state.participants, subtitles.shareSound, subtitles.voices, subtitles.lines],
+    [
+      state.participants,
+      subtitles.shareSound,
+      subtitles.voices,
+      subtitlePrefs.subtitleOthers,
+      subtitlePrefs.subtitleMyVoice,
+      subtitlePrefs.subtitleMySound,
+      computerSound.track,
+      subtitles.lines,
+    ],
   );
   useSubtitleFeeder(
     subtitles.enabled && subtitles.status.state === 'on',
@@ -236,8 +283,6 @@ export default function App({ session, auth, rooms }: AppProps) {
     subtitlesOn: subtitles.enabled,
     inCall,
     newestLineId,
-    autoCopy: subtitlePrefs.autoCopyAnswers,
-    copyText: copyAnswer,
   });
   const copyAnswerText = useCallback(
     (text: string) =>
@@ -250,12 +295,6 @@ export default function App({ session, auth, rooms }: AppProps) {
   // Room history: only for a room you own, only when saving is on in the settings.
   const ownsRoom = ownedCode !== null && ownedCode === roomCode;
   const recordHistory = inCall && ownsRoom && subtitlePrefs.saveHistory;
-  const localId = state.participants.find((p) => p.isLocal)?.id;
-  const isOwnVoice = useCallback(
-    (sourceId: string) =>
-      sourceKind(sourceId) === 'mic' && sourceParticipantId(sourceId) === localId,
-    [localId],
-  );
   useHistoryRecorder({
     api: window.hostbridge?.history ?? null,
     record: recordHistory && subtitles.enabled,
@@ -344,7 +383,29 @@ export default function App({ session, auth, rooms }: AppProps) {
     }
   }, [inCall, pinnedId, state.participants]);
 
-  // In-app shortcuts (microphone, camera, lock). The hide/show key is global and lives in main.
+  // The answer shortcut: answers the newest finished line from others (not your own voice, not an
+  // AI line) and shows it. It does nothing while an answer is still being written or answers are off.
+  const answerLatestRef = useRef<() => void>(() => undefined);
+  answerLatestRef.current = () => {
+    if (!answers.enabled || answers.busy) return;
+    const line = [...linesRef.current]
+      .reverse()
+      .find(
+        (item) =>
+          item.final &&
+          item.seq !== undefined &&
+          item.text.trim() !== '' &&
+          sourceKind(item.sourceId) !== 'ai' &&
+          (subtitlePrefs.subtitleMyVoice ||
+            subtitlePrefs.subtitleMySound ||
+            !isOwnVoice(item.sourceId)),
+      );
+    if (!line) return;
+    answers.answerThis(`${line.sourceId}:${String(line.seq)}`);
+    window.dispatchEvent(new Event(SUBTITLES_JUMP_LATEST));
+  };
+
+  // In-app shortcuts (microphone, camera, lock, answer the newest line). The hide/show key is global and lives in main.
   useEffect(() => {
     if (!inCall || settingsOpen) return;
     const onKey = (event: KeyboardEvent) => {
@@ -356,6 +417,7 @@ export default function App({ session, auth, rooms }: AppProps) {
       if (match('toggleMicrophone')) void session.toggleMicrophone();
       else if (match('toggleCamera')) void session.toggleCamera();
       else if (match('toggleLock')) setLocked((current) => !current);
+      else if (match('answerLatest')) answerLatestRef.current();
       else return;
       event.preventDefault();
     };
@@ -693,6 +755,7 @@ export default function App({ session, auth, rooms }: AppProps) {
                     onFullChange={onFullChange}
                     className="mt-2"
                     onAnswer={answers.enabled ? answers.answerThis : undefined}
+                    scrollToLatest={subtitlePrefs.scrollToLatest}
                     answerBusy={answers.busy}
                     answerList={answers.answers}
                     answerProblem={answers.status}
@@ -701,8 +764,9 @@ export default function App({ session, auth, rooms }: AppProps) {
                       setSettingsOpen(true);
                     }}
                     onCancelAnswer={answers.cancel}
-                    onDismissAnswer={answers.dismiss}
                     onCopyAnswer={copyAnswerText}
+                    computerSoundOn={computerSound.track !== null}
+                    onStopComputerSound={stopComputerSound}
                   />
                 </>
               )}
@@ -857,7 +921,6 @@ export default function App({ session, auth, rooms }: AppProps) {
                 }}
                 onClose={() => {
                   setSettingsOpen(false);
-                  window.dispatchEvent(new Event(SUBTITLE_PREFS_CHANGED));
                 }}
               />
             </Suspense>

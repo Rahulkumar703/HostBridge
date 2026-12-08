@@ -501,6 +501,11 @@
     border-color: var(--glass-border);
     box-shadow: var(--shadow-glass-rim-round), var(--shadow-glass-drop-pressed);
   }
+  /* Compact size for buttons inside Settings and dialogs: the base buttons are big (call actions).
+     Add next to .btn or .btn-secondary-glass; icons inside are 16px. */
+  .btn-sm {
+    @apply gap-1.5 px-4 py-1.5 text-sm font-medium short:py-1 [&_svg]:size-4;
+  }
   /* Glass control in its "on" state: gold, no blur needed. */
   .ctl-glass-on {
     @apply grid h-14 w-14 place-items-center rounded-full border text-accent-ink transition duration-150 hover:brightness-110 active:translate-y-px;

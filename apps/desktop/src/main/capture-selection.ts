@@ -13,6 +13,10 @@ export interface CaptureSelection {
   select(id: string): boolean;
   /** Return the selection once, then clear it. Null if none or expired. */
   take(): GrantedSource | null;
+  /** Store a one-time audio-only (computer sound) grant. */
+  armAudioOnly(): void;
+  /** Return true once if a fresh audio-only grant exists, then clear it. */
+  takeAudioOnly(): boolean;
 }
 
 /** Pure selection state, with an injectable clock so expiry is testable. */
@@ -23,7 +27,17 @@ export function createCaptureSelection(
   let listed = new Map<string, string>();
   let selected: { source: GrantedSource; expiresAt: number } | null = null;
 
+  let audioOnlyExpiresAt: number | null = null;
+
   return {
+    armAudioOnly() {
+      audioOnlyExpiresAt = now() + ttlMs;
+    },
+    takeAudioOnly() {
+      const expiresAt = audioOnlyExpiresAt;
+      audioOnlyExpiresAt = null;
+      return expiresAt !== null && now() < expiresAt;
+    },
     setListed(sources) {
       listed = new Map(sources.map((s) => [s.id, s.name]));
       selected = null;

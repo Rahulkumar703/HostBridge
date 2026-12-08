@@ -16,7 +16,13 @@
  * - that completion tokens include hidden reasoning (an allowance is added in the catalog);
  * - delta shape `choices[0].delta.content` is the standard OpenAI format, not captured from Groq.
  */
-import { parseDuration, parseRetryAfter, ProviderHttpError, readLimited } from './types';
+import {
+  parseDailyLimits,
+  parseDuration,
+  parseRetryAfter,
+  ProviderHttpError,
+  readLimited,
+} from './types';
 import type { AnswerProvider, AnswerRequest, FailureClass, FetchLike } from './types';
 import type { AnswerProviderId } from '@hostbridge/shared';
 import { parseSse } from '../sse';
@@ -40,7 +46,7 @@ export function createOpenAiCompatProvider(
 ): AnswerProvider {
   return {
     id,
-    async *stream(request: AnswerRequest, key: string, signal: AbortSignal) {
+    async *stream(request: AnswerRequest, key: string, signal: AbortSignal, onLimits) {
       const body = {
         model: request.model,
         stream: true,
@@ -59,6 +65,8 @@ export function createOpenAiCompatProvider(
       });
       if (!res.ok) throw new ProviderHttpError(res.status, await readLimited(res), res.headers);
       if (!res.body) throw new Error('Empty response');
+      const limits = parseDailyLimits(res.headers);
+      if (limits) onLimits?.(limits);
       for await (const ev of parseSse(res.body)) {
         if (ev.data.trim() === '[DONE]') return;
         let json: unknown;

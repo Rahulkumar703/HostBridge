@@ -77,6 +77,10 @@ export interface ParticipantView {
   shareTrack: AttachableTrack | null;
   /** The computer sound that goes with a watched remote share. Never your own. */
   shareAudioTrack: AttachableTrack | null;
+  /** Your own microphone, for subtitles only (never played back or shown). Local participant only. */
+  ownAudioTrack?: AttachableTrack | null;
+  /** Your own shared computer sound, for subtitles only. Local participant only. */
+  ownShareAudioTrack?: AttachableTrack | null;
   /** Someone else whose connection dropped (the server sees them as lost): shown blurred. */
   connectionLost?: boolean;
   /** Position in LiveKit's active speakers list (0 = loudest); absent when not speaking. */

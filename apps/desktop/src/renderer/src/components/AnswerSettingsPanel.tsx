@@ -8,10 +8,8 @@ import {
   type AnswerProviderId,
   type AnswerSettings,
   type AnswersApi,
-  type HistoryApi,
 } from '@hostbridge/shared';
-import { AutoCopyAnswersToggle } from './SubtitlePrefToggles';
-import { ArrowDownIcon, ArrowUpIcon } from './Icons';
+import { ArrowDownIcon, ArrowUpIcon, CheckIcon } from './Icons';
 import { ANSWER_SETTINGS_CHANGED } from '../hooks/useAnswers';
 import { IconButton } from './IconButton';
 import { Dialog } from './ui/Dialog';
@@ -104,14 +102,7 @@ function ContextField({
 }
 
 /** Settings > APIs & keys > Answers (RA-01, RA-02). Context is write-only: only lengths come back. */
-export function AnswerSettingsPanel({
-  api,
-  history,
-}: {
-  api: AnswerPanelApi;
-  /** For the auto copy switch; left out when not given (tests). */
-  history?: HistoryApi;
-}) {
+export function AnswerSettingsPanel({ api }: { api: AnswerPanelApi }) {
   const [settings, setSettings] = useState<AnswerSettings | null>(null);
   const [lengths, setLengths] = useState<AnswerContextLengths | null>(null);
   const [draft, setDraft] = useState<Draft>(UNTOUCHED);
@@ -228,8 +219,6 @@ export function AnswerSettingsPanel({
         </div>
       )}
 
-      {history && <AutoCopyAnswersToggle api={history} />}
-
       <div className="glass rounded-field px-4">
         <Toggle
           label="Include shared-screen sound"
@@ -303,7 +292,8 @@ export function AnswerSettingsPanel({
           />
         ))}
         <div className="flex flex-wrap items-center gap-3">
-          <button type="submit" className="btn btn-primary" disabled={!dirty}>
+          <button type="submit" className="btn btn-primary btn-sm" disabled={!dirty}>
+            <CheckIcon />
             Save
           </button>
           {savedNote && (
@@ -323,12 +313,13 @@ export function AnswerSettingsPanel({
             footer={
               <button
                 type="button"
-                className="btn btn-primary"
+                className="btn btn-primary btn-sm"
                 onClick={() => {
                   setAsking(false);
                   void apply({ ...settings, enabled: true }, true);
                 }}
               >
+                <CheckIcon />
                 Turn on
               </button>
             }

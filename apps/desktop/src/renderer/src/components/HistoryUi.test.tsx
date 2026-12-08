@@ -2,9 +2,10 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_ANSWER_SETTINGS, DEFAULT_SUBTITLE_PREFS } from '@hostbridge/shared';
-import type { HistoryEntry, SubtitlePrefs } from '@hostbridge/shared';
+import type { HistoryEntry, HistorySessionSummary, SubtitlePrefs } from '@hostbridge/shared';
 import RoomHistory from './RoomHistory';
-import { SubtitleHistoryToggles, AutoCopyAnswersToggle } from './SubtitlePrefToggles';
+import { meetingLabel } from './HistoryDialog';
+import { SubtitleHistoryToggles } from './SubtitlePrefToggles';
 import { AnswerSettingsPanel } from './AnswerSettingsPanel';
 import { MyRooms } from './MyRooms';
 import type { RoomsApi } from '../api/roomsClient';
@@ -30,6 +31,7 @@ function historyApi(list: HistoryEntry[] = entries, prefs: Partial<SubtitlePrefs
   let current: SubtitlePrefs = { ...DEFAULT_SUBTITLE_PREFS, ...prefs };
   return {
     get: vi.fn(async () => list),
+    sessions: vi.fn(async () => [] as HistorySessionSummary[]),
     copy: vi.fn(async () => ({ count: list.length })),
     exportTxt: vi.fn(async () => ({ saved: true, count: list.length })),
     delete: vi.fn(async () => undefined),
@@ -43,33 +45,76 @@ function historyApi(list: HistoryEntry[] = entries, prefs: Partial<SubtitlePrefs
 }
 
 describe('RoomHistory', () => {
-  it('lists entries, marks answers, and searches', async () => {
-    render(<RoomHistory code="ABCDEFGH" api={historyApi()} />);
+  const meetings = [
+    { session: 'new', start: 1_700_100_000_000, end: 1_700_100_600_000, count: 3, answers: 1 },
+    { session: 'old', start: 1_700_000_000_000, end: 1_700_000_060_000, count: 2, answers: 1 },
+  ];
+  const withSessions = () => {
+    const api = historyApi();
+    api.sessions.mockResolvedValue(meetings);
+    return api;
+  };
+  const openFirst = async (api: ReturnType<typeof historyApi>) => {
+    render(<RoomHistory code="ABCDEFGH" api={api} />);
+    const rows = await screen.findAllByRole('button', { name: /lines? ·/ });
+    fireEvent.click(rows[0]!);
+    return screen.findByRole('dialog');
+  };
+
+  it('lists meetings newest first with labels and summaries', async () => {
+    render(<RoomHistory code="ABCDEFGH" api={withSessions()} />);
+    const rows = await screen.findAllByRole('button', { name: /lines? ·/ });
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.textContent).toContain(meetingLabel(meetings[0]!.start));
+    expect(rows[0]!.textContent).toContain('2 lines');
+    expect(rows[0]!.textContent).toContain('1 answer');
+    expect(rows[1]!.textContent).toContain(meetingLabel(meetings[1]!.start));
+  });
+
+  it('opens a meeting, shows lines and answers, and searches', async () => {
+    const api = withSessions();
+    const dialog = await openFirst(api);
+    expect(api.get).toHaveBeenCalledWith('ABCDEFGH', 'new');
     await screen.findByText('Hello everyone');
-    expect(document.querySelector('[data-kind="answer"]')?.textContent).toContain('How to scale?');
-    fireEvent.change(screen.getByLabelText('Search history'), { target: { value: 'queue' } });
+    expect(dialog.querySelector('[data-kind="answer"]')?.textContent).toContain('How to scale?');
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'queue' } });
     expect(screen.queryByText('Hello everyone')).toBeNull();
-    expect(screen.getByText('Use a queue')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Search history'), { target: { value: 'zzz' } });
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'zzz' } });
     expect(screen.getByText('No matches.')).toBeTruthy();
   });
 
-  it('copies all and exports, with an unencrypted note', async () => {
-    const api = historyApi();
-    render(<RoomHistory code="ABCDEFGH" api={api} />);
+  it('copies and exports one meeting, with an unencrypted note', async () => {
+    const api = withSessions();
+    await openFirst(api);
     await screen.findByText('Hello everyone');
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Copy all' })));
-    expect(api.copy).toHaveBeenCalledWith('ABCDEFGH');
+    expect(api.copy).toHaveBeenCalledWith('ABCDEFGH', 'new');
+    expect(screen.getByText('Copied 2 entries.')).toBeTruthy();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Export .txt' })));
-    expect(api.exportTxt).toHaveBeenCalledWith('ABCDEFGH');
+    expect(api.exportTxt).toHaveBeenCalledWith('ABCDEFGH', 'new');
     expect(screen.getByText(/not encrypted/)).toBeTruthy();
   });
 
-  it('deletes only after confirming, then shows the empty state', async () => {
-    const api = historyApi(entries, { saveHistory: true });
-    render(<RoomHistory code="ABCDEFGH" api={api} />);
+  it('deletes one meeting after confirming, closes the popup and updates the list', async () => {
+    const api = withSessions();
+    await openFirst(api);
     await screen.findByText('Hello everyone');
-    fireEvent.click(screen.getByRole('button', { name: 'Delete history' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete this meeting' }));
+    expect(api.delete).not.toHaveBeenCalled();
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Yes, delete this meeting' })),
+    );
+    expect(api.delete).toHaveBeenCalledWith('ABCDEFGH', 'new');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getAllByRole('button', { name: /lines? ·/ })).toHaveLength(1);
+  });
+
+  it('deletes all history only after confirming, then shows the empty state', async () => {
+    const api = withSessions();
+    api.getSubtitlePrefs.mockResolvedValue({ ...DEFAULT_SUBTITLE_PREFS, saveHistory: true });
+    render(<RoomHistory code="ABCDEFGH" api={api} />);
+    await screen.findAllByRole('button', { name: /lines? ·/ });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete all history' }));
     expect(api.delete).not.toHaveBeenCalled();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Yes, delete' })));
     expect(api.delete).toHaveBeenCalledWith('ABCDEFGH');
@@ -77,11 +122,11 @@ describe('RoomHistory', () => {
   });
 
   it('shows a hint when empty and saving is off, and an alert on failure', async () => {
-    render(<RoomHistory code="ABCDEFGH" api={historyApi([])} />);
+    render(<RoomHistory code="ABCDEFGH" api={historyApi()} />);
     expect((await screen.findByText(/Nothing saved yet\./)).textContent).toContain('Settings');
     cleanup();
     const api = historyApi();
-    api.get.mockRejectedValue(new Error('x'));
+    api.sessions.mockRejectedValue(new Error('x'));
     render(<RoomHistory code="ABCDEFGH" api={api} />);
     expect((await screen.findByRole('alert')).textContent).toContain('Could not load');
   });
@@ -96,6 +141,26 @@ describe('subtitle preference toggles', () => {
     expect(api.setSubtitlePrefs).toHaveBeenCalledWith({
       ...DEFAULT_SUBTITLE_PREFS,
       autoCopyLines: true,
+    });
+  });
+
+  it('my voice and my computer sound are off by default and save separately', async () => {
+    const api = historyApi();
+    render(<SubtitleHistoryToggles api={api} />);
+    const voice = await screen.findByRole('switch', { name: 'Subtitle my own voice' });
+    const sound = screen.getByRole('switch', { name: 'Subtitle my computer sound' });
+    expect(voice.getAttribute('aria-checked')).toBe('false');
+    expect(sound.getAttribute('aria-checked')).toBe('false');
+    await act(async () => fireEvent.click(sound));
+    expect(api.setSubtitlePrefs).toHaveBeenCalledWith({
+      ...DEFAULT_SUBTITLE_PREFS,
+      subtitleMySound: true,
+    });
+    await act(async () => fireEvent.click(voice));
+    expect(api.setSubtitlePrefs).toHaveBeenLastCalledWith({
+      ...DEFAULT_SUBTITLE_PREFS,
+      subtitleMySound: true,
+      subtitleMyVoice: true,
     });
   });
 
@@ -126,17 +191,6 @@ describe('subtitle preference toggles', () => {
       expect.objectContaining({ saveHistory: false }),
     );
     expect(api.deleteAll).toHaveBeenCalled();
-  });
-
-  it('auto copy answers saves at once', async () => {
-    const api = historyApi();
-    render(<AutoCopyAnswersToggle api={api} />);
-    const sw = await screen.findByRole('switch', { name: 'Auto copy answers' });
-    await act(async () => fireEvent.click(sw));
-    expect(api.setSubtitlePrefs).toHaveBeenCalledWith({
-      ...DEFAULT_SUBTITLE_PREFS,
-      autoCopyAnswers: true,
-    });
   });
 });
 

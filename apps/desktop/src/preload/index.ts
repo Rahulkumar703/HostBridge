@@ -38,12 +38,14 @@ import {
   historyExportResultSchema,
   historyPruneSchema,
   historyRoomSchema,
+  historySessionsResultSchema,
   historySummarySchema,
   subtitlePrefsSchema,
   copyTextSchema,
   externalLinkIdSchema,
   captureSourcesResultSchema,
   selectCaptureSourceResultSchema,
+  armComputerSoundResultSchema,
   IPC,
   logEntrySchema,
   openLogsResultSchema,
@@ -284,24 +286,28 @@ const history: HostBridgeApi['history'] = {
   append: async (input) => {
     await ipcRenderer.invoke(HISTORY_IPC.append, historyAppendSchema.parse(input));
   },
-  get: async (code) =>
+  get: async (code, session) =>
     historyEntriesResultSchema.parse(
-      await ipcRenderer.invoke(HISTORY_IPC.get, historyRoomSchema.parse({ code })),
+      await ipcRenderer.invoke(HISTORY_IPC.get, historyRoomSchema.parse({ code, session })),
+    ),
+  sessions: async (code) =>
+    historySessionsResultSchema.parse(
+      await ipcRenderer.invoke(HISTORY_IPC.sessions, historyRoomSchema.parse({ code })),
     ),
   summary: async (code) =>
     historySummarySchema.parse(
       await ipcRenderer.invoke(HISTORY_IPC.summary, historyRoomSchema.parse({ code })),
     ),
-  copy: async (code) =>
+  copy: async (code, session) =>
     historyCopyResultSchema.parse(
-      await ipcRenderer.invoke(HISTORY_IPC.copy, historyRoomSchema.parse({ code })),
+      await ipcRenderer.invoke(HISTORY_IPC.copy, historyRoomSchema.parse({ code, session })),
     ),
-  exportTxt: async (code) =>
+  exportTxt: async (code, session) =>
     historyExportResultSchema.parse(
-      await ipcRenderer.invoke(HISTORY_IPC.export, historyRoomSchema.parse({ code })),
+      await ipcRenderer.invoke(HISTORY_IPC.export, historyRoomSchema.parse({ code, session })),
     ),
-  delete: async (code) => {
-    await ipcRenderer.invoke(HISTORY_IPC.delete, historyRoomSchema.parse({ code }));
+  delete: async (code, session) => {
+    await ipcRenderer.invoke(HISTORY_IPC.delete, historyRoomSchema.parse({ code, session }));
   },
   prune: async (liveCodes) => {
     await ipcRenderer.invoke(HISTORY_IPC.prune, historyPruneSchema.parse({ liveCodes }));
@@ -461,6 +467,8 @@ const api: HostBridgeApi = {
         setKeyEnabledPayloadSchema.parse({ action, enabled }),
       ),
     ),
+  armComputerSound: async () =>
+    armComputerSoundResultSchema.parse(await ipcRenderer.invoke(IPC.armComputerSound)),
   selectCaptureSource: async (id) =>
     selectCaptureSourceResultSchema.parse(
       await ipcRenderer.invoke(IPC.selectCaptureSource, captureSourceIdSchema.parse(id)),

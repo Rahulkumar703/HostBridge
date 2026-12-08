@@ -36,13 +36,11 @@ function sourceLine(answer: AnswerCard): string {
 export function AnswerEntry({
   answer,
   onCancel,
-  onDismiss,
   onCopy,
   onOpenSettings,
 }: {
   answer: AnswerCard;
   onCancel(id: string): void;
-  onDismiss(id: string): void;
   /** Copies the text; resolves true when it worked. */
   onCopy(text: string): Promise<boolean>;
   /** Shown as a button on problems the settings can fix (a missing or rejected key). */
@@ -101,14 +99,6 @@ export function AnswerEntry({
                   )}
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => onDismiss(answer.id)}
-                aria-label="Dismiss answer"
-                className={SMALL_BUTTON}
-              >
-                Dismiss
-              </button>
             </>
           )}
         </div>

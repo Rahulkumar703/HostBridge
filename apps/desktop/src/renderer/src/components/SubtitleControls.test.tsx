@@ -59,19 +59,26 @@ function Harness({
   inCall = true,
   onFull,
   autoCopyLines = true,
+  scrollToLatest = false,
 }: {
   adapter: SubtitlesAdapter;
   copy(t: string): Promise<void>;
   inCall?: boolean;
   onFull?(full: boolean): void;
   autoCopyLines?: boolean;
+  scrollToLatest?: boolean;
 }) {
   const nameOf = (id: string) => (id === 'mic:a' ? 'Ann' : 'Guest');
   const subtitles = useSubtitles({ adapter, copyText: copy, nameOf, inCall, autoCopyLines });
   return (
     <>
       <SubtitleToggle subtitles={subtitles} />
-      <SubtitleBar subtitles={subtitles} nameOf={nameOf} onFullChange={onFull} />
+      <SubtitleBar
+        subtitles={subtitles}
+        nameOf={nameOf}
+        onFullChange={onFull}
+        scrollToLatest={scrollToLatest}
+      />
     </>
   );
 }
@@ -390,4 +397,26 @@ describe('subtitle controls', () => {
     expect(list.scrollTop).toBe(500);
     expect(screen.queryByRole('button', { name: 'Jump to latest' })).toBeNull();
   });
+
+  it.each([
+    [false, 0],
+    [true, 500],
+  ])(
+    'with scroll to latest %s, a new line after scrolling up leaves the list at %s',
+    async (on, top) => {
+      const f = fakeAdapter();
+      render(<Harness adapter={f.adapter} copy={async () => undefined} scrollToLatest={on} />);
+      await act(async () =>
+        fireEvent.click(screen.getByRole('button', { name: 'Turn subtitles on' })),
+      );
+      await act(async () => f.text({ sourceId: 'mic:a', seq: 1, text: 'hello', final: true }));
+      const list = screen.getByRole('list', { name: 'Subtitle lines' });
+      Object.defineProperty(list, 'scrollHeight', { configurable: true, value: 500 });
+      Object.defineProperty(list, 'clientHeight', { configurable: true, value: 60 });
+      list.scrollTop = 0;
+      fireEvent.scroll(list);
+      await act(async () => f.text({ sourceId: 'mic:b', seq: 1, text: 'next one', final: true }));
+      expect(list.scrollTop).toBe(top);
+    },
+  );
 });

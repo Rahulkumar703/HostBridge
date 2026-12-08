@@ -36,13 +36,13 @@ const PROVIDERS: Record<
   gemini: {
     name: 'Gemini',
     model: 'Gemini 3.5 Flash-Lite',
-    tip: 'Keys from the same Google project share one limit.',
+    tip: 'Keys from the same Google project share one limit. Google gives no usage numbers for a key, so the counts here are only what this app sent; exact usage is in Google AI Studio.',
     hint: 'Get a key: create a free key in Google AI Studio, then paste it here.',
   },
   groq: {
     name: 'Groq',
     model: 'openai/gpt-oss-20b',
-    tip: 'Keys from the same Groq organization share one limit.',
+    tip: 'Keys from the same Groq organization share one limit. The requests left are exact, read from Groq after each answer.',
     hint: 'Get a key: create a free key in the Groq console, then paste it here.',
   },
 };
@@ -133,6 +133,16 @@ function KeyRow({
           <p className="font-mono text-xs tracking-wider text-muted">
             <span className="sr-only">Ends with </span>•••• {entry.last4}
           </p>
+          {entry.usage && (
+            <p className="text-xs text-muted" aria-label="Requests sent with this key">
+              {entry.usage.today} today · {entry.usage.month} this month
+            </p>
+          )}
+          {entry.quota && (
+            <p className="text-xs text-muted" aria-label="Daily requests left on this key">
+              {entry.quota.remaining} of {entry.quota.limit} requests left today
+            </p>
+          )}
         </div>
         <span
           className={`pill-glass shrink-0 whitespace-nowrap [&_svg]:size-4 ${ready ? 'text-accent' : 'border-warn text-warn'}`}

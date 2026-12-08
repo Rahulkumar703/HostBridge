@@ -1,3 +1,4 @@
+import { log } from '../log';
 import workletUrl from './pcmWorklet.js?url';
 
 interface Running {
@@ -57,8 +58,22 @@ export class AudioFeeder {
         numberOfOutputs: 1,
         outputChannelCount: [1],
       });
-      node.port.onmessage = (message: MessageEvent<ArrayBuffer>) =>
-        this.push(sourceId, new Int16Array(message.data));
+      // Diagnostics (no audio, no names): the kind of source and its loudness once per ~5 s, so a
+      // silent track can be told apart from a track that never reached the engine.
+      const kind = sourceId.split(':')[0] ?? 'unknown';
+      let chunks = 0;
+      let peak = 0;
+      log.debug('subtitles', 'stream started', { kind, trackState: track.readyState });
+      node.port.onmessage = (message: MessageEvent<ArrayBuffer>) => {
+        const pcm = new Int16Array(message.data);
+        for (const value of pcm) peak = Math.max(peak, Math.abs(value));
+        chunks += 1;
+        if (chunks === 1 || chunks % 50 === 0) {
+          log.debug('subtitles', 'stream level', { kind, chunks, peak });
+          peak = 0;
+        }
+        this.push(sourceId, pcm);
+      };
       source.connect(node);
       // The processor writes silence; the connection only keeps the node running.
       node.connect(context.destination);

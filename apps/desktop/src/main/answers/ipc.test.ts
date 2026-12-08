@@ -83,7 +83,7 @@ describe('answers IPC', () => {
       enabled: true,
       mode: 'questions',
       includeShareAudio: true,
-      providerOrder: ['gemini', 'groq'],
+      providerOrder: ['groq', 'gemini'],
     };
     await expect(
       call(ANSWER_IPC.setSettings, good, { settings, confirmed: false }),
@@ -93,7 +93,7 @@ describe('answers IPC', () => {
   it('returns default settings and context counts to a trusted sender', async () => {
     expect(await call(ANSWER_IPC.getSettings, good)).toMatchObject({
       enabled: false,
-      providerOrder: ['gemini', 'groq'],
+      providerOrder: ['groq', 'gemini'],
     });
     expect(await call(ANSWER_IPC.getContextLengths, good)).toEqual({
       introduction: 0,

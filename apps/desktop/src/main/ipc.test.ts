@@ -21,6 +21,7 @@ vi.mock('electron', () => ({
   shell: { openPath: vi.fn(async () => ''), openExternal: (u: string) => h.openExternal(u) },
 }));
 
+import { desktopCapturer } from 'electron';
 import { registerIpcHandlers } from './ipc';
 
 const mainFrame = { origin: `${APP_SCHEME}://${APP_HOST}` };
@@ -371,5 +372,84 @@ describe('display media request handler', () => {
     const cb = vi.fn();
     h.display?.(request(), cb);
     expect(cb).toHaveBeenCalledWith(null);
+  });
+
+  describe('computer sound without video', () => {
+    const audioRequest = (over: object = {}) =>
+      request({ videoRequested: false, audioRequested: true, ...over });
+
+    it('grants loopback audio only, once, after it was armed', async () => {
+      await expect(call(IPC.armComputerSound, good)).resolves.toBe(true);
+      vi.mocked(desktopCapturer.getSources).mockResolvedValueOnce([
+        { id: 'screen:1:0', name: 'Screen 1' } as never,
+      ]);
+      const cb = vi.fn();
+      h.display?.(audioRequest(), cb);
+      await vi.waitFor(() => expect(cb).toHaveBeenCalled());
+      expect(cb).toHaveBeenCalledWith({
+        video: { id: 'screen:1:0', name: 'Screen 1' },
+        audio: 'loopback',
+      });
+      const again = vi.fn();
+      h.display?.(audioRequest(), again);
+      expect(again).toHaveBeenCalledWith(null);
+    });
+
+    it('denies without arming', () => {
+      const cb = vi.fn();
+      h.display?.(audioRequest(), cb);
+      expect(cb).toHaveBeenCalledWith(null);
+    });
+
+    it('denies after the grant expired', async () => {
+      // The selection captures Date.now when registered, so fake the clock first and register again.
+      vi.useFakeTimers();
+      try {
+        h.handlers.clear();
+        registerIpcHandlers(
+          win as never,
+          { apiUrl: '', livekitUrl: '' } as never,
+          store as never,
+          keymap as never,
+          settings as never,
+          links as never,
+          clickThrough as never,
+          log as never,
+          alwaysOnTop as never,
+          capture as never,
+          keyEnabled as never,
+        );
+        await call(IPC.armComputerSound, good);
+        vi.advanceTimersByTime(10_000);
+        const cb = vi.fn();
+        h.display?.(audioRequest(), cb);
+        expect(cb).toHaveBeenCalledWith(null);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('denies from another frame', async () => {
+      await call(IPC.armComputerSound, good);
+      const cb = vi.fn();
+      h.display?.(audioRequest({ frame: {} }), cb);
+      expect(cb).toHaveBeenCalledWith(null);
+    });
+
+    it('denies an untrusted origin', async () => {
+      await call(IPC.armComputerSound, good);
+      const cb = vi.fn();
+      h.display?.(audioRequest({ securityOrigin: 'https://evil.example/' }), cb);
+      expect(cb).toHaveBeenCalledWith(null);
+    });
+
+    it('rejects a sender that is not the main frame', async () => {
+      await expect(
+        call(IPC.armComputerSound, { sender: webContents, senderFrame: {} }),
+      ).rejects.toThrow();
+      const cb = vi.fn();
+      h.display?.(audioRequest(), cb);
+      expect(cb).toHaveBeenCalledWith(null);
+    });
   });
 });

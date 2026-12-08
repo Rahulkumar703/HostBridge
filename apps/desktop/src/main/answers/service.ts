@@ -22,6 +22,7 @@ import {
   type AnswerProvider,
   type AnswerRequest,
   type FetchLike,
+  type RateLimitInfo,
 } from './providers/types';
 
 /**
@@ -131,9 +132,11 @@ export function createAnswerService(deps: AnswerServiceDeps): AnswerService {
     ctx: AnswerRun,
     question: string,
     signal: AbortSignal,
+    onLimits?: (info: RateLimitInfo) => void,
   ): Promise<string> {
     const id = ctx.id;
     if (signal.aborted) return '';
+    const sentAt = now();
     const attempt = new AbortController();
     const onAbort = (): void => attempt.abort();
     signal.addEventListener('abort', onAbort, { once: true });
@@ -166,7 +169,9 @@ export function createAnswerService(deps: AnswerServiceDeps): AnswerService {
       attempt.signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
     });
     aborted.catch(() => undefined);
-    const iterator = provider.stream(request, secret, attempt.signal)[Symbol.asyncIterator]();
+    const iterator = provider
+      .stream(request, secret, attempt.signal, onLimits)
+      [Symbol.asyncIterator]();
 
     try {
       for (;;) {
@@ -181,6 +186,8 @@ export function createAnswerService(deps: AnswerServiceDeps): AnswerService {
         if (first) {
           started = true;
           ctx.started = true;
+          // Time from sending the request to the first word, to see where a slow answer waits.
+          deps.log('answers.first-word', { provider: provider.id, ms: now() - sentAt });
           deps.send({
             type: 'started',
             id,
@@ -226,6 +233,18 @@ export function createAnswerService(deps: AnswerServiceDeps): AnswerService {
     }
   }
 
+  async function safeRecord(
+    manager: AnswerKeyManager,
+    id: string,
+    limits?: RateLimitInfo,
+  ): Promise<void> {
+    try {
+      await manager.recordUse(id, limits);
+    } catch {
+      deps.log('answers.key.usage.failed');
+    }
+  }
+
   async function tryKey(
     provider: AnswerProvider,
     manager: AnswerKeyManager,
@@ -236,6 +255,7 @@ export function createAnswerService(deps: AnswerServiceDeps): AnswerService {
     signal: AbortSignal,
   ): Promise<{ result: AttemptResult; answer?: string }> {
     let retried = false;
+    let limits: RateLimitInfo | undefined;
     const note = (kind: FailureKind): void => {
       ctx.failures.push({ kind, provider: provider.id });
     };
@@ -250,13 +270,16 @@ export function createAnswerService(deps: AnswerServiceDeps): AnswerService {
           ctx,
           question,
           signal,
+          (info) => (limits = info),
         );
+        await safeRecord(manager, key.id, limits);
         if (signal.aborted) return { result: 'aborted' };
         deps.log('answers.attempt.ok', { provider: provider.id, ms: now() - t0 });
         return { result: 'done', answer };
       } catch (error) {
         if (signal.aborted) return { result: 'aborted' };
         if (error instanceof MidStreamError) {
+          await safeRecord(manager, key.id, limits);
           deps.log('answers.attempt.midstream', { provider: provider.id, ms: now() - t0 });
           note('stalled');
           return { result: 'failed' };

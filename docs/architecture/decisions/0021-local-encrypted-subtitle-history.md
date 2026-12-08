@@ -18,7 +18,7 @@ Relates to: ADR-0016 and ADR-0018 (subtitles), ADR-0019 (answers), ADR-0006 (cap
 - **Limits:** 2,000 entries per room, 1 MB per room, 20 MB for all files, 24 hours maximum age. Oldest entries go first.
 - **Deletion:** on End room (per room), after a successful "My rooms" refresh (prune of rooms no longer live), at app start (age), and on sign-out (that account). "Delete saved history too?" when Save history is turned off deletes all files of this PC.
 - **Export:** owner-only Export .txt. The export is **not encrypted** and the app warns before writing it (decision 2026-12-07). Copy all uses the clipboard from main.
-- **Switches:** Auto copy finished lines, Auto copy answers, Answer automatically, Save history. All default off. Save history needs a confirmed privacy notice first.
+- **Switches:** Auto copy finished lines, Answer automatically, Save history. All default off. Save history needs a confirmed privacy notice first.
 - **Logs:** counts and sizes only, never the text.
 
 ## Alternatives considered

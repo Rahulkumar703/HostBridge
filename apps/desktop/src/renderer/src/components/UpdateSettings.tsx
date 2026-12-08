@@ -60,20 +60,36 @@ export function UpdateSettings({ version, inCall }: { version: string; inCall: b
       ? new Date(status.checkedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       : null;
 
+  const icon = StatusIcon({ status });
+  const action = updateAction();
+
   return (
-    <div className="glass flex w-80 max-w-full flex-col gap-2 rounded-card p-3 text-left short:p-2.5">
-      <div className="flex items-start gap-3">
-        <span
-          className={`mt-0.5 shrink-0 ${status.state === 'error' ? 'text-danger' : 'text-accent'}`}
-        >
-          <StatusIcon status={status} />
-        </span>
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <span role="status" aria-live="polite" className="text-sm">
-            {status.state === 'error' ? 'The update did not finish.' : updateLabel(status, version)}
-          </span>
-          {checkedAt && <span className="text-xs text-muted">Checked at {checkedAt}</span>}
+    <div
+      data-update-card
+      className="row-glass flex w-full flex-col gap-3 rounded-card p-4 text-left short:gap-2 short:p-3"
+    >
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+        <div className="flex min-w-48 flex-1 items-center gap-3">
+          {icon && (
+            <span
+              aria-hidden
+              className={`grid size-10 shrink-0 place-items-center rounded-full bg-white/10 short:size-8 [&_svg]:size-5 ${status.state === 'error' ? 'text-danger' : 'text-accent'}`}
+            >
+              {icon}
+            </span>
+          )}
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <span role="status" aria-live="polite" className="text-sm font-semibold">
+              {status.state === 'error'
+                ? 'The update did not finish.'
+                : updateLabel(status, version)}
+            </span>
+            {checkedAt && <span className="text-xs text-muted">Checked at {checkedAt}</span>}
+          </div>
         </div>
+        {status.state !== 'disabled' && (
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">{action}</div>
+        )}
       </div>
       {status.state === 'checking' && <ProgressBar label="Checking for updates" />}
       {status.state === 'downloading' && (
@@ -84,40 +100,55 @@ export function UpdateSettings({ version, inCall }: { version: string; inCall: b
           Could not update. Check your connection and try again.
         </p>
       )}
-      {status.state !== 'disabled' && (
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          {status.state === 'available' ? (
-            <button type="button" className="btn btn-primary" onClick={() => run(updates.download)}>
-              Download version {status.version}
-            </button>
-          ) : status.state === 'downloaded' ? (
-            <>
-              {inCall && <span className="text-xs text-muted">Leave the call first.</span>}
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={inCall}
-                onClick={() => void updates.install()}
-              >
-                Restart and update
-              </button>
-            </>
-          ) : status.state === 'error' ? (
-            <button type="button" className="btn btn-primary" onClick={() => run(updates.check)}>
-              Try again
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="btn-secondary-glass"
-              disabled={busy}
-              onClick={() => run(updates.check)}
-            >
-              Check for updates
-            </button>
-          )}
-        </div>
-      )}
     </div>
   );
+
+  function updateAction(): ReactNode {
+    return (
+      <>
+        {status.state === 'available' ? (
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => run(updates.download)}
+          >
+            <DownloadIcon />
+            Download version {status.version}
+          </button>
+        ) : status.state === 'downloaded' ? (
+          <>
+            {inCall && <span className="text-xs text-muted">Leave the call first.</span>}
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={inCall}
+              onClick={() => void updates.install()}
+            >
+              <RefreshIcon />
+              Restart and update
+            </button>
+          </>
+        ) : status.state === 'error' ? (
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => run(updates.check)}
+          >
+            <RefreshIcon />
+            Try again
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="btn-secondary-glass btn-sm"
+            disabled={busy}
+            onClick={() => run(updates.check)}
+          >
+            <RefreshIcon />
+            Check for updates
+          </button>
+        )}
+      </>
+    );
+  }
 }

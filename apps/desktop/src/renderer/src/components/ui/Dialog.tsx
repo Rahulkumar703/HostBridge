@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from 'react';
 import { useDialog } from '../../hooks/useDialog';
+import { CloseIcon } from '../Icons';
 import { GlassPanel } from './GlassPanel';
 
 type Props = {
@@ -35,7 +36,8 @@ export function Dialog({ title, onClose, nav, footer, closeLabel = 'Close', chil
             <h2 id={titleId} className="text-lg font-semibold">
               {title}
             </h2>
-            <button type="button" className="btn-secondary-glass !px-4 !py-1.5" onClick={onClose}>
+            <button type="button" className="btn-secondary-glass btn-sm" onClick={onClose}>
+              <CloseIcon />
               {closeLabel}
             </button>
           </header>

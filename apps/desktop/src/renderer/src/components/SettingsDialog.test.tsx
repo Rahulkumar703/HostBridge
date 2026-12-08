@@ -5,12 +5,13 @@ import { SettingsDialog } from './SettingsDialog';
 
 afterEach(cleanup);
 
-function setup(initialTab: 'audio' | 'about' = 'audio') {
+function setup(initialTab: 'audio' | 'about' | 'subtitles' = 'audio', extra: object = {}) {
   const onClose = vi.fn();
   Object.defineProperty(window, 'hostbridge', {
     configurable: true,
     value: {
       getAlwaysOnTop: vi.fn(async () => true),
+      ...extra,
       updates: {
         getStatus: vi.fn(async () => ({ state: 'disabled' })),
         onStatus: vi.fn(() => () => undefined),
@@ -78,8 +79,34 @@ describe('SettingsDialog', () => {
   it('keeps the disabled updates card compact: text only, no empty button row', async () => {
     setup('about');
     const note = await screen.findByText('Updates are off in this run.');
-    const card = note.closest('.glass') as HTMLElement;
+    const card = note.closest('[data-update-card]') as HTMLElement;
     expect(card.querySelector('button')).toBeNull();
     expect(card.children).toHaveLength(1);
+  });
+
+  it('shows the auto copy and save history switches on the Subtitles page', async () => {
+    setup('subtitles', {
+      subtitles: {
+        onModelInfo: () => () => undefined,
+        listModels: async () => ({ selected: 'parakeet-110m', models: [] }),
+      },
+      history: {
+        getSubtitlePrefs: async () => ({
+          autoCopyLines: false,
+          scrollToLatest: false,
+          subtitleOthers: true,
+          subtitleMyVoice: false,
+          subtitleMySound: false,
+          saveHistory: false,
+          historyNoticeAccepted: false,
+        }),
+        setSubtitlePrefs: async () => undefined,
+        deleteAll: async () => undefined,
+      },
+    });
+    expect(await screen.findByRole('switch', { name: 'Auto copy finished lines' })).toBeTruthy();
+    expect(
+      screen.getByRole('switch', { name: 'Save subtitle and answer history on this PC' }),
+    ).toBeTruthy();
   });
 });

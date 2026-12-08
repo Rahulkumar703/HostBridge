@@ -15,6 +15,7 @@ import {
   historyBatchSchema,
   type HistoryBatch,
   type HistoryEntry,
+  type HistorySessionSummary,
   type HistorySummary,
 } from '@hostbridge/shared';
 import type { SafeStorageLike } from '../secure-store';
@@ -40,7 +41,11 @@ export interface HistoryStore {
     session: string,
     entries: readonly HistoryEntry[],
   ): Promise<boolean>;
-  read(account: string, code: string): Promise<HistoryEntry[]>;
+  read(account: string, code: string, session?: string): Promise<HistoryEntry[]>;
+  /** The room's meetings, newest start first. */
+  sessions(account: string, code: string): Promise<HistorySessionSummary[]>;
+  /** Deletes only one meeting's entries of a room. */
+  removeSession(account: string, code: string, session: string): Promise<void>;
   summary(account: string, code: string): Promise<HistorySummary>;
   remove(account: string, code: string): Promise<void>;
   /** Deletes this account's files whose room is not in `liveCodes`. */
@@ -124,44 +129,66 @@ export function createHistoryStore(deps: HistoryStoreDeps): HistoryStore {
     return batches;
   }
 
-  /** Entries of one room, oldest first, expired ones left out. */
-  const live = (batches: HistoryBatch[], account: string, code: string): HistoryEntry[] => {
+  interface Tagged {
+    session: string;
+    entry: HistoryEntry;
+  }
+
+  /** Entries of one room with their session, oldest first, expired ones left out. */
+  const liveTagged = (batches: HistoryBatch[], account: string, code: string): Tagged[] => {
     const cutoff = now() - HISTORY_LIMITS.maxAgeMs;
     return batches
       .filter((b) => b.account === account && b.code === code)
-      .flatMap((b) => b.entries)
-      .filter((e) => e.t >= cutoff);
+      .flatMap((b) => b.entries.map((entry) => ({ session: b.session, entry })))
+      .filter((t) => t.entry.t >= cutoff);
   };
 
-  /** Writes the whole file again (temp file, then rename). */
+  /** Entries of one room, oldest first, expired ones left out; one session when given. */
+  const live = (
+    batches: HistoryBatch[],
+    account: string,
+    code: string,
+    session?: string,
+  ): HistoryEntry[] =>
+    liveTagged(batches, account, code)
+      .filter((t) => session === undefined || t.session === session)
+      .map((t) => t.entry);
+
+  /** Writes the whole file again (temp file, then rename), one batch per run of one session. */
   async function rewrite(
     file: string,
     account: string,
     code: string,
-    session: string,
-    entries: HistoryEntry[],
+    tagged: Tagged[],
   ): Promise<void> {
-    if (entries.length === 0) {
+    if (tagged.length === 0) {
       await rm(path(file), { force: true });
       meta.delete(file);
       return;
     }
-    const line = await encodeBatch({ v: 1, account, code, session, entries });
+    const groups: { session: string; entries: HistoryEntry[] }[] = [];
+    for (const t of tagged) {
+      const last = groups[groups.length - 1];
+      if (last && last.session === t.session) last.entries.push(t.entry);
+      else groups.push({ session: t.session, entries: [t.entry] });
+    }
+    const lines: string[] = [];
+    for (const g of groups) lines.push(await encodeBatch({ v: 1, account, code, ...g }));
     const temp = `${path(file)}.tmp`;
-    await writeFile(temp, `${line}\n`);
+    await writeFile(temp, `${lines.join('\n')}\n`);
     await rename(temp, path(file));
     meta.set(file, {
-      count: entries.length,
-      bytes: entries.reduce((n, e) => n + entryBytes(e), 0),
+      count: tagged.length,
+      bytes: tagged.reduce((n, t) => n + entryBytes(t.entry), 0),
     });
   }
 
   /** Keeps the newest entries that fit the per-room caps. */
-  function trim(entries: HistoryEntry[]): HistoryEntry[] {
+  function trim(entries: Tagged[]): Tagged[] {
     let start = Math.max(0, entries.length - HISTORY_LIMITS.maxEntriesPerRoom);
     let bytes = 0;
     for (let i = entries.length - 1; i >= start; i--) {
-      bytes += entryBytes(entries[i] as HistoryEntry);
+      bytes += entryBytes((entries[i] as Tagged).entry);
       if (bytes > HISTORY_LIMITS.maxBytesPerRoom) {
         start = i + 1;
         break;
@@ -240,8 +267,8 @@ export function createHistoryStore(deps: HistoryStoreDeps): HistoryStore {
           m.count > HISTORY_LIMITS.maxEntriesPerRoom ||
           m.bytes > HISTORY_LIMITS.maxBytesPerRoom
         ) {
-          const all = trim(live(await readBatches(file), account, code));
-          await rewrite(file, account, code, session, all);
+          const all = trim(liveTagged(await readBatches(file), account, code));
+          await rewrite(file, account, code, all);
           log('history.room.rewritten', { entries: all.length });
         }
         log('history.appended', { entries: entries.length, bytes: m.bytes });
@@ -251,9 +278,38 @@ export function createHistoryStore(deps: HistoryStoreDeps): HistoryStore {
         return ok;
       });
     },
-    read(account, code) {
+    read(account, code, session) {
       const file = historyFileName(account, code);
-      return serial(file, async () => live(await readBatches(file), account, code));
+      return serial(file, async () => live(await readBatches(file), account, code, session));
+    },
+    sessions(account, code) {
+      const file = historyFileName(account, code);
+      return serial(file, async () => {
+        const by = new Map<string, HistorySessionSummary>();
+        for (const { session, entry } of liveTagged(await readBatches(file), account, code)) {
+          const s = by.get(session) ?? {
+            session,
+            start: entry.t,
+            end: entry.t,
+            count: 0,
+            answers: 0,
+          };
+          s.start = Math.min(s.start, entry.t);
+          s.end = Math.max(s.end, entry.t);
+          s.count++;
+          if (entry.kind === 'answer') s.answers++;
+          by.set(session, s);
+        }
+        return [...by.values()].sort((a, b) => b.start - a.start);
+      });
+    },
+    removeSession(account, code, session) {
+      const file = historyFileName(account, code);
+      return serial(file, async () => {
+        const all = liveTagged(await readBatches(file), account, code);
+        const kept = all.filter((t) => t.session !== session);
+        if (kept.length !== all.length) await rewrite(file, account, code, kept);
+      });
     },
     async summary(account, code) {
       const entries = await this.read(account, code);
@@ -330,11 +386,13 @@ export function createHistoryStore(deps: HistoryStoreDeps): HistoryStore {
           const batches = await readBatches(file);
           const first = batches[0];
           if (!first) return;
-          const entries = batches.flatMap((b) => b.entries);
-          const kept = entries.filter((e) => e.t >= cutoff);
-          if (kept.length !== entries.length) {
-            await rewrite(file, first.account, first.code, first.session, kept);
-            log('history.age.pruned', { dropped: entries.length - kept.length });
+          const all = batches.flatMap((b) =>
+            b.entries.map((entry) => ({ session: b.session, entry })),
+          );
+          const kept = all.filter((t) => t.entry.t >= cutoff);
+          if (kept.length !== all.length) {
+            await rewrite(file, first.account, first.code, kept);
+            log('history.age.pruned', { dropped: all.length - kept.length });
           }
         });
       }

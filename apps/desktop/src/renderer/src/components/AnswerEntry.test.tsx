@@ -18,7 +18,6 @@ const CARD: AnswerCard = {
 function show(card: Partial<AnswerCard> = {}) {
   const props = {
     onCancel: vi.fn(),
-    onDismiss: vi.fn(),
     onCopy: vi.fn(async () => true),
   };
   render(<AnswerEntry answer={{ ...CARD, ...card }} {...props} />);
@@ -40,27 +39,26 @@ describe('AnswerEntry', () => {
   it('offers Cancel only while streaming and marks it busy', () => {
     const props = show({ state: 'answering', text: 'It' });
     expect(screen.getByRole('article').getAttribute('aria-busy')).toBe('true');
-    expect(screen.queryByRole('button', { name: /copy|dismiss/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /copy/i })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(props.onCancel).toHaveBeenCalledWith('a1');
   });
 
-  it('copies and dismisses when done', async () => {
+  it('copies when done, and has no Dismiss', async () => {
     const props = show();
     fireEvent.click(screen.getByRole('button', { name: 'Copy answer' }));
     expect(props.onCopy).toHaveBeenCalledWith('It maps names.');
     expect(await screen.findByText('Copied')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss answer' }));
-    expect(props.onDismiss).toHaveBeenCalledWith('a1');
+    expect(screen.queryByRole('button', { name: /dismiss/i })).toBeNull();
   });
 
-  it('shows a failure as the only alert, in plain words, with Dismiss', () => {
+  it('shows a failure as the only alert, in plain words', () => {
     show({ state: 'failed', text: '', message: 'HTTP 503 RAW', kind: 'server' });
     expect(screen.getByRole('alert').textContent).toBe(
       'Gemini is having trouble right now. Try again in a moment.',
     );
     expect(screen.queryByRole('button', { name: 'Copy answer' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Dismiss answer' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /dismiss/i })).toBeNull();
   });
 
   it('falls back to a generic sentence and never shows an unknown raw message', () => {
@@ -87,7 +85,6 @@ describe('AnswerEntry', () => {
       <AnswerEntry
         answer={{ ...CARD, state: 'failed', text: '', kind: 'key-invalid' }}
         onCancel={vi.fn()}
-        onDismiss={vi.fn()}
         onCopy={vi.fn(async () => true)}
         onOpenSettings={onOpenSettings}
       />,

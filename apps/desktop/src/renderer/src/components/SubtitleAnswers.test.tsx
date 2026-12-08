@@ -43,7 +43,6 @@ const CARD: AnswerCard = {
 function bar(cards: AnswerCard[], extra: Record<string, unknown> = {}) {
   const props = {
     onCancelAnswer: vi.fn(),
-    onDismissAnswer: vi.fn(),
     onCopyAnswer: vi.fn(async () => true),
   };
   const view = render(
@@ -95,11 +94,10 @@ describe('answers in the subtitle list', () => {
     expect(screen.getByRole('status').textContent).not.toContain('Every key');
   });
 
-  it('passes Cancel and Dismiss through', () => {
+  it('passes Cancel through and offers no Dismiss', () => {
     const { props } = bar([{ ...CARD, id: 'b', state: 'answering' }, CARD]);
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(props.onCancelAnswer).toHaveBeenCalledWith('b');
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss answer' }));
-    expect(props.onDismissAnswer).toHaveBeenCalledWith('a1');
+    expect(screen.queryByRole('button', { name: /dismiss/i })).toBeNull();
   });
 });

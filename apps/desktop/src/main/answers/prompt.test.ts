@@ -75,18 +75,18 @@ describe('selectHistory', () => {
     answer: 'a'.repeat(size),
   });
 
-  it('keeps the last 6 pairs, oldest first', () => {
+  it('keeps the last 4 pairs, oldest first', () => {
     const all = Array.from({ length: 10 }, (_, i) => item(i));
     const picked = selectHistory(all);
     expect(picked).toHaveLength(HISTORY_MAX_PAIRS);
-    expect(picked[0]?.question.startsWith('q4')).toBe(true);
-    expect(picked[5]?.question.startsWith('q9')).toBe(true);
+    expect(picked[0]?.question.startsWith('q6')).toBe(true);
+    expect(picked[3]?.question.startsWith('q9')).toBe(true);
   });
 
-  it('stops at about 2000 characters, whichever limit is smaller', () => {
-    const all = Array.from({ length: 6 }, (_, i) => item(i, 400)); // 800 chars per pair
+  it('stops at about 4000 characters, whichever limit is smaller', () => {
+    const all = Array.from({ length: 6 }, (_, i) => item(i, 600)); // 1200 chars per pair
     const picked = selectHistory(all);
-    expect(picked).toHaveLength(2);
+    expect(picked).toHaveLength(3);
     const chars = picked.reduce((n, p) => n + p.question.length + p.answer.length, 0);
     expect(chars).toBeLessThanOrEqual(HISTORY_MAX_CHARS);
   });

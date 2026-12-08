@@ -41,6 +41,11 @@ export interface AnswerKeyManager {
   /** Whether the provider has any key at all. */
   hasKeys(): Promise<boolean>;
   report(id: string, failure: KeyFailure): Promise<void>;
+  /** Counts one request sent with this key; `limits` are the provider's exact daily numbers. */
+  recordUse(
+    id: string,
+    limits?: { limit: number; remaining: number; resetMs?: number },
+  ): Promise<void>;
   /** Epoch ms when the first cooling or used-up enabled key is usable again, or null. */
   nextAvailableAt(): Promise<number | null>;
   onChange(listener: () => void): () => void;
@@ -92,6 +97,21 @@ export function createAnswerKeyManager(
     await rename(temp, file);
   }
 
+  const dayOf = (t: number): string => {
+    const d = new Date(t);
+    const p = (n: number): string => String(n).padStart(2, '0');
+    return `${String(d.getFullYear())}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  };
+
+  /** The counts for now: a count from an earlier day or month reads as zero. */
+  const usageNow = (k: AnswerKeyRecord): { today: number; month: number } => {
+    const day = dayOf(now());
+    return {
+      today: k.usage?.day === day ? k.usage.dayCount : 0,
+      month: k.usage?.month === day.slice(0, 7) ? k.usage.monthCount : 0,
+    };
+  };
+
   const changed = (): void => {
     for (const l of listeners) l();
   };
@@ -138,6 +158,11 @@ export function createAnswerKeyManager(
           last4: k.secret.slice(-4),
           enabled: k.enabled,
           state: k.state,
+          usage: usageNow(k),
+          // After the reset time the daily counter is full again, so an old reading is dropped.
+          ...(k.quota && (k.quota.resetsAt === undefined || k.quota.resetsAt > now())
+            ? { quota: k.quota }
+            : {}),
           ...(k.until !== undefined && k.state !== 'ready' && k.state !== 'invalid'
             ? { resetsAt: k.until }
             : {}),
@@ -222,6 +247,21 @@ export function createAnswerKeyManager(
         } else {
           k.state = 'cooldown';
           k.until = now() + (failure.ms ?? DEFAULT_COOLDOWN_MS);
+        }
+      }),
+    recordUse: (id, limits) =>
+      mutate((list) => {
+        const k = list.find((x) => x.id === id);
+        if (!k) return;
+        const day = dayOf(now());
+        const u = usageNow(k);
+        k.usage = { day, dayCount: u.today + 1, month: day.slice(0, 7), monthCount: u.month + 1 };
+        if (limits) {
+          k.quota = {
+            limit: limits.limit,
+            remaining: limits.remaining,
+            ...(limits.resetMs !== undefined ? { resetsAt: now() + limits.resetMs } : {}),
+          };
         }
       }),
     async nextAvailableAt() {

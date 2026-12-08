@@ -105,6 +105,7 @@ While the window is visible, the call UI shows clearly whether the mic, camera a
   1. Renderer asks main for sources (`capture:listSources`); main uses `desktopCapturer.getSources` and returns names and thumbnails. The app's own window is left out of the list.
   2. The user picks one in the app's own picker. The renderer sends `capture:selectSource`; main stores that choice for a few seconds.
   3. The renderer calls `getDisplayMedia` (through LiveKit). The `setDisplayMediaRequestHandler` grants **only** the stored choice, once, then clears it. Without a fresh choice, it denies the request.
+  - Exception (decision): `armComputerSound` stores a one-time, click-initiated, short-lived audio-only grant. If no video selection is fresh, the handler then grants `{ audio: 'loopback' }` (no video) once, for the main frame and trusted origin only; a picked video selection always wins. The renderer shows the capture indicator while it is active.
   4. System audio (`loopback`) is not requested in v1 (Q-08 open).
 - Multiple monitors: the list contains every screen; each is its own source.
 

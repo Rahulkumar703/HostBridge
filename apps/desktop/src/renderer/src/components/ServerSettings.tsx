@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { CheckIcon, RefreshIcon, CloseIcon } from './Icons';
 import {
   ENVIRONMENT_LABELS,
   type EnvironmentChoice,
@@ -129,7 +130,8 @@ export function ServerSettings({ api }: { api: ServerApi }) {
       </dl>
       {dirty && (
         <div>
-          <button type="button" className="btn btn-primary" onClick={() => void save()}>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => void save()}>
+            <CheckIcon />
             Save
           </button>
         </div>
@@ -141,18 +143,20 @@ export function ServerSettings({ api }: { api: ServerApi }) {
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              className="gold-glass btn"
+              className="gold-glass btn btn-sm"
               onClick={() =>
                 void api.restartApp().catch(() => setError('Could not restart. Close and open it.'))
               }
             >
+              <RefreshIcon />
               Restart now
             </button>
             <button
               type="button"
-              className="btn-secondary-glass btn"
+              className="btn-secondary-glass btn btn-sm"
               onClick={() => setNeedsRestart(false)}
             >
+              <CloseIcon />
               Later
             </button>
           </div>

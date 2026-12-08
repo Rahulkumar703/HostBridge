@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { CheckIcon, CloseIcon, PencilIcon } from './Icons';
 import {
   acceleratorFromKeyEvent,
   DEFAULT_KEYMAP,
@@ -15,6 +16,10 @@ const LABELS: Record<KeymapAction, { name: string; hint: string }> = {
   toggleMicrophone: { name: 'Microphone on or off', hint: 'While in a call.' },
   toggleCamera: { name: 'Camera on or off', hint: 'While in a call.' },
   toggleLock: { name: 'Lock or unlock the view', hint: 'While in a call.' },
+  answerLatest: {
+    name: 'Answer the newest line',
+    hint: 'Answers the latest line from others. While in a call with answers on.',
+  },
   moveToCorner: { name: 'Move to the next corner', hint: 'Works from any app.' },
   cycleSize: { name: 'Switch window size', hint: 'Small, medium, large. Works from any app.' },
   nudgeLeft: { name: 'Move window left', hint: 'Works from any app.' },
@@ -148,8 +153,9 @@ export function KeyMapping({
                 aria-checked={enabled[action]}
                 aria-label={LABELS[action].name}
                 onClick={() => void toggle(action)}
-                className="btn-secondary-glass px-3 py-1.5 text-sm"
+                className="btn-secondary-glass btn-sm"
               >
+                {enabled[action] ? <CheckIcon /> : <CloseIcon />}
                 {enabled[action] ? 'On' : 'Off'}
               </button>
               {capturing === action ? (
@@ -163,8 +169,9 @@ export function KeyMapping({
                 type="button"
                 onClick={() => setCapturing(capturing === action ? null : action)}
                 aria-label={`Change key for ${LABELS[action].name}`}
-                className="btn-secondary-glass px-4 py-1.5"
+                className="btn-secondary-glass btn-sm"
               >
+                <PencilIcon />
                 Change
               </button>
               {keymap[action] !== DEFAULT_KEYMAP[action] && (

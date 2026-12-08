@@ -176,4 +176,29 @@ describe('history store', () => {
     expect(text).toContain('Question: Is it?');
     expect(text).toContain('Answer (m1): Yes.');
   });
+
+  it('lists sessions newest first and reads or deletes one session only', async () => {
+    const ans = { ...entry(5), kind: 'answer' as const, text: 'ans' };
+    await store.append('acc', CODE, 'old', [entry(1), entry(2)]);
+    await store.append('acc', CODE, 'new', [entry(10), ans]);
+    await store.append('acc', OTHER, 'x', [entry(3)]);
+    expect(await store.sessions('acc', CODE)).toEqual([
+      { session: 'new', start: entry(5).t, end: entry(10).t, count: 2, answers: 1 },
+      { session: 'old', start: entry(1).t, end: entry(2).t, count: 2, answers: 0 },
+    ]);
+    expect((await store.read('acc', CODE, 'old')).map((e) => e.text)).toEqual(['line 1', 'line 2']);
+    expect((await store.read('acc', CODE)).length).toBe(4);
+    await store.removeSession('acc', CODE, 'old');
+    expect((await store.sessions('acc', CODE)).map((x) => x.session)).toEqual(['new']);
+    expect((await store.read('acc', OTHER)).length).toBe(1);
+    await store.removeSession('acc', CODE, 'new');
+    expect(await readdir(dir)).toEqual([historyFileName('acc', OTHER)]);
+  });
+
+  it('leaves out expired entries from sessions', async () => {
+    const old = { ...entry(1), t: clock - HISTORY_LIMITS.maxAgeMs - 5000 };
+    await store.append('acc', CODE, 'gone', [old]);
+    await store.append('acc', CODE, 'kept', [entry(2)]);
+    expect((await store.sessions('acc', CODE)).map((x) => x.session)).toEqual(['kept']);
+  });
 });

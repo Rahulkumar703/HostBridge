@@ -11,36 +11,68 @@ export function rawTrack(track: unknown): MediaStreamTrack | null {
     : null;
 }
 
+/** The source id of the computer sound capture. */
+export const COMPUTER_SOURCE_ID = 'share:computer';
+
 export interface FeederInput {
   participants: readonly ParticipantView[];
   shareSound: boolean;
   voices: boolean;
+  /** Use what other people say and share (default true). */
+  others?: boolean;
+  /** Use your own microphone (default false here). */
+  myVoice?: boolean;
+  /** Use this PC's own sound: your shared sound, or the computer sound capture (default false). */
+  mySound?: boolean;
+  /** The computer sound capture (not a share), fed as `share:computer`. */
+  computerSound?: MediaStreamTrack | null;
   /** Changes when a segment finishes, so a waiting switch can happen then. */
   lines: readonly unknown[];
 }
 
-/** Candidate sources and their tracks, from the remote participants only. */
-export function collectSources(participants: readonly ParticipantView[]): {
+/** Candidate sources and their tracks: the others (default) and/or you, as chosen. */
+export function collectSources(
+  participants: readonly ParticipantView[],
+  scope: { others?: boolean; myVoice?: boolean; mySound?: boolean } = {},
+  computerSound: MediaStreamTrack | null = null,
+): {
   candidates: SourceCandidate[];
   tracks: Map<string, MediaStreamTrack>;
 } {
+  const { others = true, myVoice = false, mySound = false } = scope;
   const candidates: SourceCandidate[] = [];
   const tracks = new Map<string, MediaStreamTrack>();
   for (const participant of participants) {
-    if (participant.isLocal) continue;
+    if (participant.isLocal ? !myVoice && !mySound : !others) continue;
     const rank = participant.speakingRank ?? Number.POSITIVE_INFINITY;
-    const share = rawTrack(participant.shareAudioTrack);
+    const share =
+      participant.isLocal && !mySound
+        ? null
+        : rawTrack(
+            participant.isLocal ? participant.ownShareAudioTrack : participant.shareAudioTrack,
+          );
     if (share) {
       const sourceId = `share:${participant.id}`;
       candidates.push({ sourceId, kind: 'share', rank });
       tracks.set(sourceId, share);
     }
-    const mic = rawTrack(participant.audioTrack);
+    const mic =
+      participant.isLocal && !myVoice
+        ? null
+        : rawTrack(participant.isLocal ? participant.ownAudioTrack : participant.audioTrack);
     if (mic) {
       const sourceId = `mic:${participant.id}`;
       candidates.push({ sourceId, kind: 'mic', rank });
       tracks.set(sourceId, mic);
     }
+  }
+  if (mySound && computerSound) {
+    candidates.push({
+      sourceId: COMPUTER_SOURCE_ID,
+      kind: 'share',
+      rank: Number.POSITIVE_INFINITY,
+    });
+    tracks.set(COMPUTER_SOURCE_ID, computerSound);
   }
   return { candidates, tracks };
 }
@@ -67,7 +99,7 @@ export function useSubtitleFeeder(
       return;
     }
     feederRef.current ??= new AudioFeeder((id, pcm) => pushRef.current(id, pcm));
-    const { candidates, tracks } = collectSources(input.participants);
+    const { candidates, tracks } = collectSources(input.participants, input, input.computerSound);
     const wanted = prioritize(candidates, input);
     currentRef.current = selectStreams(currentRef.current, wanted, isIdle);
     const chosen = new Map<string, MediaStreamTrack>();

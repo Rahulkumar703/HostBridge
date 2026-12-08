@@ -31,6 +31,7 @@ export const IPC = {
   clearRefreshToken: 'auth:clear',
   listCaptureSources: 'capture:listSources',
   selectCaptureSource: 'capture:selectSource',
+  armComputerSound: 'capture:armComputerSound',
   copyText: 'clipboard:copyText',
   copySubtitleText: 'clipboard:copySubtitleText',
   getKeymap: 'keymap:get',
@@ -248,6 +249,7 @@ export const copySubtitleTextSchema = z
   }, 'control characters are not allowed');
 
 export const selectCaptureSourceResultSchema = z.boolean();
+export const armComputerSoundResultSchema = z.boolean();
 
 /** The only object the preload script exposes to the renderer (`window.hostbridge`). */
 export interface HostBridgeApi {
@@ -312,6 +314,11 @@ export interface HostBridgeApi {
   listCaptureSources(): Promise<CaptureSource[]>;
   /** Resolves true if stored. The next getDisplayMedia call within ~10 s gets this source. */
   selectCaptureSource(id: string): Promise<boolean>;
+  /**
+   * Call only from a user click. Stores a one-time, ~10 s grant so the next getDisplayMedia call
+   * can capture this PC's sound (Windows loopback) without video. Resolves true when stored.
+   */
+  armComputerSound(): Promise<boolean>;
   /** Copies short text (a room code) to the clipboard. */
   copyText(text: string): Promise<void>;
   /** Copies subtitle text (up to 4000 characters, newlines allowed) to the clipboard. */

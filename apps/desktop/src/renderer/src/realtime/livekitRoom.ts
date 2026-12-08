@@ -166,6 +166,12 @@ function toView(participant: Participant, isLocal: boolean): ParticipantView {
       !isLocal && microphone?.track && !microphone.isMuted
         ? (microphone.track as AttachableTrack)
         : null,
+    // Kept apart from audioTrack/shareAudioTrack so nothing plays your own sound back.
+    ownAudioTrack:
+      isLocal && microphone?.track && !microphone.isMuted
+        ? (microphone.track as AttachableTrack)
+        : null,
+    ownShareAudioTrack: isLocal && shareAudio?.track ? (shareAudio.track as AttachableTrack) : null,
   };
 }
 
