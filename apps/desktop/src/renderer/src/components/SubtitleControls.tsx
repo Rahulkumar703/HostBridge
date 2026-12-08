@@ -25,7 +25,6 @@ import {
   PersonIcon,
   ScreenIcon,
   SparkIcon,
-  SpeakerIcon,
 } from './Icons';
 
 /** The header control: one button turns subtitles on or off. The sources live in the subtitle panel. */
@@ -51,9 +50,11 @@ function SourceToggle({
   label,
   on,
   onChange,
+  disabled = false,
   children,
 }: {
   label: string;
+  disabled?: boolean;
   on: boolean;
   onChange(next: boolean): void;
   children: ReactNode;
@@ -62,10 +63,11 @@ function SourceToggle({
     <button
       type="button"
       onClick={() => onChange(!on)}
-      aria-pressed={on}
+      disabled={disabled}
+      aria-pressed={on && !disabled}
       aria-label={label}
-      title={`${label}: ${on ? 'on' : 'off'}`}
-      className={`!h-7 !w-7 [&_svg]:size-4 ${on ? 'ctl-glass-on' : 'ctl-glass text-muted hover:text-fg'}`}
+      title={disabled ? `${label}: off in Settings` : `${label}: ${on ? 'on' : 'off'}`}
+      className={`!h-7 !w-7 [&_svg]:size-4 ${disabled ? 'ctl-glass opacity-40' : on ? 'ctl-glass-on' : 'ctl-glass text-muted hover:text-fg'}`}
     >
       {children}
     </button>
@@ -163,8 +165,8 @@ export function SubtitleBar({
   onOpenSettings,
   onCancelAnswer,
   onCopyAnswer,
-  computerSoundOn = false,
-  onStopComputerSound,
+  peopleAllowed = true,
+  screenAllowed = true,
 }: {
   /** AI answers, shown inside the list right after the line they followed. */
   answerList?: readonly AnswerCard[];
@@ -175,10 +177,10 @@ export function SubtitleBar({
   onCancelAnswer?(id: string): void;
   /** Copies an answer's text; true when it worked. */
   onCopyAnswer?(text: string): Promise<boolean>;
-  /** This PC's sound is being captured for subtitles: show the always-visible pill. */
-  computerSoundOn?: boolean;
-  /** Turns "Subtitle my computer sound" off (and so stops the capture). */
-  onStopComputerSound?(): void;
+  /** False when Settings has turned off every voice source (others and mine): the switch is off. */
+  peopleAllowed?: boolean;
+  /** False when Settings has turned off every screen sound source (others and mine). */
+  screenAllowed?: boolean;
   /** Set only while answering is on: shows "Answer this" on each finished line of another person. */
   onAnswer?(lineId: string): void;
   /** Keep the list at the newest line or answer even after the reader scrolled up (a preference). */
@@ -376,21 +378,11 @@ export function SubtitleBar({
           {announce && <span className="sr-only">. {announce}</span>}
         </p>
         <div className="flex shrink-0 items-center gap-1">
-          {computerSoundOn && (
-            <button
-              type="button"
-              onClick={() => onStopComputerSound?.()}
-              aria-label="Computer sound is on. Turn it off"
-              title="Computer sound is on. Click to turn it off"
-              className="btn-secondary-glass btn-sm !px-2 [&_svg]:size-4"
-            >
-              <SpeakerIcon />
-            </button>
-          )}
           {codePill}
           {/* What gets subtitles: people's voices (person icon) and shared screen sound. */}
           <SourceToggle
             label="People's voices"
+            disabled={!peopleAllowed}
             on={subtitles.voices}
             onChange={subtitles.setVoices}
           >
@@ -398,6 +390,7 @@ export function SubtitleBar({
           </SourceToggle>
           <SourceToggle
             label="Shared screen sound"
+            disabled={!screenAllowed}
             on={subtitles.shareSound}
             onChange={subtitles.setShareSound}
           >
@@ -475,13 +468,7 @@ export function SubtitleBar({
                 aria-hidden
                 className={`${tone} mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-white/10 [&_svg]:size-4 ${same ? 'invisible' : ''}`}
               >
-                {line.sourceId === 'share:computer' ? (
-                  <SpeakerIcon />
-                ) : share ? (
-                  <ScreenIcon />
-                ) : (
-                  <MicIcon />
-                )}
+                {share ? <ScreenIcon /> : <MicIcon />}
               </span>
               <div className="min-w-0 flex-1">
                 {!same && (

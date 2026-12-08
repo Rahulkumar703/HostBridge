@@ -57,7 +57,7 @@ export function useSubtitles({
   const [enabled, setEnabledState] = useState(false);
   const [status, setStatus] = useState<SubtitleStatus>({ state: 'off' });
   const [shareSound, setShareSound] = useState(true);
-  const [voices, setVoices] = useState(false);
+  const [voices, setVoices] = useState(true);
   const [text, dispatch] = useReducer(
     (state: typeof EMPTY_TEXT, action: SubtitleTextEvent | 'clear') =>
       action === 'clear' ? EMPTY_TEXT : applyText(state, action),

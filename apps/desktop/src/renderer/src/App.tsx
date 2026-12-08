@@ -233,16 +233,9 @@ export default function App({ session, auth, rooms }: AppProps) {
     subtitles.enabled &&
       subtitles.status.state === 'on' &&
       subtitlePrefs.subtitleMySound &&
+      subtitles.shareSound &&
       !sharingSound,
   );
-  const stopComputerSound = useCallback(() => {
-    const history = window.hostbridge.history;
-    void history
-      .getSubtitlePrefs()
-      .then((prefs) => history.setSubtitlePrefs({ ...prefs, subtitleMySound: false }))
-      .then(() => window.dispatchEvent(new Event(SUBTITLE_PREFS_CHANGED)))
-      .catch(() => undefined);
-  }, []);
   const feederInput = useMemo(
     () => ({
       participants: state.participants,
@@ -765,8 +758,8 @@ export default function App({ session, auth, rooms }: AppProps) {
                     }}
                     onCancelAnswer={answers.cancel}
                     onCopyAnswer={copyAnswerText}
-                    computerSoundOn={computerSound.track !== null}
-                    onStopComputerSound={stopComputerSound}
+                    peopleAllowed={subtitlePrefs.subtitleOthers || subtitlePrefs.subtitleMyVoice}
+                    screenAllowed={subtitlePrefs.subtitleOthers || subtitlePrefs.subtitleMySound}
                   />
                 </>
               )}

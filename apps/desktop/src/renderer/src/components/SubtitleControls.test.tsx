@@ -60,6 +60,7 @@ function Harness({
   onFull,
   autoCopyLines = true,
   scrollToLatest = false,
+  peopleAllowed = true,
 }: {
   adapter: SubtitlesAdapter;
   copy(t: string): Promise<void>;
@@ -67,6 +68,7 @@ function Harness({
   onFull?(full: boolean): void;
   autoCopyLines?: boolean;
   scrollToLatest?: boolean;
+  peopleAllowed?: boolean;
 }) {
   const nameOf = (id: string) => (id === 'mic:a' ? 'Ann' : 'Guest');
   const subtitles = useSubtitles({ adapter, copyText: copy, nameOf, inCall, autoCopyLines });
@@ -78,6 +80,7 @@ function Harness({
         nameOf={nameOf}
         onFullChange={onFull}
         scrollToLatest={scrollToLatest}
+        peopleAllowed={peopleAllowed}
       />
     </>
   );
@@ -186,7 +189,7 @@ describe('subtitle controls', () => {
     expect(screen.queryByText('Listening… Ann')).toBeNull();
   });
 
-  it('has two icon switches in the subtitle panel, shared sound on by default', async () => {
+  it('has two icon switches in the subtitle panel, both on by default', async () => {
     const f = fakeAdapter();
     render(<Harness adapter={f.adapter} copy={async () => undefined} />);
     expect(screen.queryByRole('button', { name: 'Subtitle sources' })).toBeNull(); // no dropdown
@@ -196,11 +199,25 @@ describe('subtitle controls', () => {
     const share = screen.getByRole('button', { name: 'Shared screen sound' });
     const voices = screen.getByRole('button', { name: "People's voices" });
     expect(share.getAttribute('aria-pressed')).toBe('true');
-    expect(voices.getAttribute('aria-pressed')).toBe('false');
-    fireEvent.click(voices);
     expect(voices.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(voices);
+    expect(voices.getAttribute('aria-pressed')).toBe('false');
     fireEvent.click(share);
     expect(share.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('disables a switch when Settings turned off every source behind it', async () => {
+    const f = fakeAdapter();
+    render(<Harness adapter={f.adapter} copy={async () => undefined} peopleAllowed={false} />);
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Turn subtitles on' })),
+    );
+    const voices = screen.getByRole('button', { name: "People's voices" }) as HTMLButtonElement;
+    expect(voices.disabled).toBe(true);
+    expect(voices.getAttribute('aria-pressed')).toBe('false');
+    expect(
+      (screen.getByRole('button', { name: 'Shared screen sound' }) as HTMLButtonElement).disabled,
+    ).toBe(false);
   });
 
   it('auto-copies each finished line once, never partial text, with no copy button', async () => {
