@@ -1,8 +1,11 @@
 import { app, type BrowserWindow } from 'electron';
 import {
   IPC,
+  checkServerAddressPayloadSchema,
   environmentSelectionSchema,
   noPayloadSchema,
+  setServerAddressPayloadSchema,
+  type CheckServerAddressResult,
   type EnvironmentSelection,
   type EnvironmentState,
   type HostBridgeEnv,
@@ -11,7 +14,13 @@ import {
 import { handle } from './ipc';
 import { effectiveSelection, isSelectable, type BakedEnvironment } from './environments';
 import { toChoices } from './environment-choices';
-import { loadEnvironmentSelection, saveEnvironmentSelection } from './environment-store';
+import {
+  loadCustomAddress,
+  loadEnvironmentSelection,
+  saveCustomAddress,
+  saveEnvironmentSelection,
+} from './environment-store';
+import { checkServerHealth } from './server-health';
 import type { Logger } from './logger';
 
 export interface EnvironmentIpcOptions {
@@ -31,12 +40,42 @@ export interface EnvironmentIpcOptions {
 export function registerEnvironmentIpc(win: BrowserWindow, options: EnvironmentIpcOptions): void {
   const { environments, buildEnv, active, file, log } = options;
 
+  // A prod build only uses its https/wss addresses, so it does not take a typed one.
+  const customAllowed = buildEnv !== 'prod';
+
   handle(win, IPC.getEnvironmentState, noPayloadSchema, async (): Promise<EnvironmentState> => ({
     choices: toChoices(environments),
+    customAddress: customAllowed ? await loadCustomAddress(file) : null,
+    customAllowed,
     selection: effectiveSelection(environments, buildEnv, await loadEnvironmentSelection(file)),
     active,
     buildEnv,
   }));
+
+  handle(
+    win,
+    IPC.checkServerAddress,
+    checkServerAddressPayloadSchema,
+    async ({ address }): Promise<CheckServerAddressResult> => ({
+      reachable: customAllowed && (await checkServerHealth(address)),
+    }),
+  );
+
+  // The address is checked again here, so a page cannot save one that never answered.
+  handle(
+    win,
+    IPC.setServerAddress,
+    setServerAddressPayloadSchema,
+    async ({ address }): Promise<SetEnvironmentSelectionResult> => {
+      if (!customAllowed) throw new Error('This build does not take a typed address');
+      if (address !== null && !(await checkServerHealth(address))) {
+        throw new Error('That address did not answer');
+      }
+      await saveCustomAddress(file, address);
+      log.info('app', 'server address saved', { custom: address !== null });
+      return { restartRequired: true };
+    },
+  );
 
   handle(
     win,

@@ -215,6 +215,18 @@ describe('SubtitleEngine limits', () => {
     void say;
   });
 
+  it('frees the slot of a source that went silent mid-speech (left or track ended)', () => {
+    let t = 0;
+    const { engine, listening } = make({ now: () => t });
+    for (const id of ['a', 'b', 'c']) engine.push(loud(id)); // all mid-speech
+    expect(engine.push(loud('d'))).toBe(false);
+    t += 11_000;
+    for (const id of ['b', 'c']) engine.push(loud(id)); // b and c keep sending; a is gone
+    expect(engine.push(loud('d'))).toBe(true);
+    expect(listening).toContainEqual({ type: 'listening', sourceId: 'a', speaking: false });
+    expect(engine.activeStreams).toBe(3);
+  });
+
   it('stops after dispose', async () => {
     const { engine, say, out } = make();
     engine.dispose();

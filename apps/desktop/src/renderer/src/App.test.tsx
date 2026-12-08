@@ -253,8 +253,12 @@ function setBridge(overrides: Partial<HostBridgeApi> = {}): void {
       selection: { apiId: 'dev' as const, livekitId: 'dev' as const },
       active: { apiId: 'dev' as const, livekitId: 'dev' as const },
       buildEnv: 'dev' as const,
+      customAddress: null,
+      customAllowed: false,
     }),
     setEnvironmentSelection: async () => ({ restartRequired: true as const }),
+    checkServerAddress: async () => ({ reachable: true }),
+    setServerAddress: async () => ({ restartRequired: true as const }),
     restartApp: async () => undefined,
     login: async () => ({ status: 'failed' as const, httpStatus: 0 }),
     register: async () => ({ status: 'failed' as const, httpStatus: 0 }),
@@ -1231,6 +1235,17 @@ describe('call screen', () => {
     });
     fireEvent.keyDown(window, { key: 'A', code: 'KeyA', ctrlKey: true, shiftKey: true });
     expect(answerThis).toHaveBeenCalledWith('mic:me:2');
+  });
+
+  it('turns subtitles on and off with the subtitles shortcut', async () => {
+    renderApp();
+    session.set(inCall({ participants: [person('me', true), person('guest')] }));
+    await settle();
+    expect(await screen.findByRole('button', { name: 'Turn subtitles on' })).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'S', code: 'KeyS', ctrlKey: true, shiftKey: true });
+    expect(await screen.findByRole('button', { name: 'Turn subtitles off' })).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'S', code: 'KeyS', ctrlKey: true, shiftKey: true });
+    expect(await screen.findByRole('button', { name: 'Turn subtitles on' })).toBeTruthy();
   });
 
   it('changes a shortcut from the Key mapping page', async () => {

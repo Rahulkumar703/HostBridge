@@ -7,6 +7,7 @@ export const KEYMAP_ACTIONS = [
   'toggleCamera',
   'toggleLock',
   'answerLatest',
+  'toggleSubtitles',
   'moveToCorner',
   'cycleSize',
   'nudgeLeft',
@@ -48,6 +49,8 @@ export const DEFAULT_KEYMAP: Readonly<Record<KeymapAction, string>> = {
   toggleLock: 'Control+L',
   /** A for "answer": answers the newest line from others. In-app only. */
   answerLatest: 'Control+Shift+A',
+  /** S for "subtitles": turns subtitles on or off. In-app only. */
+  toggleSubtitles: 'Control+Shift+S',
   moveToCorner: 'Control+Alt+C',
   cycleSize: 'Control+Alt+S',
   nudgeLeft: 'Control+Alt+Left',
@@ -71,6 +74,7 @@ export const DEFAULT_KEY_ENABLED: Readonly<Record<KeymapAction, boolean>> = {
   toggleCamera: true,
   toggleLock: true,
   answerLatest: true,
+  toggleSubtitles: true,
   moveToCorner: true,
   cycleSize: true,
   nudgeLeft: true,

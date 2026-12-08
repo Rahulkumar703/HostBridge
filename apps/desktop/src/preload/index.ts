@@ -17,8 +17,11 @@ import {
   type AnswerEvent,
   appConfigSchema,
   appInfoSchema,
+  checkServerAddressPayloadSchema,
+  checkServerAddressResultSchema,
   environmentSelectionSchema,
   environmentStateSchema,
+  setServerAddressPayloadSchema,
   setEnvironmentSelectionResultSchema,
   captureSourceIdSchema,
   contentProtectionPayloadSchema,
@@ -345,6 +348,20 @@ const api: HostBridgeApi = {
       await ipcRenderer.invoke(
         IPC.setEnvironmentSelection,
         environmentSelectionSchema.parse(selection),
+      ),
+    ),
+  checkServerAddress: async (address) =>
+    checkServerAddressResultSchema.parse(
+      await ipcRenderer.invoke(
+        IPC.checkServerAddress,
+        checkServerAddressPayloadSchema.parse({ address }),
+      ),
+    ),
+  setServerAddress: async (address) =>
+    setEnvironmentSelectionResultSchema.parse(
+      await ipcRenderer.invoke(
+        IPC.setServerAddress,
+        setServerAddressPayloadSchema.parse({ address }),
       ),
     ),
   restartApp: async () => {

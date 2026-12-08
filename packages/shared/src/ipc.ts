@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { roomCodeSchema } from './room-code';
 import { authUserSchema, loginRequestSchema, registerRequestSchema } from './auth';
 import type {
+  CheckServerAddressResult,
   EnvironmentSelection,
   EnvironmentState,
   SetEnvironmentSelectionResult,
@@ -24,6 +25,8 @@ export const IPC = {
   getConfig: 'app:getConfig',
   getEnvironmentState: 'environment:getState',
   setEnvironmentSelection: 'environment:setSelection',
+  checkServerAddress: 'environment:checkAddress',
+  setServerAddress: 'environment:setAddress',
   restartApp: 'app:restart',
   login: 'auth:login',
   register: 'auth:register',
@@ -273,6 +276,10 @@ export interface HostBridgeApi {
   getEnvironmentState(): Promise<EnvironmentState>;
   /** Saves the choice by id (rejected if an address is not set). Applies at the next start. */
   setEnvironmentSelection(selection: EnvironmentSelection): Promise<SetEnvironmentSelectionResult>;
+  /** Asks the health API of a typed address (name or IP, optional :port) if it answers. */
+  checkServerAddress(address: string): Promise<CheckServerAddressResult>;
+  /** Saves (after a fresh health check) or clears (null) the user's own address. Applies at the next start. */
+  setServerAddress(address: string | null): Promise<SetEnvironmentSelectionResult>;
   /** Restarts the app (relaunch, then quit). */
   restartApp(): Promise<void>;
   /** Hides or shows this window in screen capture. Resolves the state now in effect. */

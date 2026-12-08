@@ -83,6 +83,26 @@ export const SUBTITLES_JUMP_LATEST = 'hostbridge:subtitles-jump-latest';
 const MIN_HEIGHT = 104;
 const DEFAULT_HEIGHT = 144;
 const KEY_STEP = 32;
+/** The last chosen drawer height (a number only) is kept here, so it comes back after hide and show. */
+export const SUBTITLE_HEIGHT_KEY = 'hostbridge.subtitleHeight';
+
+function loadHeight(): number {
+  try {
+    const raw = window.localStorage.getItem(SUBTITLE_HEIGHT_KEY);
+    const value = raw === null ? Number.NaN : Number(raw);
+    return Number.isFinite(value) ? Math.round(Math.max(MIN_HEIGHT, value)) : DEFAULT_HEIGHT;
+  } catch {
+    return DEFAULT_HEIGHT;
+  }
+}
+
+function saveHeight(value: number): void {
+  try {
+    window.localStorage.setItem(SUBTITLE_HEIGHT_KEY, String(value));
+  } catch {
+    // Storage may be blocked; the height just is not remembered.
+  }
+}
 
 /** The tallest the drawer can be: the call area minus what sits below it (the control bar). */
 function panelMax(section: HTMLElement | null): number {
@@ -196,7 +216,7 @@ export function SubtitleBar({
   className?: string;
 }) {
   const [copiedId, setCopiedId] = useState<number | null>(null);
-  const [height, setHeight] = useState(DEFAULT_HEIGHT);
+  const [height, setHeight] = useState(loadHeight);
   const [dragging, setDragging] = useState(false);
   const drag = useRef<{ y: number; px: number; max: number } | null>(null);
   const sectionRef = useRef<HTMLElement>(null);
@@ -296,7 +316,13 @@ export function SubtitleBar({
     const target = next[event.key];
     if (target === undefined) return;
     event.preventDefault();
-    setHeight(clamp(target, max));
+    const value = clamp(target, max);
+    setHeight(value);
+    saveHeight(value);
+  };
+  const resetHeight = () => {
+    setHeight(DEFAULT_HEIGHT);
+    saveHeight(DEFAULT_HEIGHT);
   };
   const onDragStart = (event: ReactPointerEvent<HTMLDivElement>) => {
     const panel = sectionRef.current;
@@ -311,10 +337,15 @@ export function SubtitleBar({
     setHeight(clamp(start.px + (start.y - event.clientY), start.max));
   };
   const onDragEnd = () => {
+    if (drag.current) saveHeight(height);
     drag.current = null;
     setDragging(false);
   };
-  const toggleFull = () => setHeight(full ? DEFAULT_HEIGHT : maxHeight());
+  const toggleFull = () => {
+    const value = full ? DEFAULT_HEIGHT : maxHeight();
+    setHeight(value);
+    saveHeight(value);
+  };
   const copyAnswer = (text: string): Promise<boolean> =>
     (onCopyAnswer?.(text) ?? Promise.resolve(false)).then((ok) => {
       if (ok) say('Copied');
@@ -361,11 +392,14 @@ export function SubtitleBar({
         onPointerMove={onDragMove}
         onPointerUp={onDragEnd}
         onPointerCancel={onDragEnd}
-        onDoubleClick={() => setHeight(DEFAULT_HEIGHT)}
+        onDoubleClick={resetHeight}
         title="Drag to resize, double-click to reset"
-        className="group absolute inset-x-8 top-0 z-10 grid h-3 cursor-row-resize touch-none place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-accent"
+        className="group absolute inset-x-8 top-0 z-10 grid h-3 touch-none place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-accent"
       >
-        <span aria-hidden className="h-1 w-10 rounded-full bg-line group-hover:bg-muted" />
+        <span
+          aria-hidden
+          className="h-1.5 w-12 rounded-full bg-muted/60 group-hover:bg-muted group-focus-visible:bg-accent"
+        />
       </div>
       <div className="flex shrink-0 items-center justify-between gap-2 pt-1">
         <p role="status" className="flex min-w-0 items-center gap-1.5 text-xs font-semibold">

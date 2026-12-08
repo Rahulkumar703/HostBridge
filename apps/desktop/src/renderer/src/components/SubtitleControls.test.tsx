@@ -86,7 +86,40 @@ function Harness({
   );
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  window.localStorage.clear();
+});
+
+describe('subtitle drawer height', () => {
+  const turnOn = async () =>
+    act(async () => fireEvent.click(screen.getByRole('button', { name: 'Turn subtitles on' })));
+  const grip = () => screen.getByRole('separator', { name: 'Resize subtitles' });
+
+  it('restores the remembered height and ignores invalid values', async () => {
+    window.localStorage.setItem('hostbridge.subtitleHeight', '220');
+    const f = fakeAdapter();
+    render(<Harness adapter={f.adapter} copy={async () => undefined} />);
+    await turnOn();
+    expect(grip().getAttribute('aria-valuenow')).toBe('220');
+    cleanup();
+    window.localStorage.setItem('hostbridge.subtitleHeight', 'tall');
+    render(<Harness adapter={f.adapter} copy={async () => undefined} />);
+    await turnOn();
+    expect(grip().getAttribute('aria-valuenow')).toBe('144');
+  });
+
+  it('saves the height after a key resize and keeps the grip without a resize cursor', async () => {
+    const f = fakeAdapter();
+    render(<Harness adapter={f.adapter} copy={async () => undefined} />);
+    await turnOn();
+    fireEvent.keyDown(grip(), { key: 'Home' });
+    expect(window.localStorage.getItem('hostbridge.subtitleHeight')).toBe('104');
+    fireEvent.doubleClick(grip());
+    expect(window.localStorage.getItem('hostbridge.subtitleHeight')).toBe('144');
+    expect(grip().className).not.toContain('cursor-row-resize');
+  });
+});
 
 describe('subtitle controls', () => {
   it('toggles the engine and shows the indicator', async () => {

@@ -68,6 +68,8 @@ describe('preload bridge', () => {
       setShortcut: ['toggleClickThrough', null],
       setKeyEnabled: ['toggleCaptureVisibility', true],
       setEnvironmentSelection: [{ apiId: 'dev', livekitId: 'preprod' }],
+      checkServerAddress: ['100.64.0.5'],
+      setServerAddress: ['100.64.0.5'],
       selectCaptureSource: ['screen:1:0'],
       armComputerSound: [],
       'subtitles.selectModel': ['parakeet-110m'],
@@ -197,6 +199,8 @@ describe('preload bridge', () => {
         },
         { id: 'prod', label: 'Prod', apiUrl: null, livekitUrl: null, selectable: false },
       ],
+      customAddress: null,
+      customAllowed: true,
       selection: { apiId: 'dev', livekitId: 'dev' },
       active: { apiId: 'dev', livekitId: 'dev' },
       buildEnv: 'dev',
@@ -214,6 +218,25 @@ describe('preload bridge', () => {
       api['setEnvironmentSelection']?.({ apiId: 'dev', livekitId: 'dev' }),
     ).resolves.toEqual({ restartRequired: true });
     h.reply = undefined;
+  });
+
+  it('checks and saves a server address, refusing bad addresses and answers before sending', async () => {
+    h.reply = { reachable: true };
+    await expect(api['checkServerAddress']?.('100.64.0.5')).resolves.toEqual({ reachable: true });
+    h.reply = { reachable: 'yes' };
+    await expect(api['checkServerAddress']?.('100.64.0.5')).rejects.toThrow();
+    h.reply = { restartRequired: true };
+    await expect(api['setServerAddress']?.('100.64.0.5:8787')).resolves.toEqual({
+      restartRequired: true,
+    });
+    await expect(api['setServerAddress']?.(null)).resolves.toEqual({ restartRequired: true });
+    h.reply = undefined;
+    const before = h.invoked.length;
+    for (const bad of ['http://x', 'a b', 'user:pw@host', '', 5]) {
+      await expect(api['checkServerAddress']?.(bad)).rejects.toThrow();
+      await expect(api['setServerAddress']?.(bad)).rejects.toThrow();
+    }
+    expect(h.invoked.length).toBe(before);
   });
 
   it('lets an answer-sized text (1,500 characters, with a newline) be copied, which the room-code copy rejects', async () => {

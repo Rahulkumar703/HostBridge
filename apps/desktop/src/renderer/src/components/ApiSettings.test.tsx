@@ -30,6 +30,8 @@ const envState = (over: Partial<EnvironmentState> = {}): EnvironmentState => ({
     },
     { id: 'prod', label: 'Prod', apiUrl: null, livekitUrl: null, selectable: false },
   ],
+  customAddress: null,
+  customAllowed: true,
   selection: { apiId: 'dev', livekitId: 'dev' },
   active: { apiId: 'dev', livekitId: 'dev' },
   buildEnv: 'dev',
@@ -40,6 +42,14 @@ function setupServers(state = envState()) {
   const api = {
     getEnvironmentState: vi.fn(async () => state),
     setEnvironmentSelection: vi.fn(async () => ({ restartRequired: true as const })),
+    checkServerAddress: vi.fn<(address: string) => Promise<{ reachable: boolean }>>(async () => ({
+      reachable: true,
+    })),
+    setServerAddress: vi.fn<(address: string | null) => Promise<{ restartRequired: true }>>(
+      async () => ({
+        restartRequired: true,
+      }),
+    ),
     restartApp: vi.fn(async () => undefined),
   };
   render(<ServerSettings api={api} />);
@@ -85,6 +95,104 @@ describe('servers', () => {
     expect(api.restartApp).toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Later' }));
     expect(screen.queryByText('Restart to apply')).toBeNull();
+  });
+});
+
+describe('host PC address', () => {
+  const input = () => screen.findByLabelText(/Host PC address/);
+  const type = async (value: string) => fireEvent.change(await input(), { target: { value } });
+
+  it('keeps Check and Save address disabled until something is typed and checked', async () => {
+    setupServers();
+    await input();
+    expect((screen.getByRole('button', { name: 'Check' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    expect(
+      (screen.getByRole('button', { name: 'Save address' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    await type('100.64.0.5');
+    expect((screen.getByRole('button', { name: 'Check' }) as HTMLButtonElement).disabled).toBe(
+      false,
+    );
+    expect(
+      (screen.getByRole('button', { name: 'Save address' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+
+  it('enables Save only after a successful check, then saves and offers a restart', async () => {
+    const api = setupServers();
+    await type(' 100.64.0.5 ');
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Check' })));
+    expect(api.checkServerAddress).toHaveBeenCalledWith('100.64.0.5');
+    expect(screen.getByRole('status').textContent).toContain('answered');
+    const save = screen.getByRole('button', { name: 'Save address' }) as HTMLButtonElement;
+    expect(save.disabled).toBe(false);
+    await act(async () => fireEvent.click(save));
+    expect(api.setServerAddress).toHaveBeenCalledWith('100.64.0.5');
+    expect(screen.getByText('Restart to apply')).toBeTruthy();
+    expect(screen.getByText(/Saved address in use: 100.64.0.5/)).toBeTruthy();
+  });
+
+  it('shows no-answer and keeps Save disabled when the check fails or throws', async () => {
+    const api = setupServers();
+    api.checkServerAddress.mockResolvedValueOnce({ reachable: false });
+    await type('100.64.0.5');
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Check' })));
+    expect(screen.getByRole('alert').textContent).toContain('No answer');
+    expect(
+      (screen.getByRole('button', { name: 'Save address' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    api.checkServerAddress.mockRejectedValueOnce(new Error('bad shape'));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Check' })));
+    expect(screen.getByRole('alert').textContent).toContain('No answer');
+    expect(
+      (screen.getByRole('button', { name: 'Save address' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+
+  it('disables Save again when the address is edited after a successful check', async () => {
+    setupServers();
+    await type('100.64.0.5');
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Check' })));
+    await type('100.64.0.6');
+    expect(
+      (screen.getByRole('button', { name: 'Save address' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+
+  it('shows an error when saving fails', async () => {
+    const api = setupServers();
+    api.setServerAddress.mockRejectedValueOnce(new Error('no'));
+    await type('100.64.0.5');
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Check' })));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save address' })));
+    expect(screen.getByRole('alert').textContent).toContain('Could not save the address');
+    expect(screen.queryByText('Restart to apply')).toBeNull();
+  });
+
+  it('shows a saved address and Use the list clears it', async () => {
+    const api = setupServers(envState({ customAddress: '100.64.0.5' }));
+    expect(((await input()) as HTMLInputElement).value).toBe('100.64.0.5');
+    expect(screen.getByText(/Saved address in use: 100.64.0.5/)).toBeTruthy();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Use the list' })));
+    expect(api.setServerAddress).toHaveBeenCalledWith(null);
+    expect(((await input()) as HTMLInputElement).value).toBe('');
+    expect(screen.queryByRole('button', { name: 'Use the list' })).toBeNull();
+    expect(screen.getByText('Restart to apply')).toBeTruthy();
+  });
+
+  it('has no Use the list button when no address is saved', async () => {
+    setupServers();
+    await input();
+    expect(screen.queryByRole('button', { name: 'Use the list' })).toBeNull();
+  });
+
+  it('hides the address controls in a prod build', async () => {
+    setupServers(envState({ customAllowed: false }));
+    await screen.findByRole('button', { name: /API server/ });
+    expect(screen.queryByLabelText(/Host PC address/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Check' })).toBeNull();
   });
 });
 

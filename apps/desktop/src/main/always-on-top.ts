@@ -1,29 +1,52 @@
 interface TopWindow {
   isDestroyed(): boolean;
+  isVisible(): boolean;
   setAlwaysOnTop(flag: boolean): void;
   isAlwaysOnTop(): boolean;
+  moveTop(): void;
 }
 
 export interface AlwaysOnTop {
-  /** True while the window stays above other windows. */
+  /** True while the user wants the window above other windows (the choice, not what Windows did last). */
   get(): boolean;
   /** Turns it on or off at once and remembers the choice. Returns the state now in effect. */
   set(on: boolean): boolean;
+  /**
+   * Puts the window back above the others if the user wants it there. Windows can drop a window out
+   * of the top band (another app went full screen or took the top, a lock or sleep); call this on
+   * events that follow such a change. Does nothing when the choice is off or the window is hidden.
+   */
+  reassert(): void;
 }
 
 /**
  * Keeps the window above other windows (a product choice, on by default). Electron's default level
  * for a window set this way is `floating` (above normal windows, below the taskbar on Windows), which
- * fits the tool window. Hiding and showing, and click-through, do not change it.
+ * fits the tool window. Click-through does not change it.
+ *
+ * The choice is kept here, so Windows dropping the window out of the top band never turns the setting
+ * off by itself: `get()` still answers "on", and `reassert()` puts the window back.
  */
-export function createAlwaysOnTop(win: TopWindow, save: (on: boolean) => void): AlwaysOnTop {
+export function createAlwaysOnTop(
+  win: TopWindow,
+  save: (on: boolean) => void,
+  initial = true,
+): AlwaysOnTop {
+  let wanted = initial;
   return {
-    get: () => !win.isDestroyed() && win.isAlwaysOnTop(),
+    get: () => !win.isDestroyed() && wanted,
     set(on) {
       if (win.isDestroyed()) return false;
+      wanted = on;
       win.setAlwaysOnTop(on);
+      if (on && win.isVisible()) win.moveTop();
       save(on);
-      return win.isAlwaysOnTop();
+      return wanted;
+    },
+    reassert() {
+      if (!wanted || win.isDestroyed() || !win.isVisible()) return;
+      if (!win.isAlwaysOnTop()) win.setAlwaysOnTop(true); // dropped by the system: switch it on again
+      win.moveTop(); // and above windows that took the top band after it
     },
   };
 }

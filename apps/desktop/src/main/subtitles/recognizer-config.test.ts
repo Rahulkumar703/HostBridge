@@ -28,7 +28,7 @@ describe('buildVadConfig', () => {
     const v = buildVadConfig('v.onnx');
     expect(v.sileroVad.model).toBe('v.onnx');
     expect(v.sileroVad.windowSize).toBe(512);
-    expect(v.sileroVad.minSilenceDuration).toBe(0.4);
+    expect(v.sileroVad.minSilenceDuration).toBe(0.8);
     expect(v.sampleRate).toBe(16000);
     expect(VAD_MAX_SPEECH_S).toBeGreaterThanOrEqual(10);
     expect(VAD_MAX_SPEECH_S).toBeLessThanOrEqual(15);

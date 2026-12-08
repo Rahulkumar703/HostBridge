@@ -20,6 +20,7 @@ const LABELS: Record<KeymapAction, { name: string; hint: string }> = {
     name: 'Answer the newest line',
     hint: 'Answers the latest line from others. While in a call with answers on.',
   },
+  toggleSubtitles: { name: 'Subtitles on or off', hint: 'While in a call.' },
   moveToCorner: { name: 'Move to the next corner', hint: 'Works from any app.' },
   cycleSize: { name: 'Switch window size', hint: 'Small, medium, large. Works from any app.' },
   nudgeLeft: { name: 'Move window left', hint: 'Works from any app.' },

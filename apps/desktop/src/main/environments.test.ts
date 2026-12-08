@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { loadRuntimeConfig } from './config';
-import { buildEnvironmentList, effectiveSelection, isSelectable } from './environments';
+import { buildEnvironmentList, customUrls, effectiveSelection, isSelectable } from './environments';
 import { toChoices } from './environment-choices';
 import { buildCsp } from './csp';
 
@@ -96,5 +96,80 @@ describe('effectiveSelection and config', () => {
     expect(csp).toContain('connect-src');
     expect(csp).not.toContain('100.1.2.3');
     expect(csp).not.toContain('*');
+  });
+});
+
+describe('customUrls', () => {
+  it('derives API (default 8787) and LiveKit (7880) addresses', () => {
+    expect(customUrls('100.64.0.5')).toEqual({
+      apiUrl: 'http://100.64.0.5:8787',
+      livekitUrl: 'ws://100.64.0.5:7880',
+    });
+    expect(customUrls(' host-name:9000 ')).toEqual({
+      apiUrl: 'http://host-name:9000',
+      livekitUrl: 'ws://host-name:7880',
+    });
+  });
+
+  it.each([
+    '',
+    'http://x',
+    'a b',
+    'u:p@host',
+    'host:0',
+    'host:70000',
+    'host/path',
+    '-host',
+    'host.',
+    'host:',
+  ])('throws for %j', (bad) => {
+    expect(() => customUrls(bad)).toThrow();
+  });
+});
+
+describe('config with a typed address', () => {
+  const list = buildEnvironmentList({ preprod: raw.preprod }, 'preprod');
+  it('replaces the list in dev and preprod builds, over plain http/ws', () => {
+    for (const mode of ['dev', 'preprod'] as const) {
+      const config = loadRuntimeConfig(
+        { MODE: mode },
+        { environments: list, customAddress: '100.64.0.5' },
+      );
+      expect(config.apiUrl).toBe('http://100.64.0.5:8787');
+      expect(config.livekitUrl).toBe('ws://100.64.0.5:7880');
+    }
+  });
+
+  it('is ignored in a prod build', () => {
+    const config = loadRuntimeConfig(
+      {
+        MODE: 'prod',
+        MAIN_VITE_API_URL: 'https://api.example.com',
+        MAIN_VITE_LIVEKIT_URL: 'wss://l.example.com',
+      },
+      { customAddress: '100.64.0.5' },
+    );
+    expect(config.apiUrl).toBe('https://api.example.com');
+    expect(config.livekitUrl).toBe('wss://l.example.com');
+  });
+
+  it('does not need https even when prod is selected in a non-prod build', () => {
+    const config = loadRuntimeConfig(
+      { MODE: 'dev' },
+      {
+        environments: list,
+        saved: { apiId: 'prod', livekitId: 'prod' },
+        customAddress: '100.64.0.5',
+      },
+    );
+    expect(config.apiUrl).toBe('http://100.64.0.5:8787');
+  });
+
+  it('uses the list when no address is typed', () => {
+    const config = loadRuntimeConfig(
+      { MODE: 'preprod' },
+      { environments: list, customAddress: null },
+    );
+    expect(config.apiUrl).toBe('http://100.1.2.3:8787');
   });
 });

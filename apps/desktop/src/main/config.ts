@@ -2,6 +2,7 @@ import type { EnvironmentSelection, HostBridgeEnv } from '@hostbridge/shared';
 import {
   LOCAL_API_URL,
   LOCAL_LIVEKIT_URL,
+  customUrls,
   effectiveSelection,
   parse,
   type BakedEnvironment,
@@ -55,6 +56,8 @@ export interface ConfigOptions {
   environments?: readonly BakedEnvironment[];
   /** The saved choice (by id); unknown or unset parts fall back to the build's own environment. */
   saved?: Partial<EnvironmentSelection>;
+  /** An address the user typed (name or IP, optional :port); replaces the list. Ignored in prod builds. */
+  customAddress?: string | null;
 }
 
 export function loadRuntimeConfig(env: BuildEnv, options: ConfigOptions = {}): RuntimeConfig {
@@ -64,11 +67,16 @@ export function loadRuntimeConfig(env: BuildEnv, options: ConfigOptions = {}): R
   // A chosen entry always has its address (effectiveSelection checks); otherwise this build's own value.
   const chosen = (id: HostBridgeEnv, field: 'apiUrl' | 'livekitUrl'): string | null =>
     list.find((e) => e.id === id)?.[field] ?? null;
+  // An address the user typed replaces the list, but never in a prod build (https/wss only there).
+  const custom =
+    options.customAddress && environment !== 'prod' ? customUrls(options.customAddress) : null;
   const apiValue =
+    custom?.apiUrl ||
     chosen(selection.apiId, 'apiUrl') ||
     env.MAIN_VITE_API_URL ||
     (environment === 'dev' ? LOCAL_API_URL : '');
   const livekitValue =
+    custom?.livekitUrl ||
     chosen(selection.livekitId, 'livekitUrl') ||
     env.MAIN_VITE_LIVEKIT_URL ||
     (environment === 'dev' ? LOCAL_LIVEKIT_URL : '');
@@ -79,12 +87,12 @@ export function loadRuntimeConfig(env: BuildEnv, options: ConfigOptions = {}): R
   const api = parse(
     'MAIN_VITE_API_URL',
     apiValue,
-    selection.apiId === 'prod' ? ['https:'] : ['http:', 'https:'],
+    !custom && selection.apiId === 'prod' ? ['https:'] : ['http:', 'https:'],
   );
   const livekit = parse(
     'MAIN_VITE_LIVEKIT_URL',
     livekitValue,
-    selection.livekitId === 'prod' ? ['wss:'] : ['ws:', 'wss:'],
+    !custom && selection.livekitId === 'prod' ? ['wss:'] : ['ws:', 'wss:'],
   );
 
   // LiveKit's client also calls HTTP(S) endpoints on the same host (connection checks).

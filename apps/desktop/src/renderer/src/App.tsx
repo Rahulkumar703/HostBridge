@@ -398,6 +398,13 @@ export default function App({ session, auth, rooms }: AppProps) {
     window.dispatchEvent(new Event(SUBTITLES_JUMP_LATEST));
   };
 
+  // The subtitles shortcut does the same as the header button (and the drawer's Stop button).
+  const toggleSubtitlesRef = useRef<() => void>(() => undefined);
+  toggleSubtitlesRef.current = () => {
+    if (!subtitles.available) return;
+    subtitles.setEnabled(!subtitles.enabled);
+  };
+
   // In-app shortcuts (microphone, camera, lock, answer the newest line). The hide/show key is global and lives in main.
   useEffect(() => {
     if (!inCall || settingsOpen) return;
@@ -411,6 +418,7 @@ export default function App({ session, auth, rooms }: AppProps) {
       else if (match('toggleCamera')) void session.toggleCamera();
       else if (match('toggleLock')) setLocked((current) => !current);
       else if (match('answerLatest')) answerLatestRef.current();
+      else if (match('toggleSubtitles')) toggleSubtitlesRef.current();
       else return;
       event.preventDefault();
     };

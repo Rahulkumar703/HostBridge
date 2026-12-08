@@ -14,7 +14,11 @@ import { createAppLinkService, type AppLinkService } from './app-links';
 import { APP_LINK_SCHEME, IPC } from '@hostbridge/shared';
 import { registerAppProtocol, registerAppScheme } from './app-protocol';
 import { loadRuntimeConfig } from './config';
-import { ENVIRONMENT_FILE_NAME, loadEnvironmentSelectionSync } from './environment-store';
+import {
+  ENVIRONMENT_FILE_NAME,
+  loadCustomAddressSync,
+  loadEnvironmentSelectionSync,
+} from './environment-store';
 import { registerEnvironmentIpc } from './environment-ipc';
 import { registerIpcHandlers } from './ipc';
 import { registerSubtitleIpc } from './subtitles/ipc';
@@ -49,6 +53,8 @@ import { isWindowKeyAction, registerWindowKeys, type WindowKeys } from './window
 
 /** Wait before the second try to register the global keys after resume or unlock (ms). */
 const SHORTCUT_RETRY_MS = 2000;
+/** Wait after the window loses focus before it goes back on top (ms). */
+const ALWAYS_ON_TOP_REASSERT_MS = 200;
 
 // Must happen before the app is ready.
 registerAppScheme();
@@ -71,6 +77,7 @@ const config = loadRuntimeConfig(
   {
     environments: __HOSTBRIDGE_ENVIRONMENTS__,
     saved: loadEnvironmentSelectionSync(environmentFile),
+    customAddress: loadCustomAddressSync(environmentFile),
   },
 );
 
@@ -145,9 +152,10 @@ if (!app.requestSingleInstanceLock()) {
     const windowSettings = createWindowSettingsSink(settingsFile);
     const savedKeyEnabled = await loadKeyEnabled(settingsFile);
     const savedCaptureHidden = await loadCaptureHidden(settingsFile);
+    const savedAlwaysOnTop = await loadAlwaysOnTop(settingsFile);
     const win = createMainWindow(
       await loadOpacity(settingsFile),
-      await loadAlwaysOnTop(settingsFile),
+      savedAlwaysOnTop,
       savedCaptureHidden,
     );
     mainWindow = win;
@@ -227,7 +235,22 @@ if (!app.requestSingleInstanceLock()) {
     appLinks = createAppLinkService((code) => win.webContents.send(IPC.joinLink, code));
     appLinks.handleArgv(process.argv); // the link that started the app, if any
     for (const commandLine of earlyCommandLines) appLinks.handleArgv(commandLine);
-    const alwaysOnTop = createAlwaysOnTop(win, (on) => windowSettings.saveAlwaysOnTop(on));
+    const alwaysOnTop = createAlwaysOnTop(
+      win,
+      (on) => windowSettings.saveAlwaysOnTop(on),
+      savedAlwaysOnTop,
+    );
+    // Windows can drop the window out of the top band (another app on top, full screen, lock, sleep):
+    // put it back after those events. No timer or polling; the short wait after blur lets the other
+    // window finish taking the top before this one goes above it.
+    win.on('show', alwaysOnTop.reassert);
+    win.on('restore', alwaysOnTop.reassert);
+    win.on('blur', () => {
+      setTimeout(alwaysOnTop.reassert, ALWAYS_ON_TOP_REASSERT_MS);
+    });
+    powerMonitor.on('resume', alwaysOnTop.reassert);
+    powerMonitor.on('unlock-screen', alwaysOnTop.reassert);
+    screen.on('display-metrics-changed', alwaysOnTop.reassert);
     const keymap = createKeymapService(initialKeymap, {
       rebindGlobal: (action, accelerator) =>
         isWindowKeyAction(action)

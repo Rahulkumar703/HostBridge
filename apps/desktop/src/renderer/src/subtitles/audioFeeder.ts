@@ -50,6 +50,11 @@ export class AudioFeeder {
       return;
     }
     if (generation !== this.generation) return; // a newer sync took over
+    if (context.state !== 'running') {
+      // Sleep, lock or autoplay rules can leave the context suspended: no audio would flow.
+      await context.resume().catch(() => log.debug('subtitles', 'audio context resume failed'));
+      if (generation !== this.generation) return;
+    }
     for (const [sourceId, track] of wanted) {
       if (this.running.has(sourceId)) continue;
       const source = context.createMediaStreamSource(new MediaStream([track]));

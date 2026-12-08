@@ -200,6 +200,8 @@ describe('IPC handlers', () => {
       // Environment channels are registered by registerEnvironmentIpc (environment-ipc.ts).
       IPC.getEnvironmentState,
       IPC.setEnvironmentSelection,
+      IPC.checkServerAddress,
+      IPC.setServerAddress,
       IPC.restartApp,
     ];
     const expected = Object.values(IPC).filter((c) => !events.includes(c as never));

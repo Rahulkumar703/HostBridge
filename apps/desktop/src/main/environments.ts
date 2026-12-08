@@ -22,6 +22,26 @@ export function parse(name: string, value: string, protocols: string[]): URL {
   return url;
 }
 
+export const DEFAULT_API_PORT = 8787;
+export const DEFAULT_LIVEKIT_PORT = 7880;
+
+/**
+ * The API and LiveKit addresses derived from an address the user typed ("100.64.0.5" or
+ * "100.64.0.5:8787"). Plain http and ws: the typed address is for a PC on a private network
+ * (Tailscale), never for the https-only prod build. Throws if the address is not valid.
+ */
+export function customUrls(address: string): { apiUrl: string; livekitUrl: string } {
+  const match = /^([A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?)(?::(\d{1,5}))?$/.exec(address.trim());
+  if (!match) throw new Error('The server address is not valid');
+  const port = match[3] === undefined ? DEFAULT_API_PORT : Number(match[3]);
+  if (port < 1 || port > 65535) throw new Error('The server address is not valid');
+  const hostName = match[1] as string;
+  return {
+    apiUrl: `http://${hostName}:${port}`,
+    livekitUrl: `ws://${hostName}:${DEFAULT_LIVEKIT_PORT}`,
+  };
+}
+
 /**
  * The fixed list of API and LiveKit addresses of all environments (ADR-0020). It is built when the
  * app is built (electron-vite.config.ts) and baked into the main bundle: addresses only, no secrets.

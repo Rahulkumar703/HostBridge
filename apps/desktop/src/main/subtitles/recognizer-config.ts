@@ -2,12 +2,16 @@
 // imports so they can be unit tested. Field names follow sherpa-onnx-node 2.0.3 (spike bench2.cjs,
 // 2026-12-06).
 
-/** Silence this long ends a phrase (seconds). Spike value: text 0.35 to 0.75 s after speech end. */
-export const VAD_MIN_SILENCE_S = 0.4;
+/**
+ * Silence this long ends a phrase (seconds). The spike used 0.4 s (text 0.35 to 0.75 s after speech
+ * end), which cut long speech at every small breath or thinking pause; 0.8 s keeps a sentence together
+ * and the text arrives about 0.4 s later than before (decision 2026-12-09).
+ */
+export const VAD_MIN_SILENCE_S = 0.8;
 /** Shorter sounds are ignored (seconds). */
 export const VAD_MIN_SPEECH_S = 0.2;
 /** A phrase is force-split at this length (seconds), so a monologue still gets lines. */
-export const VAD_MAX_SPEECH_S = 12;
+export const VAD_MAX_SPEECH_S = 15;
 /** Silero VAD takes exactly this many samples per call at 16 kHz. */
 export const VAD_WINDOW_SAMPLES = 512;
 export const VAD_THRESHOLD = 0.5;

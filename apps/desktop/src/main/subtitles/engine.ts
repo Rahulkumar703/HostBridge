@@ -12,6 +12,8 @@ import { TRAILING_SILENCE_S, VAD_WINDOW_SAMPLES } from './recognizer-config';
 const MAX_RATE = 3;
 /** Burst allowance in audio ms: a source may catch up after a stall (3 to 5 s). */
 const MAX_BURST_MS = 4000;
+/** A source that sent no audio for this long no longer holds a stream slot. */
+export const STALE_MS = 10_000;
 /** Phrases waiting for the decoder (the running one not counted). The oldest is dropped beyond this. */
 export const MAX_QUEUED_SEGMENTS = 3;
 /** A diagnostic is reported for the first drop and then every this many. */
@@ -91,6 +93,7 @@ export class SubtitleEngine {
     'stream-cap': 0,
     'decode-error': 0,
   };
+  private readonly lastAudio = new Map<string, number>();
   private readonly queue: Job[] = [];
   private running = false;
   private disposed = false;
@@ -130,6 +133,8 @@ export class SubtitleEngine {
       this.diag('rate-drop', sourceId);
       return false;
     }
+    this.lastAudio.set(sourceId, this.now());
+    if (!this.pool.has(sourceId)) this.releaseStale();
     const source = this.pool.acquire(sourceId);
     if (!source) {
       this.diag('stream-cap', sourceId);
@@ -158,6 +163,24 @@ export class SubtitleEngine {
     }
     this.markIdle(sourceId, source);
     return true;
+  }
+
+  /**
+   * A source whose audio stopped (left, track ended) while "speaking" never reaches an endpoint,
+   * so its slot would stay taken forever. Free slots of sources silent for STALE_MS with nothing
+   * queued, and tell the UI they stopped speaking.
+   */
+  private releaseStale(): void {
+    const t = this.now();
+    for (const [id, at] of [...this.lastAudio]) {
+      if (t - at < STALE_MS || !this.pool.has(id)) continue;
+      const source = this.pool.acquire(id);
+      if (!source || source.inflight > 0) continue;
+      if (source.speaking)
+        this.options.onListening?.({ type: 'listening', sourceId: id, speaking: false });
+      this.pool.release(id);
+      this.lastAudio.delete(id);
+    }
   }
 
   /** A source that is silent and has nothing queued holds no phrase, so its slot may be reused. */
@@ -236,5 +259,6 @@ export class SubtitleEngine {
     this.pool.clear();
     this.seq.clear();
     this.credit.clear();
+    this.lastAudio.clear();
   }
 }
