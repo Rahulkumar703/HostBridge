@@ -13,7 +13,7 @@ export { LOCAL_API_URL, LOCAL_LIVEKIT_URL };
 /**
  * Build-time configuration of the desktop app: which environment it is built for, and where the
  * API and the LiveKit server are. The environment comes from the build mode (`--mode dev|preprod|prod`)
- * and the addresses from MAIN_VITE_* variables in `.env.<mode>` (see apps/desktop/env.example).
+ * and the addresses from MAIN_VITE_* variables in `.env.<mode>` (see apps/desktop/.env.example).
  * - dev: addresses default to the local services on this PC (loopback only).
  * - preprod: addresses must be given (the Tailscale ones); nothing falls back to local.
  * - prod: addresses must be given and must be https:// and wss://.

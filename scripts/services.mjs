@@ -38,7 +38,7 @@ if (!commands[action]) {
 const base = join(root, 'infrastructure', '.env');
 if (!existsSync(base)) {
   console.error(
-    'infrastructure/.env is missing. Copy infrastructure/env.example and set the values.',
+    'infrastructure/.env is missing. Copy infrastructure/.env.example and set the values.',
   );
   process.exit(1);
 }
