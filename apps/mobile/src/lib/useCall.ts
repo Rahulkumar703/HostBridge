@@ -44,6 +44,7 @@ import {
   canStartShare,
   mapShareError,
   nextShareState,
+  shareStalled,
   type ShareEvent,
   type ShareResult,
   type ShareState,
@@ -82,6 +83,8 @@ export interface CallApi {
   /** Opens the Android system picker (single app or entire screen). 'cancelled' is not an error. */
   startShare(opts: { audio: boolean }): Promise<ShareResult>;
   stopShare(): void;
+  /** True while our share sends no new frames (single-app capture with the app off screen or still). */
+  shareStalled: boolean;
   sendChat(text: string): boolean;
   markRead(): void;
   leave(): void;
@@ -386,6 +389,29 @@ export function useCall(
       });
   }, [room, shareStep]);
 
+  // Poll framesSent of our share every 3 s; stop polling (and clear) when the share ends.
+  const [stalled, setStalled] = useState(false);
+  useEffect(() => {
+    if (shareState !== 'sharing') {
+      setStalled(false);
+      return;
+    }
+    const samples: number[] = [];
+    const id = setInterval(() => {
+      const t = room.localParticipant.getTrackPublication(Track.Source.ScreenShare)?.videoTrack;
+      if (!t) return;
+      void t
+        .getSenderStats()
+        .then((stats) => {
+          samples.push(stats.reduce((n, s) => Math.max(n, s.framesSent ?? 0), 0));
+          if (samples.length > 6) samples.shift();
+          setStalled(shareStalled(samples));
+        })
+        .catch(() => undefined);
+    }, 3000);
+    return () => clearInterval(id);
+  }, [room, shareState]);
+
   const startShare = useCallback(
     async (opts: { audio: boolean }): Promise<ShareResult> => {
       if (shareRef.current !== 'idle') return 'error';
@@ -552,6 +578,7 @@ export function useCall(
     updatePrefs,
     applyViewing,
     sharing: shareState === 'sharing' || shareState === 'stopping',
+    shareStalled: stalled,
     tick,
     toggleMic,
     toggleCam,

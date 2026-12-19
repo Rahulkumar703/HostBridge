@@ -93,6 +93,20 @@ export function nextShareState(state: ShareState, event: ShareEvent): ShareState
   }
 }
 
+/**
+ * Android 14 "A single app" capture produces frames only while the captured app is on screen
+ * and changing. True when `framesSent` has not grown over the last `windows` samples (oldest
+ * first), i.e. viewers see nothing new. We never fake frames; we only explain.
+ */
+export function shareStalled(framesSent: readonly number[], windows = 3): boolean {
+  if (framesSent.length < windows + 1) return false;
+  const recent = framesSent.slice(-(windows + 1));
+  return recent[recent.length - 1]! <= recent[0]!;
+}
+
+export const SHARE_STALLED_HINT =
+  'Sharing one app: viewers only see it while that app is on screen. Open the app you are sharing.';
+
 /** Friendly text for a result, or null when nothing should be shown. */
 export function shareMessage(result: ShareResult): string | null {
   switch (result) {

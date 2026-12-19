@@ -26,3 +26,11 @@ Decision (2026-12): the phone call screen uses one stage tile (pinned tile, else
 - Sending: simulcast on, dynacast on, share simulcast layers 360p (and 720p for 1080p shares). Camera quality change restarts the camera (livekit-client 2.25 has no live publishing-options setter); share quality applies to the next share (a restart would show the Android picker again).
 - My own share is not previewed on the phone (saves CPU).
 - Not verified on a device (Moto g34): frame rate, battery, rotation behaviour. No rotation lock (would need a new dependency).
+
+## Amendment 2026-12-20: "A single app" capture on Android 14
+
+Evidence (installed @livekit/react-native-webrtc 150.2.0, `android/.../ScreenCaptureController.java`, `GetUserMediaImpl.java`): the native side ignores JS width/height/frameRate for screen capture. The capturer is sized from `DisplayMetrics` times `resolutionScale` (`GetUserMediaImpl.createScreenTrack`, line ~478) at a fixed 30 fps, and its only `MediaProjection.Callback` is `onStop`; `onCapturedContentResize` and `onCapturedContentVisibilityChanged` are not handled. With "A single app" the system emits frames only while that app is on screen and changing, so viewers see black or a frozen frame while the phone shows "sharing". Our JS constraints are not the cause.
+
+Change: the phone polls `framesSent` of its share every 3 s and shows "Sharing one app: viewers only see it while that app is on screen. Open the app you are sharing." when it stops growing. No frames are faked.
+
+Proposal (needs approval, not applied): a pnpm patch of the library, or an Expo config plugin, to register `onCapturedContentResize` (resize the VirtualDisplay to the captured app size) and `onCapturedContentVisibilityChanged`. Not verified on a device yet.

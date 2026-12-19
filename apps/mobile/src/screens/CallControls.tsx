@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
-import { shareMessage } from '../lib/screenShare';
+import { SHARE_STALLED_HINT, shareMessage } from '../lib/screenShare';
 import type { useCall } from '../lib/useCall';
 import { colors } from '../theme';
 import { Glass, IconButton } from '../ui';
@@ -48,10 +48,11 @@ export function CallControls({
     // Straight to Android's own screen-capture dialog; no sound option (ADR-0027).
     void call.startShare({ audio: false }).then((r) => setToast(shareMessage(r)));
   };
+  const hint = call.sharing && call.shareStalled ? SHARE_STALLED_HINT : toast;
   return (
     <Glass strong style={{ margin: 8, padding: 8, borderRadius: 32 }}>
-      {toast ? (
-        <Text style={{ color: colors.danger, textAlign: 'center', paddingBottom: 6 }}>{toast}</Text>
+      {hint ? (
+        <Text style={{ color: colors.danger, textAlign: 'center', paddingBottom: 6 }}>{hint}</Text>
       ) : null}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 10 }}>
         <IconButton

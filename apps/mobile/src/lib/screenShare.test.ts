@@ -7,8 +7,20 @@ import {
   mapShareError,
   nextShareState,
   shareMessage,
+  shareStalled,
   soundCheckboxState,
 } from './screenShare';
+
+describe('shareStalled', () => {
+  it('is false until enough samples exist', () => {
+    expect(shareStalled([0, 0, 0])).toBe(false);
+  });
+  it('is true when framesSent stops growing, false while it grows', () => {
+    expect(shareStalled([5, 20, 20, 20, 20])).toBe(true);
+    expect(shareStalled([10, 20, 30, 40])).toBe(false);
+    expect(shareStalled([10, 10, 10, 11])).toBe(false);
+  });
+});
 
 describe('screen share logic', () => {
   it('builds detail-hint options from the chosen preset and never asks for sound that cannot work', () => {
