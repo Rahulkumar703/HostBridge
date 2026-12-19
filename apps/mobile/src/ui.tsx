@@ -57,7 +57,13 @@ export type IconName = ComponentProps<typeof Ionicons>['name'];
 type BlurTarget = RefObject<ComponentRef<typeof View> | null> | null;
 const BlurCtx = createContext<BlurTarget>(null);
 
-/** A soft glow: a few stacked circles stand in for a radial gradient (the blur softens the rest). */
+/** Many thin steps so the stacked circles read as a smooth radial gradient (no visible rings). */
+const BLOB_STEPS = Array.from({ length: 28 }, (_, i) => 1 - i / 29);
+/** Per-ring alpha so the stacked centre reaches about `centre` while each step stays invisible. */
+const ringAlpha = (centre: number): number =>
+  Number((1 - Math.pow(1 - centre, 1 / BLOB_STEPS.length)).toFixed(4));
+
+/** A soft glow: stacked circles stand in for a radial gradient. `alpha` is the centre strength. */
 function Blob({
   size,
   rgb,
@@ -71,7 +77,7 @@ function Blob({
 }) {
   return (
     <View pointerEvents="none" style={[{ position: 'absolute', width: size, height: size }, style]}>
-      {[1, 0.84, 0.68, 0.52, 0.36, 0.2].map((k) => (
+      {BLOB_STEPS.map((k) => (
         <View
           key={k}
           style={{
@@ -81,7 +87,7 @@ function Blob({
             left: (size * (1 - k)) / 2,
             top: (size * (1 - k)) / 2,
             borderRadius: size,
-            backgroundColor: `rgba(${rgb},${alpha})`,
+            backgroundColor: `rgba(${rgb},${ringAlpha(alpha)})`,
           }}
         />
       ))}
@@ -100,10 +106,10 @@ export function Backdrop({ children }: { children: ReactNode }) {
       <View style={{ flex: 1, backgroundColor: colors.bg }}>
         <BlurTargetView ref={target} pointerEvents="none" style={StyleSheet.absoluteFill}>
           <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.bg }]} />
-          <Blob size={460} rgb="232,201,135" alpha={0.085} style={{ top: -150, right: -140 }} />
-          <Blob size={400} rgb="90,140,255" alpha={0.1} style={{ bottom: -140, left: -150 }} />
-          <Blob size={300} rgb="170,110,255" alpha={0.09} style={{ top: '36%', left: -130 }} />
-          <Blob size={280} rgb="232,160,100" alpha={0.07} style={{ bottom: 80, right: -120 }} />
+          <Blob size={460} rgb="232,201,135" alpha={0.26} style={{ top: -150, right: -140 }} />
+          <Blob size={400} rgb="90,140,255" alpha={0.3} style={{ bottom: -140, left: -150 }} />
+          <Blob size={300} rgb="170,110,255" alpha={0.28} style={{ top: '36%', left: -130 }} />
+          <Blob size={280} rgb="232,160,100" alpha={0.2} style={{ bottom: 80, right: -120 }} />
         </BlurTargetView>
         {children}
       </View>
