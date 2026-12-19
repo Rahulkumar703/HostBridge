@@ -11,7 +11,7 @@ on:
   push:
     tags: ['mobile-v*']
     # Test builds from the feature branch: debug-signed APK as a download, never published.
-    branches: ['feat/mobile-app']
+    branches: ['feat/mobile-app', 'feat/desktop-messaging']
   workflow_dispatch:
 
 permissions:

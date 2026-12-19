@@ -1,43 +1,67 @@
 import { useState } from 'react';
-import Ionicons from '@expo/vector-icons/Ionicons';
-import { Alert, ScrollView, Switch, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Linking, ScrollView, Text, View } from 'react-native';
+import { Checkbox } from '../components/Checkbox';
+import { GITHUB_OWNER, GITHUB_REPO, type UpdateState } from '../lib/update';
 import { APP_VERSION, checkForUpdate, downloadUpdate, installUpdate } from '../lib/updater';
-import type { UpdateState } from '../lib/update';
+import { useDm } from '../state/dm';
 import { useStore } from '../state/store';
 import { colors } from '../theme';
-import { useDm } from '../state/dm';
 import {
   Avatar,
-  Backdrop,
+  ConfirmSheet,
   ErrorText,
   Glass,
   GlassButton,
   GoldButton,
   Header,
-  type IconName,
+  MenuRow,
+  Page,
 } from '../ui';
 
-function CardTitle({ icon, children }: { icon: IconName; children: string }) {
+type Section = 'menu' | 'profile' | 'about';
+
+const REPO_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}`;
+
+/** Settings menu like the desktop: Profile, API & keys (servers), About; each opens a sub-screen. */
+export function SettingsScreen({ onServers }: { onServers: () => void }) {
+  const [section, setSection] = useState<Section>('menu');
+  const store = useStore();
+  if (section === 'profile') return <Profile onBack={() => setSection('menu')} />;
+  if (section === 'about') return <About onBack={() => setSection('menu')} />;
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-      <Ionicons name={icon} size={18} color={colors.accent} />
-      <Text style={{ color: colors.muted, fontSize: 13, fontWeight: '600' }}>{children}</Text>
-    </View>
+    <Page edges={['top']}>
+      <Header title="Settings" />
+      <ScrollView contentContainerStyle={{ padding: 12, gap: 12 }}>
+        <Glass blur={false} style={{ borderRadius: 18 }}>
+          <MenuRow
+            icon="person"
+            title="Profile"
+            sub={store.session?.user.displayName ?? 'Name, discoverable, sign out'}
+            onPress={() => setSection('profile')}
+          />
+          <MenuRow
+            icon="key"
+            title="API & keys"
+            sub={store.selected?.address ?? 'Servers'}
+            onPress={onServers}
+          />
+          <MenuRow
+            icon="information-circle"
+            title="About"
+            sub={`Version ${APP_VERSION}, updates, links`}
+            onPress={() => setSection('about')}
+          />
+        </Glass>
+      </ScrollView>
+    </Page>
   );
 }
 
-/** Account, privacy, server and the update check (from GitHub releases, like the desktop's About page). */
-export function SettingsScreen({
-  onServers,
-  onJoinCode,
-}: {
-  onServers: () => void;
-  onJoinCode: () => void;
-}) {
+function Profile({ onBack }: { onBack: () => void }) {
   const store = useStore();
   const dm = useDm();
   const [switchError, setSwitchError] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState(false);
 
   async function toggleDiscoverable(value: boolean) {
     setSwitchError(null);
@@ -48,7 +72,50 @@ export function SettingsScreen({
     }
   }
 
+  return (
+    <Page edges={['top']}>
+      <Header title="Profile" onBack={onBack} />
+      <ScrollView contentContainerStyle={{ padding: 12, gap: 12 }}>
+        <Glass style={{ padding: 14, gap: 10 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <Avatar name={store.displayName || '?'} size={48} />
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: colors.fg, fontSize: 17, fontWeight: '600' }}>
+                {store.session?.user.displayName}
+              </Text>
+              <Text style={{ color: colors.muted, fontSize: 13 }}>{store.session?.user.email}</Text>
+            </View>
+          </View>
+          <Checkbox
+            label="Discoverable"
+            hint="Let others on this server find you by name."
+            checked={dm.me?.discoverable ?? false}
+            disabled={dm.me === null}
+            onChange={(v) => void toggleDiscoverable(v)}
+          />
+          <ErrorText>{switchError}</ErrorText>
+        </Glass>
+        <GlassButton danger icon="log-out" label="Sign out" onPress={() => setConfirm(true)} />
+      </ScrollView>
+      <ConfirmSheet
+        visible={confirm}
+        title="Sign out?"
+        message="You can sign in again at any time."
+        confirmLabel="Sign out"
+        danger
+        onCancel={() => setConfirm(false)}
+        onConfirm={() => {
+          setConfirm(false);
+          void store.signOut();
+        }}
+      />
+    </Page>
+  );
+}
+
+function About({ onBack }: { onBack: () => void }) {
   const [update, setUpdate] = useState<UpdateState>({ state: 'idle' });
+  const [sheet, setSheet] = useState(false);
 
   async function check() {
     setUpdate({ state: 'checking' });
@@ -74,10 +141,7 @@ export function SettingsScreen({
     try {
       await installUpdate(update.fileUri);
     } catch {
-      Alert.alert(
-        'Could not open the installer',
-        'Allow HostBridge to install apps in Android settings, then try again.',
-      );
+      setSheet(true);
     }
   }
 
@@ -95,77 +159,50 @@ export function SettingsScreen({
               : '';
 
   return (
-    <Backdrop>
-      <SafeAreaView style={{ flex: 1 }} edges={['top']}>
-        <Header title="Settings" />
-        <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 32 }}>
-          <Glass style={{ padding: 18, gap: 14 }}>
-            <CardTitle icon="person">Account</CardTitle>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-              <Avatar name={store.displayName || '?'} size={52} />
-              <View style={{ flex: 1 }}>
-                <Text style={{ color: colors.fg, fontSize: 18, fontWeight: '600' }}>
-                  {store.session?.user.displayName}
-                </Text>
-                <Text style={{ color: colors.muted }}>{store.session?.user.email}</Text>
-              </View>
-            </View>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-              <View style={{ flex: 1 }}>
-                <Text style={{ color: colors.fg, fontSize: 16 }}>Discoverable</Text>
-                <Text style={{ color: colors.muted, fontSize: 13 }}>
-                  Let others on this server find you by name.
-                </Text>
-              </View>
-              <Switch
-                accessibilityLabel="Discoverable"
-                value={dm.me?.discoverable ?? false}
-                disabled={dm.me === null}
-                onValueChange={(v) => void toggleDiscoverable(v)}
-                trackColor={{ false: colors.line, true: colors.accentDeep }}
-                thumbColor={dm.me?.discoverable ? colors.accent : '#cfcfd6'}
-              />
-            </View>
-            <ErrorText>{switchError}</ErrorText>
-          </Glass>
-
-          <Glass style={{ padding: 18, gap: 14 }}>
-            <CardTitle icon="server">Server</CardTitle>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-              <Text style={{ color: colors.fg, fontSize: 17, flex: 1 }}>
-                {store.selected?.address}
-              </Text>
-            </View>
-            <GlassButton icon="swap-horizontal" label="Change server" onPress={onServers} />
-            <GlassButton icon="keypad" label="Join a call with a code" onPress={onJoinCode} />
-          </Glass>
-
-          <Glass style={{ padding: 18, gap: 12 }}>
-            <CardTitle icon="information-circle">About</CardTitle>
-            <Text style={{ color: colors.fg, fontSize: 17 }}>HostBridge mobile {APP_VERSION}</Text>
-            <Text style={{ color: colors.muted }}>{text}</Text>
-            {update.state === 'error' ? <ErrorText>{update.message}</ErrorText> : null}
-            {update.state === 'available' ? (
-              <GoldButton icon="download" label="Download update" onPress={() => void download()} />
-            ) : update.state === 'ready' ? (
-              <GoldButton
-                icon="checkmark-done"
-                label="Install update"
-                onPress={() => void install()}
-              />
-            ) : (
-              <GlassButton icon="refresh" label="Check for updates" onPress={() => void check()} />
-            )}
-          </Glass>
-
-          <GlassButton
-            danger
-            icon="log-out"
-            label="Sign out"
-            onPress={() => void store.signOut()}
+    <Page edges={['top']}>
+      <Header title="About" onBack={onBack} />
+      <ScrollView contentContainerStyle={{ padding: 12, gap: 12 }}>
+        <Glass style={{ padding: 14, gap: 10 }}>
+          <Text style={{ color: colors.fg, fontSize: 17, fontWeight: '600' }}>
+            HostBridge mobile {APP_VERSION}
+          </Text>
+          <Text style={{ color: colors.muted }}>{text}</Text>
+          {update.state === 'error' ? <ErrorText>{update.message}</ErrorText> : null}
+          {update.state === 'available' ? (
+            <GoldButton icon="download" label="Download update" onPress={() => void download()} />
+          ) : update.state === 'ready' ? (
+            <GoldButton
+              icon="checkmark-done"
+              label="Install update"
+              onPress={() => void install()}
+            />
+          ) : (
+            <GlassButton icon="refresh" label="Check for updates" onPress={() => void check()} />
+          )}
+        </Glass>
+        <Glass blur={false} style={{ borderRadius: 18 }}>
+          <MenuRow
+            icon="logo-github"
+            title="Project on GitHub"
+            sub={REPO_URL.replace('https://', '')}
+            onPress={() => void Linking.openURL(REPO_URL)}
           />
-        </ScrollView>
-      </SafeAreaView>
-    </Backdrop>
+          <MenuRow
+            icon="download"
+            title="Releases"
+            sub="All versions and notes"
+            onPress={() => void Linking.openURL(`${REPO_URL}/releases`)}
+          />
+        </Glass>
+      </ScrollView>
+      <ConfirmSheet
+        visible={sheet}
+        title="Could not open the installer"
+        message="Allow HostBridge to install apps in Android settings, then try again."
+        confirmLabel="OK"
+        onCancel={() => setSheet(false)}
+        onConfirm={() => setSheet(false)}
+      />
+    </Page>
   );
 }

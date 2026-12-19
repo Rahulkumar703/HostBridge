@@ -1,10 +1,9 @@
 import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { ApiFailure } from '../lib/api';
 import { useStore } from '../state/store';
 import { colors } from '../theme';
-import { Backdrop, ErrorText, Field, Glass, GlassButton, GoldButton, Keyboard, Logo } from '../ui';
+import { ErrorText, Field, Glass, GlassButton, GoldButton, Keyboard, Logo, Page } from '../ui';
 
 /** Sign in or create an account. Chat needs an account; a room code still works without one. */
 export function AuthScreen({
@@ -36,60 +35,53 @@ export function AuthScreen({
   }
 
   return (
-    <Backdrop>
-      <SafeAreaView style={{ flex: 1 }}>
-        <Keyboard>
-          <ScrollView
-            contentContainerStyle={{ padding: 20, gap: 18 }}
-            keyboardShouldPersistTaps="handled"
-          >
-            <View style={{ alignItems: 'center', gap: 6, paddingTop: 16 }}>
-              <Logo size={96} />
-              <Text
-                accessibilityRole="header"
-                style={{ color: colors.fg, fontSize: 28, fontWeight: '700' }}
-              >
-                {mode === 'login' ? 'Welcome back' : 'Create your account'}
-              </Text>
-              <Text style={{ color: colors.muted }}>{store.selected?.address ?? ''}</Text>
-            </View>
-            <Glass style={{ padding: 18, gap: 14 }}>
-              {mode === 'register' ? (
-                <Field
-                  label="Your name"
-                  value={name}
-                  onChangeText={setName}
-                  autoCapitalize="words"
-                />
-              ) : null}
-              <Field
-                label="Email"
-                value={email}
-                onChangeText={setEmail}
-                keyboardType="email-address"
-              />
-              <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry />
-              <ErrorText>{error}</ErrorText>
-              <GoldButton
-                icon={mode === 'login' ? 'log-in' : 'person-add'}
-                label={mode === 'login' ? 'Sign in' : 'Create account'}
-                onPress={() => void submit()}
-                busy={busy}
-              />
-              <Text
-                onPress={() => setMode(mode === 'login' ? 'register' : 'login')}
-                style={{ color: colors.accent, textAlign: 'center', padding: 4 }}
-              >
-                {mode === 'login' ? 'New here? Create an account' : 'Have an account? Sign in'}
-              </Text>
-            </Glass>
-            <View style={{ gap: 10 }}>
-              <GlassButton icon="keypad" label="Join a call with a code" onPress={onJoinCode} />
-              <GlassButton icon="server" label="Change server" onPress={onServers} />
-            </View>
-          </ScrollView>
-        </Keyboard>
-      </SafeAreaView>
-    </Backdrop>
+    <Page>
+      <Keyboard>
+        <ScrollView
+          contentContainerStyle={{ padding: 14, gap: 12, flexGrow: 1, justifyContent: 'center' }}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={{ alignItems: 'center', gap: 6, paddingTop: 4 }}>
+            <Logo size={80} />
+            <Text
+              accessibilityRole="header"
+              style={{ color: colors.fg, fontSize: 24, fontWeight: '700' }}
+            >
+              {mode === 'login' ? 'Welcome back' : 'Create your account'}
+            </Text>
+            <Text style={{ color: colors.muted }}>{store.selected?.address ?? ''}</Text>
+          </View>
+          <Glass style={{ padding: 14, gap: 10 }}>
+            {mode === 'register' ? (
+              <Field label="Your name" value={name} onChangeText={setName} autoCapitalize="words" />
+            ) : null}
+            <Field
+              label="Email"
+              value={email}
+              onChangeText={setEmail}
+              keyboardType="email-address"
+            />
+            <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry />
+            <ErrorText>{error}</ErrorText>
+            <GoldButton
+              icon={mode === 'login' ? 'log-in' : 'person-add'}
+              label={mode === 'login' ? 'Sign in' : 'Create account'}
+              onPress={() => void submit()}
+              busy={busy}
+            />
+            <Text
+              onPress={() => setMode(mode === 'login' ? 'register' : 'login')}
+              style={{ color: colors.accent, textAlign: 'center', padding: 4 }}
+            >
+              {mode === 'login' ? 'New here? Create an account' : 'Have an account? Sign in'}
+            </Text>
+          </Glass>
+          <View style={{ gap: 10 }}>
+            <GlassButton icon="keypad" label="Join a call with a code" onPress={onJoinCode} />
+            <GlassButton icon="server" label="Change server" onPress={onServers} />
+          </View>
+        </ScrollView>
+      </Keyboard>
+    </Page>
   );
 }

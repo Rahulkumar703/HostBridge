@@ -18,7 +18,7 @@ About 100 users want the same rooms on a phone: voice and video calls and chat, 
 - (decision) **Chat in v1 = the in-call chat of ADR-0015** (same `hb.chat.v1` topic, same receive rules, nothing stored) shown WhatsApp-style (my bubbles right in gold glass, others left in dark glass, times, system lines). A real WhatsApp-style chat with history and 1:1 messages is **not** in v1: it needs database storage and API endpoints and contradicts "nothing about a call is stored". It needs its own decision and ADR.
 - (decision) **Updates from GitHub Releases (Android sideload).** The app reads the project's GitHub releases list, picks the newest tag `mobile-v<version>` with an asset `HostBridge-<version>.apk` whose link is on this repository's `releases/download/<tag>/` path, downloads it, checks the size, and opens Android's installer. The user allows "install unknown apps" once. Mobile releases are **pre-releases** so the desktop updater (normal releases only) never sees them, and tags differ (`mobile-v...` vs `v...`).
 - (decision) **Signed with the project's own key,** made once and kept in GitHub secrets (`HB_KEYSTORE_BASE64`, `HB_KEYSTORE_PASSWORD`, `HB_KEY_ALIAS`, `HB_KEY_PASSWORD`). Android installs an update only if the signing key matches, which gives the mobile updater the publisher check that the unsigned desktop updater lacks (ADR-0017, Q-11). **If the key is lost, everyone must uninstall and reinstall.** Releases are built by `.github/workflows/mobile-release.yml` on a tag push; arm64-v8a only.
-- (decision) **Glass without a blur library:** translucent fills, a gradient sheen, a lit border and a drop shadow (Android blur is costly and unreliable). Same colour tokens as the desktop (`src/theme.ts`).
+- (decision, replaced in 0.3.0, see the update at the end) **Glass without a blur library:** translucent fills, a gradient sheen, a lit border and a drop shadow (Android blur is costly and unreliable). Same colour tokens as the desktop (`src/theme.ts`).
 
 ## Alternatives considered
 - Flutter: no TypeScript or Zod reuse, a second ecosystem to keep.
@@ -36,3 +36,6 @@ About 100 users want the same rooms on a phone: voice and video calls and chat, 
 
 ## Verify later
 A real call phone to desktop over Tailscale (audio, video, chat, rotate camera, speaker/earpiece); a real update from one APK to the next; behaviour in the background and on lock; battery and data use; old Android versions.
+
+## Update 0.3.0 (2026-12-19): glass with expo-blur
+- (decision) The first version had no blur library. After a phone test the UI looked too basic, so `expo-blur` 58.0.7 (exact) was added: `BlurView` over a `BlurTargetView` backdrop, `blurMethod="dimezisBlurViewSdk31Plus"` (blur only on Android 12+, translucent fill on older). Source: https://docs.expo.dev/versions/latest/sdk/blur-view/ (read 2026-12-19). Blur is limited to the tab bar, headers, cards and composers; list rows do not blur. Not measured on a real phone yet.

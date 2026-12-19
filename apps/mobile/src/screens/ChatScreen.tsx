@@ -3,8 +3,7 @@ import { DM_TEXT_MAX } from '@hostbridge/shared';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { memo, useEffect, useMemo, useState } from 'react';
-import { FlatList, Pressable, Text, TextInput, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { FlatList, Pressable, Text, View } from 'react-native';
 import {
   buildRows,
   callInviteState,
@@ -17,7 +16,8 @@ import { useCallActions } from '../lib/useCallActions';
 import { useDm } from '../state/dm';
 import { useStore } from '../state/store';
 import { colors, nameColor } from '../theme';
-import { Avatar, Backdrop, ErrorText, Glass, Header, IconButton, Keyboard } from '../ui';
+import { Composer } from '../components/Composer';
+import { Avatar, ErrorText, Glass, Header, IconButton, Keyboard, Page } from '../ui';
 
 const clock = (iso: string) =>
   new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -118,7 +118,6 @@ export function ChatScreen({
   const myId = store.session?.user.id ?? '';
   const id = conversation.id;
   const list = dm.messages[id];
-  const [text, setText] = useState('');
   const [now, setNow] = useState(Date.now());
   const peer = conversation.peer;
 
@@ -143,11 +142,8 @@ export function ChatScreen({
 
   const rows = useMemo(() => buildRows(list ?? [], new Date(now)), [list, now]);
 
-  function send() {
-    const value = text.trim();
-    if (!value) return;
+  function send(value: string) {
     dm.send(conversation, value);
-    setText('');
   }
 
   const renderItem = ({ item }: { item: ChatRow }) =>
@@ -175,90 +171,61 @@ export function ChatScreen({
     );
 
   return (
-    <Backdrop>
-      <SafeAreaView style={{ flex: 1 }}>
-        <Keyboard>
-          <Header
-            onBack={onBack}
-            title={peer.displayName}
-            left={<Avatar name={peer.displayName} size={40} color={nameColor(peer.id)} />}
-            right={
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <IconButton
-                  icon="call"
-                  label="Voice call"
-                  disabled={calls.busy}
-                  onPress={() => void calls.start(id, peer.displayName, 'voice')}
-                />
-                <IconButton
-                  icon="videocam"
-                  label="Video call"
-                  disabled={calls.busy}
-                  onPress={() => void calls.start(id, peer.displayName, 'video')}
-                />
-              </View>
-            }
-          />
-          {calls.error ? (
-            <View style={{ paddingHorizontal: 16 }}>
-              <ErrorText>{calls.error}</ErrorText>
-            </View>
-          ) : null}
-          <FlatList
-            inverted
-            data={rows}
-            keyExtractor={(r) => r.key}
-            renderItem={renderItem}
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ padding: 12, gap: 6 }}
-            onEndReached={() => void dm.loadOlder(id)}
-            onEndReachedThreshold={0.4}
-            ListEmptyComponent={
-              list ? (
-                <Text
-                  style={{
-                    color: colors.muted,
-                    textAlign: 'center',
-                    marginTop: 40,
-                    // An inverted list flips its children; flip the text back.
-                    transform: [{ scaleY: -1 }],
-                  }}
-                >
-                  No messages yet. Say hello.
-                </Text>
-              ) : undefined
-            }
-          />
-          <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, padding: 10 }}>
-            <Glass style={{ flex: 1, borderRadius: 24 }}>
-              <TextInput
-                value={text}
-                onChangeText={setText}
-                placeholder="Message"
-                placeholderTextColor="#6d6d78"
-                accessibilityLabel="Message"
-                multiline
-                maxLength={DM_TEXT_MAX}
-                style={{
-                  color: colors.fg,
-                  fontSize: 16,
-                  paddingHorizontal: 16,
-                  paddingVertical: 10,
-                  maxHeight: 120,
-                }}
+    <Page>
+      <Keyboard>
+        <Header
+          onBack={onBack}
+          title={peer.displayName}
+          left={<Avatar name={peer.displayName} size={40} color={nameColor(peer.id)} />}
+          right={
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <IconButton
+                icon="call"
+                label="Voice call"
+                disabled={calls.busy}
+                onPress={() => void calls.start(id, peer.displayName, 'voice')}
               />
-            </Glass>
-            <IconButton
-              icon="send"
-              label="Send"
-              tone="gold"
-              size={48}
-              disabled={!text.trim()}
-              onPress={send}
-            />
+              <IconButton
+                icon="videocam"
+                label="Video call"
+                disabled={calls.busy}
+                onPress={() => void calls.start(id, peer.displayName, 'video')}
+              />
+            </View>
+          }
+        />
+        {calls.error ? (
+          <View style={{ paddingHorizontal: 16 }}>
+            <ErrorText>{calls.error}</ErrorText>
           </View>
-        </Keyboard>
-      </SafeAreaView>
-    </Backdrop>
+        ) : null}
+        <FlatList
+          inverted
+          data={rows}
+          keyExtractor={(r) => r.key}
+          renderItem={renderItem}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ padding: 12, gap: 6 }}
+          onEndReached={() => void dm.loadOlder(id)}
+          onEndReachedThreshold={0.4}
+          ListEmptyComponent={
+            list ? (
+              <Text
+                style={{
+                  color: colors.muted,
+                  textAlign: 'center',
+                  marginTop: 40,
+                  // An inverted list flips its children; flip the text back.
+                  transform: [{ scaleY: -1 }],
+                }}
+              >
+                No messages yet. Say hello.
+              </Text>
+            ) : undefined
+          }
+        />
+        <Composer onSend={send} maxLength={DM_TEXT_MAX} />
+      </Keyboard>
+    </Page>
   );
 }

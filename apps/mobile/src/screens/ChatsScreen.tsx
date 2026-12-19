@@ -2,18 +2,18 @@ import type { Conversation } from '@hostbridge/shared';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { memo, useMemo, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { filterConversations } from '../lib/chatSearch';
 import { callInviteState, listTime, unreadLabel } from '../lib/dm';
 import { useDm } from '../state/dm';
 import { useStore } from '../state/store';
 import { colors, nameColor } from '../theme';
 import {
   Avatar,
-  Backdrop,
   CountBadge,
   EmptyState,
   GoldButton,
   Header,
+  Page,
   IconButton,
   SearchBox,
 } from '../ui';
@@ -55,22 +55,27 @@ const Row = memo(function Row({
       style={({ pressed }) => ({
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 14,
-        paddingHorizontal: 16,
-        paddingVertical: 12,
-        backgroundColor: pressed ? 'rgba(255,255,255,0.05)' : 'transparent',
+        gap: 12,
+        marginHorizontal: 10,
+        marginVertical: 2,
+        paddingHorizontal: 10,
+        paddingVertical: 9,
+        borderRadius: 18,
+        backgroundColor: pressed ? 'rgba(255,255,255,0.10)' : 'rgba(34,34,42,0.30)',
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.05)',
       })}
     >
-      <Avatar name={c.peer.displayName} size={52} color={nameColor(c.peer.id)} />
+      <Avatar name={c.peer.displayName} size={46} color={nameColor(c.peer.id)} />
       <View style={{ flex: 1, gap: 3 }}>
-        <Text numberOfLines={1} style={{ color: colors.fg, fontSize: 17, fontWeight: '600' }}>
+        <Text numberOfLines={1} style={{ color: colors.fg, fontSize: 16, fontWeight: '600' }}>
           {c.peer.displayName}
         </Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
           {p.icon ? <Ionicons name={p.icon} size={14} color={colors.muted} /> : null}
           <Text
             numberOfLines={1}
-            style={{ color: c.unread ? colors.fg : colors.muted, fontSize: 14, flex: 1 }}
+            style={{ color: c.unread ? colors.fg : colors.muted, fontSize: 13.5, flex: 1 }}
           >
             {p.text}
           </Text>
@@ -90,7 +95,7 @@ const Row = memo(function Row({
   );
 });
 
-/** The conversation list: the home of the app. */
+/** The conversation list with a search box over names and message previews. */
 export function ChatsScreen({
   onOpen,
   onNew,
@@ -100,17 +105,14 @@ export function ChatsScreen({
 }) {
   const dm = useDm();
   const store = useStore();
-  const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const myId = store.session?.user.id ?? '';
 
-  const rows = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return q
-      ? dm.conversations.filter((c) => c.peer.displayName.toLowerCase().includes(q))
-      : dm.conversations;
-  }, [dm.conversations, query]);
+  const rows = useMemo(
+    () => filterConversations(dm.conversations, query),
+    [dm.conversations, query],
+  );
 
   async function refresh() {
     setRefreshing(true);
@@ -119,63 +121,45 @@ export function ChatsScreen({
   }
 
   return (
-    <Backdrop>
-      <SafeAreaView style={{ flex: 1 }} edges={['top']}>
-        <Header
-          title="Chats"
-          right={
-            <IconButton
-              icon={searching ? 'close' : 'search'}
-              label={searching ? 'Close search' : 'Search chats'}
-              tone="plain"
-              onPress={() => {
-                setSearching((s) => !s);
-                setQuery('');
-              }}
+    <Page edges={['top']}>
+      <Header title="Chats" />
+      <View style={{ paddingHorizontal: 10, paddingBottom: 6 }}>
+        <SearchBox value={query} onChangeText={setQuery} placeholder="Search chats" />
+      </View>
+      {dm.error && dm.conversations.length === 0 ? (
+        <EmptyState icon="cloud-offline" title="Cannot load chats" hint={dm.error}>
+          <GoldButton label="Try again" icon="refresh" onPress={() => void dm.refresh()} />
+        </EmptyState>
+      ) : (
+        <FlatList
+          data={rows}
+          keyExtractor={(c) => c.id}
+          renderItem={({ item }) => <Row c={item} myId={myId} onOpen={onOpen} />}
+          keyboardShouldPersistTaps="handled"
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => void refresh()}
+              tintColor={colors.accent}
+              colors={[colors.accent]}
+              progressBackgroundColor={colors.surface2}
             />
           }
-        />
-        {searching ? (
-          <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
-            <SearchBox value={query} onChangeText={setQuery} placeholder="Search chats" autoFocus />
-          </View>
-        ) : null}
-        {dm.error && dm.conversations.length === 0 ? (
-          <EmptyState icon="cloud-offline" title="Cannot load chats" hint={dm.error}>
-            <GoldButton label="Try again" icon="refresh" onPress={() => void dm.refresh()} />
-          </EmptyState>
-        ) : (
-          <FlatList
-            data={rows}
-            keyExtractor={(c) => c.id}
-            renderItem={({ item }) => <Row c={item} myId={myId} onOpen={onOpen} />}
-            refreshControl={
-              <RefreshControl
-                refreshing={refreshing}
-                onRefresh={() => void refresh()}
-                tintColor={colors.accent}
-                colors={[colors.accent]}
-                progressBackgroundColor={colors.surface2}
+          contentContainerStyle={{ paddingBottom: 84, flexGrow: 1 }}
+          ListEmptyComponent={
+            dm.loaded ? (
+              <EmptyState
+                icon="chatbubbles-outline"
+                title={query ? 'No chats match' : 'No chats yet'}
+                hint={query ? undefined : 'Tap the pencil to find someone and start a chat.'}
               />
-            }
-            contentContainerStyle={{ paddingBottom: 96, flexGrow: 1 }}
-            ListEmptyComponent={
-              dm.loaded ? (
-                <EmptyState
-                  icon="chatbubbles-outline"
-                  title={query ? 'No chats match' : 'No chats yet'}
-                  hint={query ? undefined : 'Find someone in People to start a conversation.'}
-                >
-                  {query ? null : <GoldButton icon="people" label="Find people" onPress={onNew} />}
-                </EmptyState>
-              ) : undefined
-            }
-          />
-        )}
-        <View style={{ position: 'absolute', right: 20, bottom: 20 }}>
-          <IconButton icon="create" label="New chat" tone="gold" size={60} onPress={onNew} />
-        </View>
-      </SafeAreaView>
-    </Backdrop>
+            ) : undefined
+          }
+        />
+      )}
+      <View style={{ position: 'absolute', right: 14, bottom: 12 }}>
+        <IconButton icon="create" label="New chat" tone="gold" size={56} onPress={onNew} />
+      </View>
+    </Page>
   );
 }

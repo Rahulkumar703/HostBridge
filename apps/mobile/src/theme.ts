@@ -20,7 +20,7 @@ export const colors = {
   names: ['#7fd6e8', '#a9b8ff', '#c9a6ff', '#f0a6e0', '#8fe3b8', '#c4e57a', '#8ec5ff', '#7fe0d0'],
 } as const;
 
-export const radius = { card: 24, field: 16, tile: 20, pill: 999 } as const;
+export const radius = { card: 22, field: 14, tile: 20, pill: 999, bar: 26, sheet: 26 } as const;
 
 /** Stable colour for a sender name. */
 export function nameColor(identity: string): string {

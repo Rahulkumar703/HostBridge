@@ -1,0 +1,101 @@
+// Pure screen-share logic for the phone: no React Native imports, so it is unit tested in node.
+import { ROOM_MAX_SHARERS } from '@hostbridge/shared';
+
+export type ShareResult = 'started' | 'cancelled' | 'refused' | 'error';
+export type ShareState = 'idle' | 'starting' | 'sharing' | 'stopping';
+
+/**
+ * Whether the phone can capture sound that plays on it. It cannot: @livekit/react-native-webrtc's
+ * Android getDisplayMedia returns a video track only (no AudioPlaybackCaptureConfiguration), so
+ * the share is silent. Flip this only after native audio-playback capture exists (see ADR-0027).
+ */
+export const SCREEN_SOUND_SUPPORTED = false;
+
+export const SOUND_UNAVAILABLE_HINT = 'Sound is not available on this phone/version';
+
+/** Screens publish at 5 to 15 fps with the "detail" hint (realtime rules). */
+export const SHARE_RESOLUTION = { width: 1280, height: 720, frameRate: 15 } as const;
+
+export interface ShareCaptureOptions {
+  audio: boolean;
+  contentHint: 'detail';
+  resolution: { width: number; height: number; frameRate: number };
+}
+
+/** Options for `setScreenShareEnabled(true, options)`. Sound is only requested when it works. */
+export function buildShareOptions(wantAudio: boolean): ShareCaptureOptions {
+  return {
+    audio: wantAudio && SCREEN_SOUND_SUPPORTED,
+    contentHint: 'detail',
+    resolution: { ...SHARE_RESOLUTION },
+  };
+}
+
+/** The sound checkbox: checked by default, disabled and unchecked when sound cannot work. */
+export function soundCheckboxState(wantAudio: boolean): { checked: boolean; disabled: boolean } {
+  return SCREEN_SOUND_SUPPORTED
+    ? { checked: wantAudio, disabled: false }
+    : { checked: false, disabled: true };
+}
+
+/** True when another person may still start sharing (the room allows ROOM_MAX_SHARERS). */
+export function canStartShare(otherSharers: number): boolean {
+  return otherSharers < ROOM_MAX_SHARERS;
+}
+
+function errorText(err: unknown): string {
+  if (err && typeof err === 'object') {
+    const e = err as { name?: unknown; message?: unknown; code?: unknown };
+    return [e.name, e.code, e.message].filter((v) => typeof v === 'string').join(' ');
+  }
+  return typeof err === 'string' ? err : '';
+}
+
+/** Maps a failure from the capture/publish call to a result. Cancelling the system dialog is not an error. */
+export function mapShareError(err: unknown): ShareResult {
+  const text = errorText(err).toLowerCase();
+  if (text.includes('notallowed') || text.includes('permission denied') || text.includes('cancel'))
+    return 'cancelled';
+  if (
+    text.includes('permission') ||
+    text.includes('not allowed to publish') ||
+    text.includes('limit') ||
+    text.includes('too many')
+  )
+    return 'refused';
+  return 'error';
+}
+
+export type ShareEvent =
+  'start' | 'started' | 'failed' | 'stop' | 'stopped' | 'ended' | 'call-ended';
+
+/** idle -> starting -> sharing -> stopping -> idle. The system or the call ending always returns to idle. */
+export function nextShareState(state: ShareState, event: ShareEvent): ShareState {
+  switch (event) {
+    case 'start':
+      return state === 'idle' ? 'starting' : state;
+    case 'started':
+      return state === 'starting' ? 'sharing' : state;
+    case 'failed':
+      return state === 'starting' ? 'idle' : state;
+    case 'stop':
+      return state === 'sharing' ? 'stopping' : state;
+    case 'stopped':
+    case 'ended':
+    case 'call-ended':
+      return 'idle';
+  }
+}
+
+/** Friendly text for a result, or null when nothing should be shown. */
+export function shareMessage(result: ShareResult): string | null {
+  switch (result) {
+    case 'started':
+    case 'cancelled':
+      return null;
+    case 'refused':
+      return `${ROOM_MAX_SHARERS} people are already sharing. Ask one to stop, then try again.`;
+    case 'error':
+      return 'Could not start sharing. Try again.';
+  }
+}

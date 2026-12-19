@@ -11,10 +11,20 @@ import {
   Room,
   RoomEvent,
   Track,
+  TrackEvent,
   type RemoteParticipant,
 } from 'livekit-client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { appendCapped, ChatInbox, type ChatItem } from './chat';
+import {
+  buildShareOptions,
+  canStartShare,
+  mapShareError,
+  nextShareState,
+  type ShareEvent,
+  type ShareResult,
+  type ShareState,
+} from './screenShare';
 
 export type CallPhase = 'connecting' | 'live' | 'ended' | 'failed';
 
@@ -28,12 +38,17 @@ export interface CallApi {
   micOn: boolean;
   camOn: boolean;
   speakerOn: boolean;
+  /** True while this phone shares its screen into the call. */
+  sharing: boolean;
   /** Re-render marker: changes whenever tracks or participants change. */
   tick: number;
   toggleMic(): void;
   toggleCam(): void;
   flipCamera(): void;
   toggleSpeaker(): void;
+  /** Opens the Android system picker (single app or entire screen). 'cancelled' is not an error. */
+  startShare(opts: { audio: boolean }): Promise<ShareResult>;
+  stopShare(): void;
   sendChat(text: string): boolean;
   markRead(): void;
   leave(): void;
@@ -53,6 +68,13 @@ export function useCall(url: string, token: string, selfName: string, withVideo:
   const [unread, setUnread] = useState(0);
   const [speakerOn, setSpeakerOn] = useState(true);
   const chatOpen = useRef(false);
+  const [shareState, setShareState] = useState<ShareState>('idle');
+  const shareRef = useRef<ShareState>('idle');
+  const shareEnded = useRef<{ off: () => void } | null>(null);
+  const shareStep = useCallback((event: ShareEvent) => {
+    shareRef.current = nextShareState(shareRef.current, event);
+    setShareState(shareRef.current);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -115,7 +137,14 @@ export function useCall(url: string, token: string, selfName: string, withVideo:
       .on(RoomEvent.TrackMuted, bump)
       .on(RoomEvent.TrackUnmuted, bump)
       .on(RoomEvent.LocalTrackPublished, bump)
-      .on(RoomEvent.LocalTrackUnpublished, bump)
+      .on(RoomEvent.LocalTrackUnpublished, (pub) => {
+        if (pub.source === Track.Source.ScreenShare) {
+          shareEnded.current?.off();
+          shareEnded.current = null;
+          shareStep('ended');
+        }
+        bump();
+      })
       .on(RoomEvent.ActiveSpeakersChanged, bump)
       .on(RoomEvent.DataReceived, onData)
       .on(RoomEvent.RoomMetadataChanged, onMeta)
@@ -123,7 +152,12 @@ export function useCall(url: string, token: string, selfName: string, withVideo:
         if (state === ConnectionState.Connected) setPhase('live');
         if (state === ConnectionState.Reconnecting) setPhase('connecting');
       })
-      .on(RoomEvent.Disconnected, () => setPhase((p) => (p === 'failed' ? p : 'ended')));
+      .on(RoomEvent.Disconnected, () => {
+        shareEnded.current?.off();
+        shareEnded.current = null;
+        shareStep('call-ended');
+        setPhase((p) => (p === 'failed' ? p : 'ended'));
+      });
 
     void (async () => {
       try {
@@ -158,11 +192,14 @@ export function useCall(url: string, token: string, selfName: string, withVideo:
 
     return () => {
       cancelled = true;
+      shareEnded.current?.off();
+      shareEnded.current = null;
+      shareRef.current = 'idle';
       room.removeAllListeners();
       void room.disconnect();
       void AudioSession.stopAudioSession();
     };
-  }, [room, url, token, withVideo, inbox]);
+  }, [room, url, token, withVideo, inbox, shareStep]);
 
   const participants: Participant[] = [
     room.localParticipant,
@@ -204,6 +241,57 @@ export function useCall(url: string, token: string, selfName: string, withVideo:
       }
     })();
   }, [speakerOn]);
+
+  const stopShare = useCallback(() => {
+    if (shareRef.current !== 'sharing') return;
+    shareStep('stop');
+    void room.localParticipant
+      .setScreenShareEnabled(false)
+      .catch(() => undefined)
+      .finally(() => {
+        shareEnded.current?.off();
+        shareEnded.current = null;
+        shareStep('stopped');
+        setTick((n) => n + 1);
+      });
+  }, [room, shareStep]);
+
+  const startShare = useCallback(
+    async (opts: { audio: boolean }): Promise<ShareResult> => {
+      if (shareRef.current !== 'idle') return 'error';
+      const others = Array.from(room.remoteParticipants.values()).filter((p) =>
+        p.getTrackPublication(Track.Source.ScreenShare),
+      ).length;
+      if (!canStartShare(others)) return 'refused';
+      shareStep('start');
+      try {
+        await room.localParticipant.setScreenShareEnabled(true, buildShareOptions(opts.audio));
+        const track = room.localParticipant.getTrackPublication(Track.Source.ScreenShare)?.track;
+        if (!track) {
+          shareStep('failed');
+          return 'error';
+        }
+        // The system (notification "Stop", lock, projection revoked) ends the track: follow it.
+        const onEnded = () => {
+          shareEnded.current?.off();
+          shareEnded.current = null;
+          shareRef.current = 'sharing';
+          stopShare();
+        };
+        track.on(TrackEvent.Ended, onEnded);
+        shareEnded.current = { off: () => track.off(TrackEvent.Ended, onEnded) };
+        shareStep('started');
+        setTick((n) => n + 1);
+        return 'started';
+      } catch (err) {
+        shareStep('failed');
+        // Make sure nothing keeps capturing after a half-finished start.
+        void room.localParticipant.setScreenShareEnabled(false).catch(() => undefined);
+        return mapShareError(err);
+      }
+    },
+    [room, shareStep, stopShare],
+  );
 
   const sendChat = useCallback(
     (text: string) => {
@@ -262,11 +350,14 @@ export function useCall(url: string, token: string, selfName: string, withVideo:
     micOn: room.localParticipant.isMicrophoneEnabled,
     camOn: room.localParticipant.isCameraEnabled,
     speakerOn,
+    sharing: shareState === 'sharing' || shareState === 'stopping',
     tick,
     toggleMic,
     toggleCam,
     flipCamera,
     toggleSpeaker,
+    startShare,
+    stopShare,
     sendChat,
     markRead,
     leave: () => {

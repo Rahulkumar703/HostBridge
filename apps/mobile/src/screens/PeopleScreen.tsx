@@ -1,24 +1,17 @@
 import type { DmPeer } from '@hostbridge/shared';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { ApiFailure } from '../lib/api';
 import { SEARCH_DEBOUNCE_MS, searchQuery } from '../lib/dm';
 import { dm as dmApi } from '../lib/messaging';
 import { useDm } from '../state/dm';
 import { useStore } from '../state/store';
 import { colors, nameColor } from '../theme';
-import { Avatar, Backdrop, EmptyState, ErrorText, GlassButton, Header, SearchBox } from '../ui';
+import { Avatar, EmptyState, ErrorText, Header, Page, SearchBox } from '../ui';
 import type { Conversation } from '@hostbridge/shared';
 
 /** Find other people on this server (they must be discoverable) and open a chat. */
-export function PeopleScreen({
-  onOpen,
-  onJoinCode,
-}: {
-  onOpen: (c: Conversation) => void;
-  onJoinCode: () => void;
-}) {
+export function PeopleScreen({ onOpen }: { onOpen: (c: Conversation) => void }) {
   const dm = useDm();
   const { withAuth, session } = useStore();
   const [text, setText] = useState('');
@@ -68,63 +61,59 @@ export function PeopleScreen({
   }
 
   return (
-    <Backdrop>
-      <SafeAreaView style={{ flex: 1 }} edges={['top']}>
-        <Header title="People" />
-        <View style={{ paddingHorizontal: 16, paddingBottom: 8, gap: 8 }}>
-          <SearchBox value={text} onChangeText={setText} placeholder="Search by name" />
-          <ErrorText>{error}</ErrorText>
-        </View>
-        <FlatList
-          data={results}
-          keyboardShouldPersistTaps="handled"
-          keyExtractor={(p) => p.id}
-          contentContainerStyle={{ flexGrow: 1, paddingBottom: 24 }}
-          renderItem={({ item }) => (
-            <Pressable
-              onPress={() => void pick(item)}
-              accessibilityRole="button"
-              accessibilityLabel={`Chat with ${item.displayName}`}
-              style={({ pressed }) => ({
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 14,
-                paddingHorizontal: 16,
-                paddingVertical: 12,
-                backgroundColor: pressed ? 'rgba(255,255,255,0.05)' : 'transparent',
-              })}
-            >
-              <Avatar name={item.displayName} size={48} color={nameColor(item.id)} />
-              <Text style={{ color: colors.fg, fontSize: 17, flex: 1 }} numberOfLines={1}>
-                {item.displayName}
-              </Text>
-              {opening === item.id ? <ActivityIndicator color={colors.accent} /> : null}
-            </Pressable>
-          )}
-          ListEmptyComponent={
-            loading ? (
-              <ActivityIndicator color={colors.accent} style={{ marginTop: 32 }} />
-            ) : q ? (
-              <EmptyState
-                icon="person-outline"
-                title="Nobody found"
-                hint="People only appear if they turned on Discoverable in Settings."
-              />
-            ) : (
-              <EmptyState
-                icon="people-outline"
-                title="Find people"
-                hint="Type at least 2 letters of a name to search this server."
-              />
-            )
-          }
-          ListFooterComponent={
-            <View style={{ padding: 16 }}>
-              <GlassButton icon="keypad" label="Join a call with a code" onPress={onJoinCode} />
-            </View>
-          }
-        />
-      </SafeAreaView>
-    </Backdrop>
+    <Page edges={['top']}>
+      <Header title="People" />
+      <View style={{ paddingHorizontal: 10, paddingBottom: 6, gap: 6 }}>
+        <SearchBox value={text} onChangeText={setText} placeholder="Search by name" />
+        <ErrorText>{error}</ErrorText>
+      </View>
+      <FlatList
+        data={results}
+        keyboardShouldPersistTaps="handled"
+        keyExtractor={(p) => p.id}
+        contentContainerStyle={{ flexGrow: 1, paddingBottom: 84 }}
+        renderItem={({ item }) => (
+          <Pressable
+            onPress={() => void pick(item)}
+            accessibilityRole="button"
+            accessibilityLabel={`Chat with ${item.displayName}`}
+            style={({ pressed }) => ({
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 12,
+              marginHorizontal: 10,
+              marginVertical: 2,
+              paddingHorizontal: 10,
+              paddingVertical: 8,
+              borderRadius: 18,
+              backgroundColor: pressed ? 'rgba(255,255,255,0.10)' : 'rgba(34,34,42,0.30)',
+            })}
+          >
+            <Avatar name={item.displayName} size={44} color={nameColor(item.id)} />
+            <Text style={{ color: colors.fg, fontSize: 17, flex: 1 }} numberOfLines={1}>
+              {item.displayName}
+            </Text>
+            {opening === item.id ? <ActivityIndicator color={colors.accent} /> : null}
+          </Pressable>
+        )}
+        ListEmptyComponent={
+          loading ? (
+            <ActivityIndicator color={colors.accent} style={{ marginTop: 32 }} />
+          ) : q ? (
+            <EmptyState
+              icon="person-outline"
+              title="Nobody found"
+              hint="People only appear if they turned on Discoverable in Settings."
+            />
+          ) : (
+            <EmptyState
+              icon="people-outline"
+              title="Find people"
+              hint="Type at least 2 letters of a name to search this server."
+            />
+          )
+        }
+      />
+    </Page>
   );
 }

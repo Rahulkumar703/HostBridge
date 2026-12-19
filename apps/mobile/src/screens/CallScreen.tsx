@@ -8,7 +8,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useCall } from '../lib/useCall';
 import { useStore } from '../state/store';
 import { colors, nameColor, radius } from '../theme';
-import { Avatar, Backdrop, Glass, GlassButton, IconButton } from '../ui';
+import { Avatar, Backdrop, Glass, GlassButton } from '../ui';
+import { CallControls } from './CallControls';
 import { ChatPanel } from './ChatPanel';
 import type { JoinRequest } from '../lib/join';
 
@@ -117,66 +118,17 @@ export function CallScreen({ join, onLeave }: { join: JoinRequest; onLeave: () =
                 </View>
               ))}
             </View>
-            <Glass strong style={{ margin: 12, padding: 12, borderRadius: 36 }}>
-              <View
-                style={{
-                  flexDirection: 'row',
-                  justifyContent: 'space-around',
-                  alignItems: 'center',
-                }}
-              >
-                <IconButton
-                  icon={call.micOn ? 'mic' : 'mic-off'}
-                  label={call.micOn ? 'Mute microphone' : 'Unmute microphone'}
-                  size={56}
-                  active={call.micOn}
-                  onPress={call.toggleMic}
-                />
-                <IconButton
-                  icon={call.camOn ? 'videocam' : 'videocam-off'}
-                  label={call.camOn ? 'Turn camera off' : 'Turn camera on'}
-                  size={56}
-                  active={call.camOn}
-                  onPress={call.toggleCam}
-                />
-                {call.camOn ? (
-                  <IconButton
-                    icon="camera-reverse"
-                    label="Flip camera"
-                    size={56}
-                    onPress={call.flipCamera}
-                  />
-                ) : null}
-                <IconButton
-                  icon={call.speakerOn ? 'volume-high' : 'ear'}
-                  label={call.speakerOn ? 'Use the earpiece' : 'Use the speaker'}
-                  size={56}
-                  active={call.speakerOn}
-                  onPress={call.toggleSpeaker}
-                />
-                <IconButton
-                  icon="chatbubble"
-                  label="Call chat"
-                  size={56}
-                  badge={call.unread}
-                  onPress={() => {
-                    call.markRead();
-                    setChatOpen(true);
-                  }}
-                />
-                <IconButton
-                  icon="call"
-                  label="Leave the call"
-                  tone="danger"
-                  size={56}
-                  style={{ transform: [{ rotate: '135deg' }] }}
-                  onPress={() => {
-                    call.leave();
-                    onLeave();
-                  }}
-                />
-              </View>
-            </Glass>
+            <CallControls
+              call={call}
+              onOpenChat={() => {
+                call.markRead();
+                setChatOpen(true);
+              }}
+              onLeave={() => {
+                call.leave();
+                onLeave();
+              }}
+            />
           </>
         )}
       </SafeAreaView>

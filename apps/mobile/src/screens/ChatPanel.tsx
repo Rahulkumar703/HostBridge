@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
-import { FlatList, Text, TextInput, View } from 'react-native';
+import { useEffect, useRef } from 'react';
+import { FlatList, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import type { ChatItem } from '../lib/chat';
 import { colors, nameColor } from '../theme';
+import { Composer } from '../components/Composer';
 import { Glass, IconButton, Keyboard } from '../ui';
 
 const time = (at: number) =>
@@ -18,15 +19,14 @@ export function ChatPanel({
   onSend: (text: string) => boolean;
   onClose: () => void;
 }) {
-  const [text, setText] = useState('');
   const list = useRef<FlatList<ChatItem>>(null);
 
   useEffect(() => {
     list.current?.scrollToEnd({ animated: true });
   }, [items.length]);
 
-  function send() {
-    if (text.trim() && onSend(text)) setText('');
+  function send(value: string) {
+    return onSend(value);
   }
 
   return (
@@ -101,26 +101,7 @@ export function ChatPanel({
           )
         }
       />
-      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, padding: 10 }}>
-        <Glass style={{ flex: 1, borderRadius: 24 }}>
-          <TextInput
-            value={text}
-            onChangeText={setText}
-            placeholder="Message"
-            placeholderTextColor="#6d6d78"
-            multiline
-            maxLength={500}
-            style={{
-              color: colors.fg,
-              fontSize: 16,
-              paddingHorizontal: 16,
-              paddingVertical: 10,
-              maxHeight: 120,
-            }}
-          />
-        </Glass>
-        <IconButton icon="send" label="Send" tone="gold" size={48} onPress={send} />
-      </View>
+      <Composer onSend={send} maxLength={500} />
     </Keyboard>
   );
 }

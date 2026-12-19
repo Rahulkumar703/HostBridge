@@ -3,13 +3,13 @@
     "name": "HostBridge",
     "slug": "hostbridge",
     "scheme": "hostbridge",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "orientation": "portrait",
     "backgroundColor": "#0b0b0d",
     "newArchEnabled": true,
     "android": {
       "package": "com.hostbridge.app",
-      "versionCode": 200,
+      "versionCode": 300,
       "permissions": [
         "android.permission.CAMERA",
         "android.permission.RECORD_AUDIO",
@@ -18,6 +18,8 @@
         "android.permission.ACCESS_NETWORK_STATE",
         "android.permission.BLUETOOTH",
         "android.permission.BLUETOOTH_CONNECT",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION",
         "android.permission.REQUEST_INSTALL_PACKAGES"
       ],
       "adaptiveIcon": {

@@ -14,6 +14,7 @@ import { ChatScreen } from './screens/ChatScreen';
 import { ChatsScreen } from './screens/ChatsScreen';
 import { JoinCodeScreen } from './screens/JoinCodeScreen';
 import { OnboardingScreen } from './screens/OnboardingScreen';
+import { HomeScreen } from './screens/HomeScreen';
 import { PeopleScreen } from './screens/PeopleScreen';
 import { ServersScreen } from './screens/ServersScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
@@ -31,7 +32,6 @@ type Page = 'main' | 'servers' | 'joincode';
 function Main({
   onJoin,
   onServers,
-  onJoinCode,
   tab,
   setTab,
   chat,
@@ -39,7 +39,6 @@ function Main({
 }: {
   onJoin: (join: JoinRequest) => void;
   onServers: () => void;
-  onJoinCode: () => void;
   tab: Tab;
   setTab: (tab: Tab) => void;
   chat: Conversation | null;
@@ -50,12 +49,14 @@ function Main({
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <View style={{ flex: 1 }}>
-        {tab === 'chats' ? (
+        {tab === 'home' ? (
+          <HomeScreen onJoin={onJoin} />
+        ) : tab === 'chats' ? (
           <ChatsScreen onOpen={setChat} onNew={() => setTab('people')} />
         ) : tab === 'people' ? (
-          <PeopleScreen onOpen={setChat} onJoinCode={onJoinCode} />
+          <PeopleScreen onOpen={setChat} />
         ) : (
-          <SettingsScreen onServers={onServers} onJoinCode={onJoinCode} />
+          <SettingsScreen onServers={onServers} />
         )}
       </View>
       <TabBar tab={tab} onChange={setTab} unread={totalUnread(dm.conversations)} />
@@ -66,7 +67,7 @@ function Main({
 function Screens() {
   const store = useStore();
   const [page, setPage] = useState<Page>('main');
-  const [tab, setTab] = useState<Tab>('chats');
+  const [tab, setTab] = useState<Tab>('home');
   const [chat, setChat] = useState<Conversation | null>(null);
   const [call, setCall] = useState<JoinRequest | null>(null);
 
@@ -88,8 +89,8 @@ function Screens() {
         setChat(null);
         return true;
       }
-      if (store.session && tab !== 'chats') {
-        setTab('chats');
+      if (store.session && tab !== 'home') {
+        setTab('home');
         return true;
       }
       return false;
@@ -114,7 +115,6 @@ function Screens() {
     <Main
       onJoin={setCall}
       onServers={() => setPage('servers')}
-      onJoinCode={() => setPage('joincode')}
       tab={tab}
       setTab={setTab}
       chat={chat}
