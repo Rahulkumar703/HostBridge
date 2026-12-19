@@ -147,7 +147,7 @@ function ChatPanelImpl({ chat, header, isOwner = false }: ChatPanelProps) {
         role="log"
         aria-live="polite"
         aria-label="Chat messages"
-        className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-1.5 py-1 [scrollbar-width:thin]"
+        className="flex min-h-0 flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto px-1.5 py-1 [scrollbar-width:thin]"
       >
         {items.length === 0 && <li className="m-auto text-sm text-muted">No messages yet.</li>}
         {items.map((item) => (

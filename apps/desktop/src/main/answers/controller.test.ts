@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  ANSWER_CONTEXT_LIMITS,
   DEFAULT_ANSWER_SETTINGS,
   EMPTY_ANSWER_CONTEXT,
   type AnswerContext,
@@ -134,15 +135,18 @@ describe('answers controller', () => {
     expect(JSON.stringify(await t.controller.getSettings())).not.toContain(SECRET_CONTEXT);
     expect(t.logs.join('\n')).not.toContain(SECRET_CONTEXT);
     await expect(
-      t.controller.setContext({ ...EMPTY_ANSWER_CONTEXT, resume: 'x'.repeat(8001) }),
+      t.controller.setContext({
+        ...EMPTY_ANSWER_CONTEXT,
+        resume: 'x'.repeat(ANSWER_CONTEXT_LIMITS.resume + 1),
+      }),
     ).rejects.toThrow();
   });
 
   it.each([
-    ['introduction', 2000],
-    ['resume', 8000],
-    ['project', 6000],
-    ['instructions', 2000],
+    ['introduction', ANSWER_CONTEXT_LIMITS.introduction],
+    ['resume', ANSWER_CONTEXT_LIMITS.resume],
+    ['project', ANSWER_CONTEXT_LIMITS.project],
+    ['instructions', ANSWER_CONTEXT_LIMITS.instructions],
   ] as const)(
     'setContext accepts %s at its cap and rejects one over, storing nothing',
     async (field, cap) => {
@@ -153,6 +157,17 @@ describe('answers controller', () => {
       expect(t.contextStore.value[field]).toBe('x'.repeat(cap));
     },
   );
+
+  it('getContext returns the saved fields (empty when none) and logs no text', async () => {
+    const t = setup();
+    expect(await t.controller.getContext()).toEqual(EMPTY_ANSWER_CONTEXT);
+    await t.controller.setContext({ introduction: 'MY-INTRO-TEXT' });
+    expect(await t.controller.getContext()).toEqual({
+      ...EMPTY_ANSWER_CONTEXT,
+      introduction: 'MY-INTRO-TEXT',
+    });
+    expect(t.logs.join('\n')).not.toContain('MY-INTRO-TEXT');
+  });
 
   it('setContext keeps omitted fields, clears on empty string and rejects over-cap text', async () => {
     const t = setup();
@@ -167,7 +182,9 @@ describe('answers controller', () => {
     await t.controller.setContext({ resume: '' });
     expect(t.contextStore.value.resume).toBe('');
     expect(t.contextStore.value.project).toBe('P');
-    await expect(t.controller.setContext({ instructions: 'x'.repeat(2001) })).rejects.toThrow();
+    await expect(
+      t.controller.setContext({ instructions: 'x'.repeat(ANSWER_CONTEXT_LIMITS.instructions + 1) }),
+    ).rejects.toThrow();
     expect(t.contextStore.value.instructions).toBe('');
     expect(await t.controller.getContextLengths()).toEqual({
       introduction: 1,

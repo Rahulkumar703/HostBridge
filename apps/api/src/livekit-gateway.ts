@@ -34,6 +34,17 @@ export interface LiveKitGateway {
    * (including the share sources) as it is. Used when the owner closes or reopens the chat.
    */
   setDataPublishPermission(code: string, identity: string, allowed: boolean): Promise<void>;
+  /**
+   * Allow or forbid microphone publishing for one person, keeping every other permission.
+   * Forbidding also mutes a microphone that is running. Allowing never switches one on (the
+   * person does that themselves; remote unmute stays off in LiveKit on purpose).
+   */
+  setMicrophonePermission(code: string, identity: string, allowed: boolean): Promise<void>;
+  /**
+   * Allow or forbid camera publishing for one person, keeping every other permission. Forbidding
+   * also stops a camera that is running.
+   */
+  setCameraPermission(code: string, identity: string, allowed: boolean): Promise<void>;
   getRoomMetadata(code: string): Promise<string>;
   setRoomMetadata(code: string, metadata: string): Promise<void>;
   removeParticipant(code: string, identity: string): Promise<void>;
@@ -55,6 +66,33 @@ async function ignoreNotFound(action: () => Promise<unknown>): Promise<void> {
     if (status === 404 || code === 'not_found') return;
     throw error;
   }
+}
+
+const ALL_SOURCES = [
+  TrackSource.MICROPHONE,
+  TrackSource.CAMERA,
+  TrackSource.SCREEN_SHARE,
+  TrackSource.SCREEN_SHARE_AUDIO,
+];
+
+/** An empty or unknown source list means every source is allowed. */
+function sourceAllowed(sources: TrackSource[] | undefined, source: TrackSource): boolean {
+  return !sources || sources.length === 0 || sources.includes(source);
+}
+const cameraAllowed = (sources: TrackSource[] | undefined) =>
+  sourceAllowed(sources, TrackSource.CAMERA);
+const micAllowed = (sources: TrackSource[] | undefined) =>
+  sourceAllowed(sources, TrackSource.MICROPHONE);
+
+/** The sources after one of them is allowed or forbidden; an empty list is spelled out first. */
+function withSource(
+  sources: TrackSource[] | undefined,
+  source: TrackSource,
+  allowed: boolean,
+): TrackSource[] {
+  const base = !sources || sources.length === 0 ? ALL_SOURCES : sources;
+  const without = base.filter((item) => item !== source);
+  return allowed ? [...without, source] : without;
 }
 
 export function createLiveKitGateway(config: AppConfig): LiveKitGateway {
@@ -109,14 +147,44 @@ export function createLiveKitGateway(config: AppConfig): LiveKitGateway {
           // it is now, because the owner can have closed the chat (ADR-0015).
           // Unknown permission: no data rights (the safe side).
           canPublishData: current?.canPublishData ?? false,
-          canPublishSources: allowed
-            ? [
-                TrackSource.MICROPHONE,
-                TrackSource.CAMERA,
-                TrackSource.SCREEN_SHARE,
-                TrackSource.SCREEN_SHARE_AUDIO,
-              ]
-            : [TrackSource.MICROPHONE, TrackSource.CAMERA],
+          // Keep the microphone and camera rights as they are (the owner can have switched them off).
+          canPublishSources: [
+            ...(micAllowed(current?.canPublishSources) ? [TrackSource.MICROPHONE] : []),
+            ...(cameraAllowed(current?.canPublishSources) ? [TrackSource.CAMERA] : []),
+            ...(allowed ? [TrackSource.SCREEN_SHARE, TrackSource.SCREEN_SHARE_AUDIO] : []),
+          ],
+        });
+      }),
+    setMicrophonePermission: (code, identity, allowed) =>
+      ignoreNotFound(async () => {
+        const person = await client.getParticipant(code, identity);
+        const current = person.permission;
+        await client.updateParticipant(code, identity, undefined, {
+          canSubscribe: true,
+          canPublish: true,
+          canPublishData: current?.canPublishData ?? false,
+          canPublishSources: withSource(
+            current?.canPublishSources,
+            TrackSource.MICROPHONE,
+            allowed,
+          ),
+        });
+        if (allowed) return;
+        for (const track of person.tracks) {
+          // Mute a running microphone now (only ever muting, never unmuting).
+          if (track.source === TrackSource.MICROPHONE && !track.muted) {
+            await client.mutePublishedTrack(code, identity, track.sid, true);
+          }
+        }
+      }),
+    setCameraPermission: (code, identity, allowed) =>
+      ignoreNotFound(async () => {
+        const current = (await client.getParticipant(code, identity)).permission;
+        await client.updateParticipant(code, identity, undefined, {
+          canSubscribe: true,
+          canPublish: true,
+          canPublishData: current?.canPublishData ?? false,
+          canPublishSources: withSource(current?.canPublishSources, TrackSource.CAMERA, allowed),
         });
       }),
     setDataPublishPermission: (code, identity, allowed) =>

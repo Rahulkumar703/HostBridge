@@ -6,6 +6,7 @@ import {
   MediaFailureError,
   RoomFullError,
   type DeviceKind,
+  type LocalMedia,
   type MediaDevice,
   type MediaFailureKind,
   type VideoResolution,
@@ -63,11 +64,13 @@ class FakeRoom implements RoomLike {
     this.calls.push(`mic:${enabled}`);
     if (this.micGate) await this.micGate;
     if (enabled && this.micFailure) throw new MediaFailureError(this.micFailure);
+    this.media = { ...this.media, micEnabled: enabled };
     if (!enabled && this.endsOnDisable) this.emitDeviceEnded('microphone');
   }
   async setCameraEnabled(enabled: boolean): Promise<void> {
     this.calls.push(`camera:${enabled}`);
     if (enabled && this.cameraFailure) throw new MediaFailureError(this.cameraFailure);
+    this.media = { ...this.media, cameraEnabled: enabled };
   }
   deviceFailure = false;
   async switchDevice(kind: DeviceKind, deviceId: string): Promise<void> {
@@ -76,6 +79,7 @@ class FakeRoom implements RoomLike {
   }
   async setVideoResolution(resolution: VideoResolution, restart: boolean): Promise<void> {
     this.calls.push(`res:${resolution}:${restart}`);
+    if (restart) this.media = { ...this.media, cameraEnabled: true }; // stopped and started again
   }
   shareAudio: Array<boolean | undefined> = [];
   async setScreenShareEnabled(enabled: boolean, withAudio?: boolean): Promise<void> {
@@ -92,6 +96,15 @@ class FakeRoom implements RoomLike {
   }
   snapshotParticipants(): ParticipantView[] {
     return this.participants;
+  }
+  media: LocalMedia = {
+    micEnabled: false,
+    micAllowed: true,
+    cameraEnabled: false,
+    cameraAllowed: true,
+  };
+  localMedia(): LocalMedia {
+    return this.media;
   }
   onChange(listener: () => void): () => void {
     this.changeListeners.add(listener);
@@ -136,6 +149,11 @@ class FakeRoom implements RoomLike {
     return () => this.metadataListeners.delete(listener);
   }
   emitDeviceEnded(device: MediaDevice): void {
+    // An ended track no longer counts as on (the real adapter checks readyState).
+    this.media = {
+      ...this.media,
+      [device === 'microphone' ? 'micEnabled' : 'cameraEnabled']: false,
+    };
     for (const listener of [...this.deviceListeners]) listener(device);
   }
   emitChange(): void {
@@ -806,6 +824,7 @@ describe('CallSession devices and resolution', () => {
     await session.join(params);
     room.setVideoResolution = async () => {
       room.emitDeviceEnded('camera');
+      room.media = { ...room.media, cameraEnabled: true }; // the restart starts it again
     };
     await session.setVideoResolution('1080p');
     expect(session.getState().error).toBeNull();
@@ -859,5 +878,90 @@ describe('chat', () => {
     await vi.waitFor(() => expect(createRoom).toHaveBeenCalledTimes(2));
     await vi.waitFor(() => expect(session.getState().status).toBe('connected'));
     expect(session.chat.getSnapshot().items.map((i) => i.kind)).toEqual(['started', 'message']);
+  });
+});
+
+describe('CallSession follows the room for your own mic and camera', () => {
+  it('shows the mic as off when the server mutes it, and on again when it is unmuted', async () => {
+    const { room, session } = setup();
+    await session.join(params);
+    room.media = { ...room.media, micEnabled: true };
+    room.emitChange();
+    expect(session.getState().micEnabled).toBe(true);
+
+    room.media = { ...room.media, micEnabled: false }; // host: Mute all
+    room.emitChange();
+    expect(session.getState().micEnabled).toBe(false);
+
+    room.media = { ...room.media, micEnabled: true };
+    room.emitChange();
+    expect(session.getState().micEnabled).toBe(true);
+  });
+
+  it('stops the camera and blocks it when the host turns cameras off, without an error', async () => {
+    const { room, session } = setup();
+    await session.join(params);
+    room.media = { micEnabled: true, micAllowed: true, cameraEnabled: true, cameraAllowed: true };
+    room.emitChange();
+    room.calls.length = 0;
+
+    room.media = { micEnabled: true, micAllowed: true, cameraEnabled: false, cameraAllowed: false };
+    room.emitChange();
+    expect(session.getState().cameraAllowed).toBe(false);
+    expect(session.getState().cameraEnabled).toBe(false);
+    expect(room.calls).toContain('camera:false'); // the device is released
+
+    await session.toggleCamera();
+    expect(room.calls).not.toContain('camera:true');
+    expect(session.getState().error).toBeNull();
+  });
+
+  it('allows the camera again without turning it on by itself', async () => {
+    const { room, session } = setup();
+    await session.join(params);
+    room.media = { micEnabled: true, micAllowed: true, cameraEnabled: false, cameraAllowed: false };
+    room.emitChange();
+    room.calls.length = 0;
+    room.media = { ...room.media, cameraAllowed: true };
+    room.emitChange();
+    expect(session.getState().cameraAllowed).toBe(true);
+    expect(session.getState().cameraEnabled).toBe(false);
+    expect(room.calls).not.toContain('camera:true');
+    await session.toggleCamera();
+    expect(room.calls).toContain('camera:true');
+  });
+
+  it('stops the microphone and blocks it when the host turns microphones off, without an error', async () => {
+    const { room, session } = setup();
+    await session.join(params);
+    room.media = { ...room.media, micEnabled: true };
+    room.emitChange();
+    room.calls.length = 0;
+
+    room.media = { ...room.media, micEnabled: false, micAllowed: false };
+    room.emitChange();
+    expect(session.getState().micAllowed).toBe(false);
+    expect(session.getState().micEnabled).toBe(false);
+    expect(room.calls).toContain('mic:false'); // the device is released
+
+    room.calls.length = 0;
+    await session.toggleMicrophone();
+    expect(room.calls).not.toContain('mic:true');
+    expect(session.getState().error).toBeNull();
+  });
+
+  it('allows the microphone again without turning it on by itself', async () => {
+    const { room, session } = setup();
+    await session.join(params);
+    room.media = { ...room.media, micAllowed: false };
+    room.emitChange();
+    room.calls.length = 0;
+    room.media = { ...room.media, micAllowed: true };
+    room.emitChange();
+    expect(session.getState().micAllowed).toBe(true);
+    expect(session.getState().micEnabled).toBe(false);
+    expect(room.calls).not.toContain('mic:true');
+    await session.toggleMicrophone();
+    expect(room.calls).toContain('mic:true');
   });
 });

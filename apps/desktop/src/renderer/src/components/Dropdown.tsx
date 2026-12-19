@@ -157,7 +157,7 @@ export function Dropdown({ label, value, options, onChange }: DropdownProps) {
           id={listId}
           role="listbox"
           aria-labelledby={labelId}
-          className={`glass-popover absolute right-0 left-0 z-50 max-h-56 overflow-y-auto p-1.5 [scrollbar-width:none] ${up ? 'bottom-full mb-2' : 'top-full mt-2'}`}
+          className={`glass-popover absolute right-0 left-0 z-50 max-h-56 overflow-x-hidden overflow-y-auto p-1.5 [scrollbar-width:none] ${up ? 'bottom-full mb-2' : 'top-full mt-2'}`}
         >
           {options.map((option, index) => (
             <li

@@ -1,8 +1,8 @@
-import { Skeleton } from './ui/Skeleton';
+import { SourceGridSkeleton } from './skeletons/RoomSkeletons';
 import { Toggle } from './ui/Toggle';
 import { useEffect, useRef, useState } from 'react';
 import type { CaptureSource } from '@hostbridge/shared';
-import { useDialog } from '../hooks/useDialog';
+import { Dialog } from './ui/Dialog';
 import { useTabKeys } from '../hooks/useTabKeys';
 
 interface SourcePickerProps {
@@ -42,7 +42,6 @@ export function SourcePicker({ onChosen, onClose }: SourcePickerProps) {
   /** Pressing Refresh asks main for the list again (a window opened or restored since). */
   const [reload, setReload] = useState(0);
   const autoRetries = useRef(0);
-  const dialog = useDialog<HTMLDivElement>(onClose);
   const onTabKeys = useTabKeys(TAB_IDS, tab, setTab, tabDomId);
   /** No window preview could be taken, even after looking again. */
   const [noPreviews, setNoPreviews] = useState(false);
@@ -94,36 +93,25 @@ export function SourcePicker({ onChosen, onClose }: SourcePickerProps) {
   }
 
   return (
-    <div
-      ref={dialog.ref}
-      {...dialog.props}
-      role="dialog"
-      aria-modal="true"
-      aria-label="Choose what to share"
-      className="fixed inset-x-0 top-9 bottom-0 z-50 grid place-items-center bg-scrim/70 p-3 sm:p-6"
+    <Dialog
+      size="lg"
+      eyebrow="Share"
+      title="Choose what to share"
+      onClose={onClose}
+      footer={
+        <button type="button" onClick={onClose} className="btn btn-secondary-glass" data-autofocus>
+          Cancel
+        </button>
+      }
     >
-      <div className="glass-strong grid max-h-full rounded-card w-full max-w-3xl animate-rise gap-4 overflow-y-auto p-4 [scrollbar-width:none] sm:p-6">
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <p className="eyebrow">Share</p>
-            <h3 className="text-2xl font-semibold tracking-tight">Choose what to share</h3>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="btn btn-secondary-glass"
-            data-autofocus
-          >
-            Cancel
-          </button>
-        </div>
+      <div className="grid gap-4">
         {failed && (
           <p role="alert" className="alert-glass p-3 text-sm">
             Could not start sharing. Close this and try again.
           </p>
         )}
         {sources === null && !failed && (
-          <Skeleton label="Looking for screens and windows" rows={2} rowClass="h-24" />
+          <SourceGridSkeleton label="Looking for screens and windows" />
         )}
         <div className="flex items-center justify-between gap-2">
           <div
@@ -202,6 +190,6 @@ export function SourcePicker({ onChosen, onClose }: SourcePickerProps) {
           ))}
         </ul>
       </div>
-    </div>
+    </Dialog>
   );
 }

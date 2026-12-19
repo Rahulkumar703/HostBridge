@@ -1,26 +1,25 @@
 import { app, type BrowserWindow } from 'electron';
 import {
+  BUILTIN_SERVER_ID,
   IPC,
+  addServerPayloadSchema,
   checkServerAddressPayloadSchema,
+  checkServerPayloadSchema,
   environmentSelectionSchema,
   noPayloadSchema,
-  setServerAddressPayloadSchema,
+  removeServerPayloadSchema,
   type CheckServerAddressResult,
-  type EnvironmentSelection,
   type EnvironmentState,
+  type EnvironmentSelection,
   type HostBridgeEnv,
+  type ServerListResult,
   type SetEnvironmentSelectionResult,
 } from '@hostbridge/shared';
 import { handle } from './ipc';
-import { effectiveSelection, isSelectable, type BakedEnvironment } from './environments';
-import { toChoices } from './environment-choices';
-import {
-  loadCustomAddress,
-  loadEnvironmentSelection,
-  saveCustomAddress,
-  saveEnvironmentSelection,
-} from './environment-store';
-import { checkServerHealth } from './server-health';
+import { MAX_SERVERS, builtinServer, effectiveSelection, serverIdFor } from './environments';
+import type { BakedEnvironment } from './environments';
+import { loadEnvironmentStore, saveEnvironmentStore, withServer } from './environment-store';
+import { checkApiHealth, checkServerHealth } from './server-health';
 import type { Logger } from './logger';
 
 export interface EnvironmentIpcOptions {
@@ -34,23 +33,36 @@ export interface EnvironmentIpcOptions {
 }
 
 /**
- * Environment choice (ADR-0020). Every channel goes through handle(): sender and payload are checked.
- * The page only sends ids; main checks the entry has its address and saves it. It applies at next start.
+ * Server choice (ADR-0021). Every channel goes through handle(): sender and payload are checked.
+ * The page only sends ids and typed addresses; main validates, checks and saves them. A change of
+ * the selected server applies at next start.
  */
 export function registerEnvironmentIpc(win: BrowserWindow, options: EnvironmentIpcOptions): void {
   const { environments, buildEnv, active, file, log } = options;
 
   // A prod build only uses its https/wss addresses, so it does not take a typed one.
   const customAllowed = buildEnv !== 'prod';
+  const builtin = builtinServer(environments, buildEnv);
 
-  handle(win, IPC.getEnvironmentState, noPayloadSchema, async (): Promise<EnvironmentState> => ({
-    choices: toChoices(environments),
-    customAddress: customAllowed ? await loadCustomAddress(file) : null,
-    customAllowed,
-    selection: effectiveSelection(environments, buildEnv, await loadEnvironmentSelection(file)),
-    active,
-    buildEnv,
-  }));
+  const listResult = (
+    store: Awaited<ReturnType<typeof loadEnvironmentStore>>,
+  ): ServerListResult => ({
+    servers: store.servers,
+    selection: effectiveSelection(store.servers, store.selectedId, customAllowed),
+  });
+
+  handle(win, IPC.getEnvironmentState, noPayloadSchema, async (): Promise<EnvironmentState> => {
+    if (!builtin) throw new Error('The built-in server has no address');
+    const store = await loadEnvironmentStore(file);
+    const { servers, selection } = listResult(store);
+    return {
+      builtin,
+      servers: customAllowed ? servers : [],
+      customAllowed,
+      selection,
+      active,
+    };
+  });
 
   handle(
     win,
@@ -61,19 +73,58 @@ export function registerEnvironmentIpc(win: BrowserWindow, options: EnvironmentI
     }),
   );
 
-  // The address is checked again here, so a page cannot save one that never answered.
+  // Tiles: the built-in server or one the user saved; any other id is not known and not reachable.
   handle(
     win,
-    IPC.setServerAddress,
-    setServerAddressPayloadSchema,
-    async ({ address }): Promise<SetEnvironmentSelectionResult> => {
-      if (!customAllowed) throw new Error('This build does not take a typed address');
-      if (address !== null && !(await checkServerHealth(address))) {
-        throw new Error('That address did not answer');
+    IPC.checkServer,
+    checkServerPayloadSchema,
+    async ({ serverId }): Promise<CheckServerAddressResult> => {
+      if (serverId === BUILTIN_SERVER_ID) {
+        return { reachable: builtin !== null && (await checkApiHealth(builtin.apiUrl)) };
       }
-      await saveCustomAddress(file, address);
-      log.info('app', 'server address saved', { custom: address !== null });
-      return { restartRequired: true };
+      const saved = (await loadEnvironmentStore(file)).servers.find((s) => s.id === serverId);
+      return {
+        reachable: customAllowed && saved !== undefined && (await checkServerHealth(saved.address)),
+      };
+    },
+  );
+
+  // Without `force` the address is checked again here, so a page cannot save a silent one by mistake.
+  handle(
+    win,
+    IPC.addServer,
+    addServerPayloadSchema,
+    async ({ address, force }): Promise<ServerListResult> => {
+      if (!customAllowed) throw new Error('This build does not take a typed address');
+      const store = await loadEnvironmentStore(file);
+      const id = serverIdFor(address);
+      if (!store.servers.some((s) => s.id === id)) {
+        if (store.servers.length >= MAX_SERVERS) throw new Error('The server list is full');
+        if (!force && !(await checkServerHealth(address))) {
+          throw new Error('That address did not answer');
+        }
+      }
+      const next = { ...store, servers: withServer(store.servers, address) };
+      await saveEnvironmentStore(file, next);
+      log.info('app', 'server added', { count: next.servers.length });
+      return listResult(next);
+    },
+  );
+
+  handle(
+    win,
+    IPC.removeServer,
+    removeServerPayloadSchema,
+    async ({ serverId }): Promise<ServerListResult> => {
+      const store = await loadEnvironmentStore(file);
+      const servers = store.servers.filter((s) => s.id !== serverId);
+      const next = {
+        servers,
+        selectedId: store.selectedId === serverId ? BUILTIN_SERVER_ID : store.selectedId,
+      };
+      await saveEnvironmentStore(file, next);
+      log.info('app', 'server removed', { count: servers.length });
+      return listResult(next);
     },
   );
 
@@ -81,13 +132,14 @@ export function registerEnvironmentIpc(win: BrowserWindow, options: EnvironmentI
     win,
     IPC.setEnvironmentSelection,
     environmentSelectionSchema,
-    async (selection): Promise<SetEnvironmentSelectionResult> => {
-      if (!isSelectable(environments, selection)) throw new Error('That address is not set');
-      await saveEnvironmentSelection(file, selection);
-      log.info('app', 'environment choice saved', {
-        apiId: selection.apiId,
-        livekitId: selection.livekitId,
-      });
+    async ({ serverId }): Promise<SetEnvironmentSelectionResult> => {
+      const store = await loadEnvironmentStore(file);
+      const known =
+        serverId === BUILTIN_SERVER_ID ||
+        (customAllowed && store.servers.some((s) => s.id === serverId));
+      if (!known) throw new Error('That server is not in the list');
+      await saveEnvironmentStore(file, { ...store, selectedId: serverId });
+      log.info('app', 'server choice saved', { builtin: serverId === BUILTIN_SERVER_ID });
       return { restartRequired: true };
     },
   );

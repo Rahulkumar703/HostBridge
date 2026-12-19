@@ -1,7 +1,8 @@
-import { Skeleton } from './ui/Skeleton';
+import { SubtitleModelsSkeleton } from './skeletons/SettingsSkeletons';
 import { useCallback, useEffect, useState } from 'react';
-import { CheckIcon, CloseIcon, DownloadIcon, MicIcon, TrashIcon } from './Icons';
+import { CloseIcon, DownloadIcon, MicIcon, TrashIcon } from './Icons';
 import { IconButton } from './IconButton';
+import { ConfirmDialog } from './ui/ConfirmDialog';
 import { SubtitleHistoryToggles } from './SubtitlePrefToggles';
 import type {
   HistoryApi,
@@ -137,7 +138,7 @@ function ModelCard({
               <DownloadIcon />
             </IconButton>
           ) : null}
-          {entry.installed && !confirming && (
+          {entry.installed && (
             <IconButton
               label={`Remove ${title}`}
               tone="danger"
@@ -160,32 +161,25 @@ function ModelCard({
 
       <p className="text-xs text-muted">
         About +{entry.approxExtraMemoryMb} MB of memory while subtitles are on.
-        {entry.installed && !canRemove && !confirming && (
+        {entry.installed && !canRemove && (
           <> {downloading || anyDownloading ? 'Wait for the download to end.' : 'In use now.'}</>
         )}
       </p>
 
       {confirming && (
-        <div
-          role="alertdialog"
-          aria-label={`Remove ${title}?`}
-          className="flex flex-wrap items-center gap-2 row-glass rounded-field p-2"
+        <ConfirmDialog
+          title={`Remove ${title}?`}
+          tone="danger"
+          confirmLabel="Yes, remove"
+          cancelLabel="Keep it"
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => {
+            setConfirming(false);
+            onRemove();
+          }}
         >
-          <p className="min-w-0 flex-1 text-sm">Remove this model from this PC?</p>
-          <IconButton
-            label="Yes, remove"
-            tone="danger"
-            onClick={() => {
-              setConfirming(false);
-              onRemove();
-            }}
-          >
-            <CheckIcon />
-          </IconButton>
-          <IconButton label="Keep it" onClick={() => setConfirming(false)}>
-            <CloseIcon />
-          </IconButton>
-        </div>
+          Remove this model from this PC?
+        </ConfirmDialog>
       )}
     </div>
   );
@@ -238,7 +232,7 @@ export function SubtitleModelSettings({
         {failed}
       </p>
     ) : (
-      <Skeleton label="Loading" />
+      <SubtitleModelsSkeleton label="Loading" />
     );
   }
 

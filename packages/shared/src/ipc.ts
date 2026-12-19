@@ -5,6 +5,7 @@ import type {
   CheckServerAddressResult,
   EnvironmentSelection,
   EnvironmentState,
+  ServerListResult,
   SetEnvironmentSelectionResult,
 } from './environments';
 import type { AnswersApi } from './answers';
@@ -26,7 +27,9 @@ export const IPC = {
   getEnvironmentState: 'environment:getState',
   setEnvironmentSelection: 'environment:setSelection',
   checkServerAddress: 'environment:checkAddress',
-  setServerAddress: 'environment:setAddress',
+  checkServer: 'environment:checkServer',
+  addServer: 'environment:addServer',
+  removeServer: 'environment:removeServer',
   restartApp: 'app:restart',
   login: 'auth:login',
   register: 'auth:register',
@@ -272,14 +275,18 @@ export interface HostBridgeApi {
   /** Opens one of a fixed list of help pages in the default browser (by id, never an address). */
   openExternalLink(id: ExternalLinkId): Promise<void>;
   getConfig(): Promise<AppConfig>;
-  /** The fixed list of API and LiveKit addresses, the saved choice and the build's own environment. */
+  /** The built-in server, the servers the user added, the selected one and the one in use. */
   getEnvironmentState(): Promise<EnvironmentState>;
-  /** Saves the choice by id (rejected if an address is not set). Applies at the next start. */
+  /** Saves the selected server (by id; one server for the API and LiveKit). Applies at the next start. */
   setEnvironmentSelection(selection: EnvironmentSelection): Promise<SetEnvironmentSelectionResult>;
   /** Asks the health API of a typed address (name or IP, optional :port) if it answers. */
   checkServerAddress(address: string): Promise<CheckServerAddressResult>;
-  /** Saves (after a fresh health check) or clears (null) the user's own address. Applies at the next start. */
-  setServerAddress(address: string | null): Promise<SetEnvironmentSelectionResult>;
+  /** Asks the health API of the built-in or a saved server (by id) if it answers. */
+  checkServer(serverId: string): Promise<CheckServerAddressResult>;
+  /** Saves a server address (checked first unless `force`). Returns the new list. */
+  addServer(address: string, force: boolean): Promise<ServerListResult>;
+  /** Removes a saved server (the selection falls back to the built-in one). Returns the new list. */
+  removeServer(serverId: string): Promise<ServerListResult>;
   /** Restarts the app (relaunch, then quit). */
   restartApp(): Promise<void>;
   /** Hides or shows this window in screen capture. Resolves the state now in effect. */

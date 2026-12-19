@@ -132,6 +132,7 @@
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     color-scheme: dark;
+    overflow-x: hidden; /* never a sideways scrollbar anywhere */
   }
 
   body {

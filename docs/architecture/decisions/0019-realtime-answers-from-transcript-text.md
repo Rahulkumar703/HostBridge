@@ -2,6 +2,7 @@
 
 Status: Proposed 2026-12-06 (spec approved by you; not built)
 Date: 2026-12-06
+Update: the decision that the page never reads the context back, and the context limits, are changed by ADR-0022.
 Relates to: ADR-0016 and ADR-0018 (subtitles and the key manager), ADR-0006 (capture exclusion). Spec: `docs/product/REALTIME_ANSWERS.md`.
 
 ## Context

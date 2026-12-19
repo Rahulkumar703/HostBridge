@@ -70,6 +70,9 @@ describe('cloud subtitle settings', () => {
   it('adds a key with a name, then clears the fields (the page keeps no key)', async () => {
     const { api } = setup(base);
     await screen.findByLabelText(/On this PC/);
+    expect(screen.queryByLabelText('API key')).toBeNull(); // no always-visible inputs
+    fireEvent.click(screen.getByRole('button', { name: 'Add a key' }));
+    expect(screen.getByRole('dialog', { name: 'Add an AssemblyAI key' })).toBeTruthy();
     const add = screen.getByRole('button', { name: 'Add key' }) as HTMLButtonElement;
     expect(add.disabled).toBe(true);
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Test key' } });
@@ -78,8 +81,9 @@ describe('cloud subtitle settings', () => {
     fireEvent.change(secret, { target: { value: 'k'.repeat(32) } });
     await act(async () => fireEvent.click(add));
     expect(api.addKey).toHaveBeenCalledWith('Test key', 'k'.repeat(32));
-    expect(secret.value).toBe('');
-    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('');
+    // The dialog closes and takes the typed key with it: the page keeps nothing.
+    expect(screen.queryByRole('dialog', { name: 'Add an AssemblyAI key' })).toBeNull();
+    expect(screen.queryByLabelText('API key')).toBeNull();
   });
 
   it('shows only the label, the last four characters, state and local usage', async () => {
@@ -98,7 +102,7 @@ describe('cloud subtitle settings', () => {
     });
     const main = screen.getByLabelText('Key Main');
     expect(main.textContent).toContain('abcd');
-    expect(main.textContent).toContain('in use now');
+    expect(main.textContent).toContain('In use now');
     expect(main.textContent).toContain('1 h 0 min');
     expect(main.textContent).toContain('≈ $0.45');
     expect(main.textContent).toContain('Speech');
@@ -177,23 +181,22 @@ describe('cloud subtitle settings', () => {
   it('blocks adding when the PC cannot encrypt, and shows an error when saving fails', async () => {
     const t = setup({ ...base, encryptionAvailable: false });
     await screen.findByLabelText(/On this PC/);
-    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'x' } });
-    fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'k'.repeat(32) } });
-    expect((screen.getByRole('button', { name: 'Add key' }) as HTMLButtonElement).disabled).toBe(
+    expect((screen.getByRole('button', { name: 'Add a key' }) as HTMLButtonElement).disabled).toBe(
       true,
     );
     expect(screen.getByText(/cannot store secrets safely/)).toBeTruthy();
+    expect(t.api.addKey).not.toHaveBeenCalled();
     cleanup();
     const ok = setup(base);
     ok.api.addKey.mockRejectedValueOnce(new Error('boom: SECRET'));
     await screen.findByLabelText(/On this PC/);
+    fireEvent.click(screen.getByRole('button', { name: 'Add a key' }));
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'x' } });
     fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'k'.repeat(32) } });
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Add key' })));
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('Could not save the key');
     expect(alert.textContent).not.toContain('SECRET');
-    expect(t.api.addKey).not.toHaveBeenCalled();
   });
 
   it('formats durations', () => {

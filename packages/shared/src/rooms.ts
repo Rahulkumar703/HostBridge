@@ -55,6 +55,27 @@ export type LockRoomRequest = z.infer<typeof lockRoomRequestSchema>;
 export const chatClosedRequestSchema = z.strictObject({ closed: z.boolean() });
 export type ChatClosedRequest = z.infer<typeof chatClosedRequestSchema>;
 
+/**
+ * Body of POST /rooms/:code/microphone (owner only). `allowed: false` mutes the microphone of the
+ * person (or of everyone but the owner) and forbids publishing one until allowed again. Allowing
+ * only gives the right back: it never switches a microphone on (privacy).
+ */
+export const microphoneRequestSchema = z.strictObject({
+  identity: identitySchema.optional(),
+  allowed: z.boolean(),
+});
+export type MicrophoneRequest = z.infer<typeof microphoneRequestSchema>;
+
+/**
+ * Body of POST /rooms/:code/camera (owner only). `allowed: false` stops the camera of the person
+ * (or of everyone but the owner) and forbids publishing one until allowed again.
+ */
+export const cameraRequestSchema = z.strictObject({
+  identity: identitySchema.optional(),
+  allowed: z.boolean(),
+});
+export type CameraRequest = z.infer<typeof cameraRequestSchema>;
+
 /** Body of POST /rooms/:code/remove (owner only). */
 export const removeParticipantRequestSchema = z.object({ identity: identitySchema });
 export type RemoveParticipantRequest = z.infer<typeof removeParticipantRequestSchema>;

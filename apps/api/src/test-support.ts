@@ -118,6 +118,22 @@ export class FakeLiveKit implements LiveKitGateway {
     return Promise.resolve();
   }
 
+  /** People without microphone or camera rights, as `code/identity`. */
+  readonly noMic = new Set<string>();
+  readonly noCamera = new Set<string>();
+
+  setMicrophonePermission(code: string, identity: string, allowed: boolean): Promise<void> {
+    if (allowed) this.noMic.delete(`${code}/${identity}`);
+    else this.noMic.add(`${code}/${identity}`);
+    return Promise.resolve();
+  }
+
+  setCameraPermission(code: string, identity: string, allowed: boolean): Promise<void> {
+    if (allowed) this.noCamera.delete(`${code}/${identity}`);
+    else this.noCamera.add(`${code}/${identity}`);
+    return Promise.resolve();
+  }
+
   removeParticipant(code: string, identity: string): Promise<void> {
     this.rooms.get(code)?.delete(identity);
     this.removed.push({ code, identity });

@@ -87,6 +87,15 @@ test.describe('several screen shares in one room (up to 4 app instances)', () =>
     await expect(cp.getByRole('button', { name: "Watch Dave's screen" })).toBeVisible({
       timeout: 30_000,
     });
+    // Wake the call controls first and let the layout settle: while they are idle the stage uses
+    // the space under the tiles, and the first movement gives it back (a click that races that
+    // layout change lands on nothing).
+    await cp.mouse.move(400, 300);
+    await expect(cp.getByRole('toolbar', { name: 'Call controls' })).toHaveCSS(
+      'pointer-events',
+      'auto',
+    );
+    await expect(cp.getByTestId('video-row')).toHaveClass(/pb-24/);
     await cp.getByRole('button', { name: "Watch Dave's screen" }).click();
     await expectPlaying(cp, 'Dave');
     await expect(cp.getByLabel('Screen share of Bob')).toHaveCount(0);

@@ -354,8 +354,8 @@ describe('subtitle controls', () => {
       f.text({ sourceId: 'mic:a', seq: 1, text: 'How are you?', final: true });
       f.text({ sourceId: 'share:a', seq: 1, text: 'Movie sound', final: true });
     });
-    expect(screen.getByText(/· microphone/)).toBeTruthy();
-    expect(screen.getByText(/· shared screen/)).toBeTruthy();
+    expect(screen.getByLabelText('Microphone')).toBeTruthy();
+    expect(screen.getByLabelText('Shared screen')).toBeTruthy();
   });
 
   it('shows the speaker name once for consecutive lines and joins partial and final', async () => {
@@ -369,7 +369,7 @@ describe('subtitle controls', () => {
       f.text({ sourceId: 'mic:a', seq: 2, text: 'Hello.', final: true });
       f.text({ sourceId: 'mic:a', seq: 3, text: 'Second one.', final: true });
     });
-    expect(screen.getAllByText(/· microphone/)).toHaveLength(1);
+    expect(screen.getAllByLabelText('Microphone')).toHaveLength(1);
   });
 
   it('starts a new line after a pause, keeping consecutive finals separate', async () => {

@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CheckIcon, TrashIcon } from './Icons';
-import { createPortal } from 'react-dom';
 import type { HistoryApi, SubtitlePrefs } from '@hostbridge/shared';
-import { Dialog } from './ui/Dialog';
+import { ConfirmDialog } from './ui/ConfirmDialog';
 import { Toggle } from './ui/Toggle';
 
 type PrefsApi = Pick<HistoryApi, 'getSubtitlePrefs' | 'setSubtitlePrefs'>;
@@ -102,66 +100,41 @@ export function SubtitleHistoryToggles({ api }: { api: HistoryApi }) {
       </div>
 
       {offering && (
-        <div role="alertdialog" aria-label="Delete saved history too?" className="alert-glass p-3">
-          <p className="mb-2 text-sm">Delete saved history too?</p>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              className="btn btn-danger btn-sm"
-              onClick={() => {
-                setOffering(false);
-                void update({ ...prefs, saveHistory: false }).then(async (ok) => {
-                  if (ok) await api.deleteAll().catch(() => undefined);
-                });
-              }}
-            >
-              <TrashIcon />
-              Delete it
-            </button>
-            <button
-              type="button"
-              className="btn-secondary-glass btn-sm"
-              onClick={() => {
-                setOffering(false);
-                void update({ ...prefs, saveHistory: false });
-              }}
-            >
-              <CheckIcon />
-              Keep it
-            </button>
-          </div>
-        </div>
+        <ConfirmDialog
+          title="Delete saved history too?"
+          tone="danger"
+          confirmLabel="Delete it"
+          cancelLabel="Keep it"
+          onDismiss={() => setOffering(false)}
+          onCancel={() => {
+            setOffering(false);
+            void update({ ...prefs, saveHistory: false });
+          }}
+          onConfirm={() => {
+            setOffering(false);
+            void update({ ...prefs, saveHistory: false }).then(async (ok) => {
+              if (ok) await api.deleteAll().catch(() => undefined);
+            });
+          }}
+        >
+          Saving is turned off. Delete the history already saved on this PC too?
+        </ConfirmDialog>
       )}
 
-      {asking &&
-        createPortal(
-          <Dialog
-            title="Save history on this PC?"
-            closeLabel="Cancel"
-            onClose={() => setAsking(false)}
-            footer={
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={() => {
-                  setAsking(false);
-                  void update({ ...prefs, saveHistory: true, historyNoticeAccepted: true });
-                }}
-              >
-                <CheckIcon />
-                Turn on
-              </button>
-            }
-          >
-            <div className="grid gap-3 text-sm">
-              <p>
-                This stores other people&apos;s words, encrypted, on this PC for rooms you own. It
-                is kept for up to 24 hours and deleted when the room ends.
-              </p>
-            </div>
-          </Dialog>,
-          document.body,
-        )}
+      {asking && (
+        <ConfirmDialog
+          title="Save history on this PC?"
+          confirmLabel="Turn on"
+          onCancel={() => setAsking(false)}
+          onConfirm={() => {
+            setAsking(false);
+            void update({ ...prefs, saveHistory: true, historyNoticeAccepted: true });
+          }}
+        >
+          This stores other people&apos;s words, encrypted, on this PC for rooms you own. It is kept
+          for up to 24 hours and deleted when the room ends.
+        </ConfirmDialog>
+      )}
     </section>
   );
 }

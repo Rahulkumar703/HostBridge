@@ -33,7 +33,7 @@ import { LensFilter } from './ui/LensFilter';
 import { CallSidebar, type SidebarTab } from './CallSidebar';
 import type { ChatSource } from './chatSource';
 import { FitCell } from './FitCell';
-import { isStaged } from './layout';
+import { canPinMore, isStaged, stageColumns } from './layout';
 import { useIdle } from './useIdle';
 import { RemoteAudio, ShareTile, VideoTile } from './VideoTile';
 
@@ -44,10 +44,14 @@ interface CallViewProps {
   participantsOpen: boolean;
   sidebarTab: SidebarTab;
   chat: ChatSource;
-  /** The person pinned to the big tile, if any. */
-  pinnedId: string | null;
-  onPin(participantId: string | null): void;
-  /** Locked view: hovering never brings the buttons, code or share messages back. */
+  /** People pinned to the main area (they share it equally). */
+  pinnedIds: readonly string[];
+  /** Pins this person, or unpins them when already pinned. */
+  onTogglePin(participantId: string): void;
+  /**
+   * Locked view: only the video tiles remain. No control bar, sidebar, room code, notices, pin or
+   * full-window buttons, names or share badges. Pins are kept; unlocking restores everything.
+   */
   locked: boolean;
   /** Told whenever a tile enters or leaves full-window mode (the app shows its status pill). */
   onFullWindowChange?(full: boolean): void;
@@ -63,7 +67,12 @@ interface CallViewProps {
   /** The panel is showing: the floating code pill moves into it, so it never needs its own row. */
   subtitlesShown?: boolean;
   /** Set only for the room's owner: the room switches and the Remove buttons. */
-  owner: { code: string; rooms: RoomsApi; getAccessToken(): Promise<string | null> } | null;
+  owner: {
+    code: string;
+    selfIdentity?: string;
+    rooms: RoomsApi;
+    getAccessToken(): Promise<string | null>;
+  } | null;
   onToggleMicrophone(): void;
   onToggleCamera(): void;
   onStartShare(withAudio: boolean): void;
@@ -94,14 +103,17 @@ const CTL = 'short:h-10 short:w-10';
 /** How long the control bar stays after the last movement (milliseconds). */
 const CONTROLS_HIDE_MS = 3000;
 
+/** How long a short notice (someone started sharing) stays (milliseconds). */
+const NOTICE_MS = 4000;
+
 export function CallView({
   state,
   roomCode,
   participantsOpen,
   sidebarTab,
   chat,
-  pinnedId,
-  onPin,
+  pinnedIds,
+  onTogglePin,
   locked,
   onFullWindowChange,
   subtitleBar,
@@ -130,21 +142,13 @@ export function CallView({
   // Stable identities, so a memoized tile re-renders only when what it shows changes.
   const toggleCam = useStableCallback((id: string) => toggleMax(`cam:${id}`));
   const toggleShareMax = useStableCallback((id: string) => toggleMax(`share:${id}`));
-  const pinStable = useStableCallback((id: string | null) => onPin(id));
+  const pinStable = useStableCallback((id: string) => onTogglePin(id));
   const unwatchStable = useStableCallback((id: string) => onUnwatch(id));
-  const removeStable = useStableCallback((id: string) => {
-    if (!owner) return;
-    void (async () => {
-      try {
-        const token = await owner.getAccessToken();
-        if (!token) throw new Error('signed out');
-        await owner.rooms.removeParticipant(owner.code, id, token);
-      } catch {
-        setNotice('Could not remove that person. Try again.');
-        setTimeout(() => setNotice(null), 6000);
-      }
-    })();
-  });
+
+  // Locking never leaves a tile filling the window (its exit button is hidden while locked).
+  useEffect(() => {
+    if (locked) setMaxKey(null);
+  }, [locked]);
 
   useEffect(() => {
     if (!maxKey) return;
@@ -187,10 +191,11 @@ export function CallView({
   }, [lostCount]);
 
   const { active: awake, wake } = useIdle(CONTROLS_HIDE_MS);
-  const active = awake && !locked;
-  // Locked view or a full-window tile: the interaction chrome (control bar, code pill) is hidden
+  const active = awake;
+  // A full-window tile: the interaction chrome (control bar, code pill) is hidden
   // with display:none (so it is unreachable by keyboard) and reserves no space.
-  const chromeHidden = locked || maxKey !== null;
+  // Locked: the same chrome is hidden too, plus the sidebar, notices and every tile button.
+  const chromeHidden = maxKey !== null || locked;
   const tileFull = maxKey !== null;
   useEffect(() => {
     onFullWindowChange?.(tileFull);
@@ -198,13 +203,15 @@ export function CallView({
   }, [tileFull, onFullWindowChange]);
   const sharers = remote.filter((participant) => participant.shareAvailable);
   const watched = sharers.filter((participant) => participant.shareTrack);
-  const pinned = state.participants.find((participant) => participant.id === pinnedId) ?? null;
-  const staged = isStaged(state, pinned?.id ?? null);
+  const pinnedList = pinnedIds
+    .map((id) => state.participants.find((participant) => participant.id === id))
+    .filter((participant): participant is ParticipantView => participant !== undefined);
+  const staged = isStaged(state, pinnedIds);
   /** Pinning needs someone to compare with. */
   const canPin = state.participants.length > 1;
-  // A locked view shows no buttons, so no Pin buttons either.
-  const canPinNow = canPin && !locked;
-  const stageCount = watched.length + (pinned ? 1 : 0);
+  const stageCount = watched.length + pinnedList.length;
+  /** The 5th tile in the main area is refused: the Pin buttons of unpinned tiles are disabled. */
+  const pinFull = !canPinMore(stageCount);
 
   /** Click a sharer to show their screen; at the limit the one watched longest makes room. */
   function toggleShare(participant: ParticipantView) {
@@ -255,50 +262,54 @@ export function CallView({
    * The participants sidebar, one for both layouts: small video tiles of everyone except the
    * pinned person, each with a Pin button. It is also the way to pin someone from the grid.
    */
-  const sidebar = participantsOpen ? (
-    <CallSidebar
-      tab={sidebarTab}
-      chat={chat}
-      isOwner={owner !== null}
-      controls={
-        owner ? (
-          <RoomSwitches
-            code={owner.code}
-            rooms={owner.rooms}
-            getAccessToken={owner.getAccessToken}
-            chat={chat}
-          />
-        ) : null
-      }
-      onTabChange={onSidebarTabChange}
-      roomCode={codePill(
-        'w-full justify-between gap-1.5 px-3 whitespace-nowrap [&_.font-mono]:tracking-wide',
-      )}
-      // Built only while the people tab shows, so no tile decodes video behind the chat.
-      people={
-        sidebarTab === 'people'
-          ? state.participants
-              .filter((participant) => participant.id !== pinned?.id)
-              .map((participant) => (
-                <VideoTile
-                  key={participant.id}
-                  participant={participant}
-                  compact
-                  maximized={maxKey === `cam:${participant.id}`}
-                  onToggleMaximize={toggleCam}
-                  canShare={participant.shareAvailable && !participant.isLocal}
-                  onToggleShare={toggleShareStable}
-                  canPin={canPin}
-                  pinned={participant.id === pinned?.id}
-                  onPin={pinStable}
-                  subtitlesOn={subtitleIds.includes(participant.id)}
-                  onRemove={owner ? removeStable : undefined}
-                />
-              ))
-          : null
-      }
-    />
-  ) : null;
+  const sidebar =
+    participantsOpen && !locked ? (
+      <CallSidebar
+        tab={sidebarTab}
+        chat={chat}
+        isOwner={owner !== null}
+        // The Admin tab exists for the host only; it mounts (and loads) only while it shows.
+        admin={
+          owner ? (
+            <RoomSwitches
+              code={owner.code}
+              rooms={owner.rooms}
+              getAccessToken={owner.getAccessToken}
+              selfIdentity={owner.selfIdentity}
+              chat={chat}
+            />
+          ) : undefined
+        }
+        onTabChange={onSidebarTabChange}
+        roomCode={codePill(
+          'w-full justify-between gap-1.5 px-3 whitespace-nowrap [&_.font-mono]:tracking-wide',
+        )}
+        // Built only while the people tab shows, so no tile decodes video behind the chat.
+        people={
+          sidebarTab === 'people'
+            ? state.participants
+                .filter((participant) => !pinnedIds.includes(participant.id))
+                .map((participant) => (
+                  <VideoTile
+                    key={participant.id}
+                    participant={participant}
+                    compact
+                    maximized={maxKey === `cam:${participant.id}`}
+                    onToggleMaximize={toggleCam}
+                    canShare={participant.shareAvailable && !participant.isLocal}
+                    onToggleShare={toggleShareStable}
+                    canPin={canPin}
+                    pinDisabled={pinFull}
+                    pinned={false}
+                    onPin={pinStable}
+                    hideLabel={locked}
+                    subtitlesOn={subtitleIds.includes(participant.id)}
+                  />
+                ))
+            : null
+        }
+      />
+    ) : null;
 
   // A short info line when someone starts sharing (instead of a standing "Watch" prompt).
   const [notice, setNotice] = useState<string | null>(null);
@@ -307,17 +318,21 @@ export function CallView({
     const now = new Set(sharers.map((participant) => participant.id));
     const started = sharers.find((participant) => !knownSharers.current.has(participant.id));
     knownSharers.current = now;
-    if (!started) return;
-    setNotice(`${started.name} started sharing their screen`);
-    const timer = setTimeout(() => setNotice(null), 6000);
+    if (started) setNotice(`${started.name} started sharing their screen`);
+    // `sharers` is a new array every render; the participant list is what really changes.
+  }, [state.participants]);
+  // One timer per shown notice; it is cleared when the notice changes or the view closes.
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), NOTICE_MS);
     return () => clearTimeout(timer);
-  }, [sharers]);
+  }, [notice]);
   const count = state.participants.length;
   // The floating control bar floats over the bottom edge: room is kept only while it shows.
   const rowPad = active && !subtitlesShown && !chromeHidden ? 'pb-24 short:pb-[4.5rem]' : '';
   // Subtitles stretched over the whole call area: the tiles and sidebar are hidden (display:none),
   // not unmounted, so every subscription and the RemoteAudio elements keep running.
-  const rowHide = subsFull && subtitlesShown ? 'hidden' : '';
+  const rowHide = subsFull && subtitlesShown && !locked ? 'hidden' : '';
   // The room code floats in the control bar's row (bottom right). On a narrow window the bar moves
   // left to leave it room, so they never overlap and the code stays in the same row.
   const codeFloating = !participantsOpen && !subtitlesShown && !chromeHidden;
@@ -325,8 +340,8 @@ export function CallView({
   return (
     <section
       aria-label="Call"
-      onPointerMove={locked ? undefined : wake}
-      onPointerDown={locked ? undefined : wake}
+      onPointerMove={wake}
+      onPointerDown={wake}
       onKeyDown={wake}
       className="relative flex min-h-0 flex-1 flex-col"
     >
@@ -386,8 +401,10 @@ export function CallView({
           className={`relative flex min-h-0 flex-1 items-stretch gap-3 ${rowPad} ${rowHide}`}
         >
           <div
-            aria-label={watched.length === 0 && pinned ? 'Pinned person' : 'Pinned screen'}
-            className={`grid min-h-0 min-w-0 flex-1 auto-rows-fr gap-3 ${columns(stageCount || 1)}`}
+            aria-label={
+              watched.length === 0 && pinnedList.length > 0 ? 'Pinned person' : 'Pinned screen'
+            }
+            className={`grid min-h-0 min-w-0 flex-1 auto-rows-fr gap-3 ${stageColumns(stageCount || 1)}`}
           >
             {watched.map((participant) => (
               <FitCell fill key={participant.id}>
@@ -395,29 +412,30 @@ export function CallView({
                   participant={participant}
                   onUnwatch={unwatchStable}
                   showControls={active}
+                  quiet={locked}
                   muted={soundMuted}
                   maximized={maxKey === `share:${participant.id}`}
                   onToggleMaximize={toggleShareMax}
                 />
               </FitCell>
             ))}
-            {pinned && (
-              <FitCell fill>
+            {pinnedList.map((pinned) => (
+              <FitCell fill key={pinned.id}>
                 <VideoTile
                   participant={pinned}
                   maximized={maxKey === `cam:${pinned.id}`}
                   onToggleMaximize={toggleCam}
                   canShare={pinned.shareAvailable && !pinned.isLocal}
                   onToggleShare={toggleShareStable}
-                  canPin={canPinNow}
+                  canPin={canPin}
                   pinned
                   onPin={pinStable}
                   hideLabel={locked}
                   subtitlesOn={subtitleIds.includes(pinned.id)}
                 />
               </FitCell>
-            )}
-            {state.sharing && watched.length === 0 && !pinned && (
+            ))}
+            {state.sharing && watched.length === 0 && pinnedList.length === 0 && (
               // Bottom padding reserves the floating control bar's height, so the button always clears it.
               <div
                 data-testid="own-share-card"
@@ -452,8 +470,9 @@ export function CallView({
                   onToggleMaximize={toggleCam}
                   canShare={participant.shareAvailable && !participant.isLocal}
                   onToggleShare={toggleShareStable}
-                  canPin={canPinNow}
-                  pinned={participant.id === pinned?.id}
+                  canPin={canPin}
+                  pinDisabled={pinFull}
+                  pinned={false}
                   onPin={pinStable}
                   hideLabel={locked}
                   subtitlesOn={subtitleIds.includes(participant.id)}
@@ -464,13 +483,16 @@ export function CallView({
           {sidebar}
         </div>
       )}
-      {subtitleBar?.(
-        !participantsOpen && subtitlesShown
-          ? codePill('shrink-0 gap-1.5 px-2 py-0.5 text-xs [&_.font-mono]:tracking-wide')
-          : null,
-        active,
-        setSubsFull,
-      )}
+      {/* Locked: the subtitle panel is hidden (not unmounted), so subtitles keep running. */}
+      <div className={locked ? 'hidden' : 'contents'}>
+        {subtitleBar?.(
+          !participantsOpen && subtitlesShown
+            ? codePill('shrink-0 gap-1.5 px-2 py-0.5 text-xs [&_.font-mono]:tracking-wide')
+            : null,
+          active,
+          setSubsFull,
+        )}
+      </div>
       {remote.map((participant) => (
         <RemoteAudio key={participant.id} participant={participant} muted={soundMuted} />
       ))}
@@ -489,26 +511,58 @@ export function CallView({
           className={`glass-strong glass-lens flex items-center gap-4 rounded-full px-3 py-2 short:gap-2 short:py-1 ${active ? 'pointer-events-auto' : 'pointer-events-none focus-within:pointer-events-auto'}`}
         >
           <div className="flex items-center gap-2">
-            <Tooltip id="tip-mic" label={state.micEnabled ? 'Mic on' : 'Mic off'}>
+            <Tooltip
+              id="tip-mic"
+              label={
+                !state.micAllowed
+                  ? 'The host turned microphones off'
+                  : state.micEnabled
+                    ? 'Mic on'
+                    : 'Mic off'
+              }
+            >
               <button
                 type="button"
                 onClick={onToggleMicrophone}
+                disabled={!state.micAllowed}
                 aria-pressed={state.micEnabled}
-                aria-label={state.micEnabled ? 'Turn microphone off' : 'Turn microphone on'}
+                aria-label={
+                  !state.micAllowed
+                    ? 'Microphone off, the host turned microphones off'
+                    : state.micEnabled
+                      ? 'Turn microphone off'
+                      : 'Turn microphone on'
+                }
                 aria-describedby="tip-mic"
-                className={`${state.micEnabled ? 'ctl-glass-on' : 'ctl-glass'} ${CTL}`}
+                className={`${state.micEnabled ? 'ctl-glass-on' : 'ctl-glass'} ${CTL} disabled:cursor-not-allowed disabled:opacity-50`}
               >
                 <MicIcon off={!state.micEnabled} />
               </button>
             </Tooltip>
-            <Tooltip id="tip-cam" label={state.cameraEnabled ? 'Camera on' : 'Camera off'}>
+            <Tooltip
+              id="tip-cam"
+              label={
+                !state.cameraAllowed
+                  ? 'The host turned cameras off'
+                  : state.cameraEnabled
+                    ? 'Camera on'
+                    : 'Camera off'
+              }
+            >
               <button
                 type="button"
                 onClick={onToggleCamera}
+                disabled={!state.cameraAllowed}
                 aria-pressed={state.cameraEnabled}
-                aria-label={state.cameraEnabled ? 'Turn camera off' : 'Turn camera on'}
+                aria-label={
+                  !state.cameraAllowed
+                    ? 'Camera off, the host turned cameras off'
+                    : state.cameraEnabled
+                      ? 'Turn camera off'
+                      : 'Turn camera on'
+                }
                 aria-describedby="tip-cam"
-                className={`${state.cameraEnabled ? 'ctl-glass-on' : 'ctl-glass'} ${CTL}`}
+                className={`${state.cameraEnabled ? 'ctl-glass-on' : 'ctl-glass'} ${CTL} disabled:cursor-not-allowed disabled:opacity-50`}
               >
                 <CameraIcon off={!state.cameraEnabled} />
               </button>

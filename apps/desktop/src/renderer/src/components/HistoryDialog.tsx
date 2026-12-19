@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { HistoryEntry, HistorySessionSummary } from '@hostbridge/shared';
+import { ConfirmDialog } from './ui/ConfirmDialog';
 import { Dialog } from './ui/Dialog';
-import { Skeleton } from './ui/Skeleton';
+import { MeetingLinesSkeleton } from './skeletons/RoomSkeletons';
 import { IconButton } from './IconButton';
 import {
-  CheckIcon,
-  CloseIcon,
   CopyIcon,
   DownloadIcon,
   MicIcon,
@@ -186,39 +185,32 @@ export function HistoryDialog({
           >
             <DownloadIcon />
           </IconButton>
-          {confirming ? (
-            <div
-              role="alertdialog"
-              aria-label="Delete this meeting?"
-              className="flex items-center gap-1"
-            >
-              <span className="text-xs">Delete this meeting?</span>
-              <IconButton
-                label="Yes, delete this meeting"
-                tone="danger"
-                disabled={busy}
-                onClick={() =>
-                  void run(async () => {
-                    await api.delete(code, meeting.session);
-                    onDeleted();
-                  }, 'Could not delete the meeting. Try again.')
-                }
-              >
-                <CheckIcon />
-              </IconButton>
-              <IconButton label="Keep it" onClick={() => setConfirming(false)}>
-                <CloseIcon />
-              </IconButton>
-            </div>
-          ) : (
-            <IconButton
-              label="Delete this meeting"
+          <IconButton
+            label="Delete this meeting"
+            tone="danger"
+            disabled={busy}
+            onClick={() => setConfirming(true)}
+          >
+            <TrashIcon />
+          </IconButton>
+          {confirming && (
+            <ConfirmDialog
+              title="Delete this meeting?"
               tone="danger"
-              disabled={busy}
-              onClick={() => setConfirming(true)}
+              busy={busy}
+              confirmLabel="Yes, delete this meeting"
+              cancelLabel="Keep it"
+              onCancel={() => setConfirming(false)}
+              onConfirm={() => {
+                setConfirming(false);
+                void run(async () => {
+                  await api.delete(code, meeting.session);
+                  onDeleted();
+                }, 'Could not delete the meeting. Try again.');
+              }}
             >
-              <TrashIcon />
-            </IconButton>
+              This meeting&apos;s saved lines are deleted from this PC.
+            </ConfirmDialog>
           )}
         </div>
         <p className="text-xs text-muted">The exported file is not encrypted.</p>
@@ -230,9 +222,7 @@ export function HistoryDialog({
             {failed}
           </p>
         )}
-        {entries === null && !failed && (
-          <Skeleton label="Loading meeting" rows={3} rowClass="h-8" />
-        )}
+        {entries === null && !failed && <MeetingLinesSkeleton label="Loading meeting" />}
         {entries &&
           (shown.length === 0 ? (
             <p className="text-sm text-muted">

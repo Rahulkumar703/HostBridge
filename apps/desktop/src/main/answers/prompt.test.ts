@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { ANSWER_CONTEXT_LIMITS, EMPTY_ANSWER_CONTEXT } from '@hostbridge/shared';
+import {
+  ANSWER_CONTEXT_LIMITS,
+  DEFAULT_ANSWER_INSTRUCTIONS,
+  EMPTY_ANSWER_CONTEXT,
+} from '@hostbridge/shared';
 import {
   buildPrompt,
   HISTORY_MAX_CHARS,
   HISTORY_MAX_PAIRS,
   QUESTION_MAX_CHARS,
   selectHistory,
+  TRIM_MARKER,
   type HistoryItem,
 } from './prompt';
 
@@ -40,21 +45,80 @@ describe('buildPrompt', () => {
     ]);
   });
 
-  it('enforces the character caps per field', () => {
-    const big = 'x'.repeat(20_000);
+  it('enforces the character cap of each field before trimming', () => {
+    const big = 'Z'.repeat(30_000);
     const { system } = buildPrompt({
-      context: { introduction: big, resume: big, project: big, instructions: big },
+      context: { introduction: big, resume: '', project: '', instructions: big },
       history: [],
       question: 'Q?',
     });
-    const total = Object.values(ANSWER_CONTEXT_LIMITS).reduce((a, b) => a + b, 0);
-    const xs = system.match(/x/g)?.length ?? 0;
-    expect(xs).toBe(total);
+    const xs = system.match(/Z/g)?.length ?? 0;
+    expect(xs).toBe(ANSWER_CONTEXT_LIMITS.introduction + ANSWER_CONTEXT_LIMITS.instructions);
+  });
+
+  it('uses the default instructions when the stored ones are empty', () => {
+    const { system } = buildPrompt({
+      context: { ...context, instructions: '' },
+      history: [],
+      question: 'Q?',
+    });
+    expect(system).toContain(DEFAULT_ANSWER_INSTRUCTIONS);
+  });
+
+  it('replaces the default with a stored value exactly', () => {
+    const { system } = buildPrompt({ context, history: [], question: 'Q?' });
+    expect(system).toContain('## Behavior instructions\nCUSTOM-TEXT\n\n## Introduction');
+    expect(system).not.toContain(DEFAULT_ANSWER_INSTRUCTIONS);
+  });
+
+  it('always carries the fixed introduction rule, with or without an introduction', () => {
+    for (const introduction of ['INTRO-TEXT', '']) {
+      const { system } = buildPrompt({
+        context: { ...context, introduction },
+        history: [],
+        question: 'Q?',
+      });
+      expect(system).toContain('Introduction rule:');
+      expect(system).toContain('has not been set up yet');
+    }
+    const none = buildPrompt({ context: EMPTY_ANSWER_CONTEXT, history: [], question: 'Q?' });
+    expect(none.system).not.toContain('## Introduction');
+  });
+
+  it('trims the longer of resume and project to the budget and keeps the introduction whole', () => {
+    const intro = 'I'.repeat(ANSWER_CONTEXT_LIMITS.introduction);
+    const prompt = buildPrompt({
+      context: {
+        introduction: intro,
+        resume: 'r'.repeat(20_000),
+        project: 'p'.repeat(5_000),
+        instructions: '',
+      },
+      history: [],
+      question: 'Q?',
+    });
+    expect(prompt.system).toContain(intro);
+    expect(prompt.system).toContain(TRIM_MARKER);
+    const body = (prompt.system.match(/[rp]/g) ?? []).length;
+    expect(prompt.trimmed).toEqual({
+      resume: { from: 20_000, to: expect.any(Number) as number },
+      project: { from: 5_000, to: expect.any(Number) as number },
+    });
+    expect(prompt.trimmed?.resume.to).toBeGreaterThan(prompt.trimmed?.project.to ?? 0);
+    expect(body).toBeGreaterThan(0);
+  });
+
+  it('does not trim within the budget', () => {
+    const prompt = buildPrompt({ context, history: [], question: 'Q?' });
+    expect(prompt.trimmed).toBeUndefined();
+    expect(prompt.system).not.toContain(TRIM_MARKER);
   });
 
   it('skips empty sections', () => {
     const { system } = buildPrompt({ context: EMPTY_ANSWER_CONTEXT, history: [], question: 'Q?' });
-    expect(system).not.toContain('## ');
+    expect(system).not.toContain('## Introduction');
+    expect(system).not.toContain('## Resume');
+    expect(system).not.toContain('## Project');
   });
 
   it('keeps the end of a very long question', () => {

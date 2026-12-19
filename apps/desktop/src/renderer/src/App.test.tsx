@@ -26,7 +26,9 @@ import * as tone from './realtime/reconnectTone';
 const IDLE: CallState = {
   status: 'idle',
   micEnabled: false,
+  micAllowed: true,
   cameraEnabled: false,
+  cameraAllowed: true,
   sharing: false,
   watching: [],
   participants: [],
@@ -136,6 +138,8 @@ function fakeRooms(): RoomsApi & { [K in keyof RoomsApi]: ReturnType<typeof vi.f
     getRoomState: vi.fn(async () => ({ locked: false, chatClosed: false })),
     setRoomLocked: vi.fn(async () => undefined),
     setChatClosed: vi.fn(async () => undefined),
+    setMicrophoneAllowed: vi.fn(async () => undefined),
+    setCameraAllowed: vi.fn(async () => undefined),
   };
 }
 
@@ -178,6 +182,7 @@ function setBridge(overrides: Partial<HostBridgeApi> = {}): void {
         providerOrder: ['gemini' as const, 'groq' as const],
       }),
       setSettings: async () => undefined,
+      getContext: async () => ({ introduction: '', resume: '', project: '', instructions: '' }),
       getContextLengths: async () => ({ introduction: 0, resume: 0, project: 0, instructions: 0 }),
       setContext: async () => undefined,
       getKeys: async () => [],
@@ -241,24 +246,21 @@ function setBridge(overrides: Partial<HostBridgeApi> = {}): void {
     onWindowVisibility: () => () => undefined,
     getConfig: async () => ({ apiUrl: 'http://127.0.0.1:8787', livekitUrl: 'ws://127.0.0.1:7880' }),
     getEnvironmentState: async () => ({
-      choices: [
-        {
-          id: 'dev' as const,
-          label: 'Local (dev)',
-          apiUrl: 'http://127.0.0.1:8787',
-          livekitUrl: 'ws://127.0.0.1:7880',
-          selectable: true,
-        },
-      ],
-      selection: { apiId: 'dev' as const, livekitId: 'dev' as const },
-      active: { apiId: 'dev' as const, livekitId: 'dev' as const },
-      buildEnv: 'dev' as const,
-      customAddress: null,
+      builtin: {
+        env: 'dev' as const,
+        apiUrl: 'http://127.0.0.1:8787',
+        livekitUrl: 'ws://127.0.0.1:7880',
+      },
+      servers: [],
+      selection: { serverId: 'builtin' },
+      active: { serverId: 'builtin' },
       customAllowed: false,
     }),
     setEnvironmentSelection: async () => ({ restartRequired: true as const }),
     checkServerAddress: async () => ({ reachable: true }),
-    setServerAddress: async () => ({ restartRequired: true as const }),
+    checkServer: async () => ({ reachable: true }),
+    addServer: async () => ({ servers: [], selection: { serverId: 'builtin' } }),
+    removeServer: async () => ({ servers: [], selection: { serverId: 'builtin' } }),
     restartApp: async () => undefined,
     login: async () => ({ status: 'failed' as const, httpStatus: 0 }),
     register: async () => ({ status: 'failed' as const, httpStatus: 0 }),
@@ -427,7 +429,8 @@ describe('App shell', () => {
     const dialog = screen.getByRole('dialog', { name: 'Settings' });
     fireEvent.mouseDown(screen.getByRole('tabpanel'));
     expect(screen.queryByRole('dialog', { name: 'Settings' })).toBe(dialog);
-    fireEvent.mouseDown(dialog);
+    // The dimmed backdrop is the card's parent (dialog > glass panel > backdrop).
+    fireEvent.mouseDown(dialog.parentElement!.parentElement!);
     expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull();
   });
 
@@ -656,38 +659,35 @@ describe('call screen', () => {
     expect(screen.getByText('Sam')).toBeTruthy();
   });
 
-  it('hides the control bar without reserving space while locked, and Escape unlocks', () => {
+  it('lock leaves only the tiles and an unlock button; unlocking restores everything', () => {
     renderApp();
     session.set(inCall());
-    const bar = screen.getByTestId('control-bar');
-    expect(bar.hidden).toBe(false);
-
     fireEvent.click(screen.getByRole('button', { name: 'Lock view' }));
-    expect(bar.hidden).toBe(true);
-    expect(bar.className).toContain('hidden');
-    expect(bar.className).not.toContain('flex ');
+    expect(screen.getByTestId('control-bar').hidden).toBe(true);
     expect(screen.queryByRole('button', { name: 'Leave' })).toBeNull();
-
-    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(document.querySelector('header')!.hidden).toBe(true);
+    expect(screen.queryByRole('button', { name: /^(Pin|Unpin) / })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Full window' })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: /^Show participants|^Hide participants/ }),
+    ).toBeNull();
+    expect(screen.getByLabelText('Video of Sam')).toBeTruthy();
+    expect(screen.getByLabelText('Your video, Rahul')).toBeTruthy();
+    // The live mic indicator stays; the unlock button is reachable.
+    expect(screen.getByTestId('locked-pill')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock view' }));
     expect(screen.getByTestId('control-bar').hidden).toBe(false);
     expect(screen.getByRole('button', { name: 'Leave' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Pin Sam' })).toBeTruthy();
+    expect(screen.queryByTestId('locked-pill')).toBeNull();
   });
 
-  it('hides the header while locked, keeps a pill with Unlock and live indicators, and restores it', () => {
+  it('Escape unlocks the view', () => {
     renderApp();
     session.set(inCall());
-    expect(screen.queryByTestId('locked-pill')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Lock view' }));
-
-    expect(document.querySelector('header')!.hidden).toBe(true);
-    const pill = screen.getByTestId('locked-pill');
-    expect(pill.querySelector('button')?.getAttribute('aria-label')).toBe('Unlock view');
-    expect(screen.getByRole('button', { name: 'Minimize window' })).toBeTruthy();
-    expect(screen.getByLabelText('Microphone is on')).toBeTruthy();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Unlock view' }));
-    expect(screen.queryByTestId('locked-pill')).toBeNull();
-    expect(document.querySelector('header')!.hidden).toBe(false);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.getByRole('button', { name: 'Lock view' })).toBeTruthy();
   });
 
   it('hides the control bar while a tile fills the window and restores it on exit', () => {
@@ -1042,15 +1042,17 @@ describe('call screen', () => {
     expect((screen.getByLabelText('Message everyone') as HTMLTextAreaElement).value).toBe('👍');
   });
 
-  it('keeps the composer available while the view is locked', () => {
+  it('hides the sidebar while the view is locked and shows it again when unlocked', () => {
     renderApp();
     session.set(inCall());
     session.chat.set({ unread: 2 });
     fireEvent.click(screen.getByRole('button', { name: 'Chat, 2 unread' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Lock view' }));
-    expect(screen.getByRole('log')).toBeTruthy();
     expect(screen.getByLabelText('Message everyone')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Add emoji' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Lock view' }));
+    expect(screen.queryByRole('log')).toBeNull();
+    expect(screen.queryByLabelText('Message everyone')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock view' }));
+    expect(screen.getByLabelText('Message everyone')).toBeTruthy();
   });
 
   it('puts the capture indicator first in the header icon group', async () => {
@@ -1062,7 +1064,7 @@ describe('call screen', () => {
     expect(buttons[0]?.getAttribute('aria-label')).toMatch(/screen share/);
   });
 
-  it('hides the stage Pin button while the view is locked, keeps the sidebar ones, and the pin stays', () => {
+  it('hides the Pin buttons but keeps the pin while the view is locked', () => {
     renderApp();
     session.set(inCall());
     fireEvent.click(screen.getByRole('button', { name: 'Pin Sam' }));
@@ -1070,11 +1072,97 @@ describe('call screen', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Lock view' }));
     expect(screen.queryByRole('button', { name: 'Unpin Sam' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Pin Rahul' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Pin Rahul' })).toBeNull();
     expect(screen.getByLabelText('Pinned person')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Unlock view' }));
     expect(screen.getByRole('button', { name: 'Unpin Sam' })).toBeTruthy();
+  });
+
+  describe('lock in every layout', () => {
+    const track = { attach: () => undefined, detach: () => undefined } as AttachableTrack;
+    const sharing = (): Partial<CallState> =>
+      inCall({
+        participants: [
+          person('Rahul', true),
+          { ...person('Sam'), shareAvailable: true, shareTrack: track },
+        ],
+      });
+
+    /** Moves the mouse and focus over the call, as a real user would after locking. */
+    function poke() {
+      const call = screen.getByLabelText('Call');
+      fireEvent.pointerMove(call);
+      fireEvent.pointerDown(call);
+      fireEvent.keyDown(call, { key: 'Shift' });
+      for (const figure of call.querySelectorAll('figure')) {
+        fireEvent.mouseOver(figure);
+        fireEvent.pointerMove(figure);
+        fireEvent.focus(figure);
+      }
+    }
+
+    function expectBare() {
+      poke();
+      expect(screen.getByTestId('control-bar').hidden).toBe(true);
+      expect(screen.queryByRole('toolbar')).toBeNull();
+      expect(screen.queryByRole('complementary')).toBeNull();
+      expect(screen.queryByRole('button', { name: /^(Pin|Unpin) / })).toBeNull();
+      expect(screen.queryByRole('button', { name: /Full window/ })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Stop watching' })).toBeNull();
+      expect(screen.queryByText('Stop watching')).toBeNull();
+      expect(screen.queryByText(/started sharing/)).toBeNull();
+      expect(document.querySelector('figcaption')).toBeNull();
+      expect(document.querySelector('header')!.hidden).toBe(true);
+      expect(screen.getAllByRole('button', { name: 'Unlock view' })).toHaveLength(1);
+    }
+
+    it('no share, sidebar open on people', () => {
+      renderApp();
+      session.set(inCall());
+      fireEvent.click(screen.getByRole('button', { name: /^Show participants/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Lock view' }));
+      expectBare();
+    });
+
+    it('watching a share, with the people strip', () => {
+      renderApp();
+      session.set(sharing());
+      session.set({ participants: sharing().participants! });
+      fireEvent.click(screen.getByRole('button', { name: 'Lock view' }));
+      expectBare();
+      fireEvent.click(screen.getByRole('button', { name: 'Unlock view' }));
+      expect(screen.getByText('Stop watching')).toBeTruthy();
+      expect(screen.getByRole('complementary')).toBeTruthy();
+    });
+
+    it('a pinned person with the chat open, restored on the same tab', () => {
+      renderApp();
+      session.set(inCall());
+      fireEvent.click(screen.getByRole('button', { name: 'Pin Sam' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Lock view' }));
+      expectBare();
+      fireEvent.click(screen.getByRole('button', { name: 'Unlock view' }));
+      expect(screen.getByLabelText('Message everyone')).toBeTruthy();
+    });
+
+    it('a tile filling the window is released by locking', () => {
+      renderApp();
+      session.set(inCall());
+      fireEvent.click(screen.getAllByRole('button', { name: 'Full window' })[0]!);
+      fireEvent.click(screen.getByRole('button', { name: 'Lock view' }));
+      expect(screen.queryByRole('button', { name: 'Exit full window' })).toBeNull();
+      expectBare();
+    });
+
+    it('your own sharing card shows no Stop sharing control bar button', () => {
+      renderApp();
+      session.set(inCall({ sharing: true }));
+      fireEvent.click(screen.getByRole('button', { name: 'Lock view' }));
+      poke();
+      expect(screen.queryByRole('toolbar')).toBeNull();
+    });
   });
 
   it('pins a watched share, keeps people in a strip, and lets the strip collapse', () => {
@@ -1294,6 +1382,41 @@ describe('call screen', () => {
     ).toBe('false');
   });
 
+  it('shows the mic as off when the host muted it, and on again when it is back', () => {
+    renderApp();
+    session.set(inCall({ micEnabled: false }));
+    const off = screen.getByRole('button', { name: 'Turn microphone on' });
+    expect(off.getAttribute('aria-pressed')).toBe('false');
+    session.set({ micEnabled: true });
+    expect(
+      screen.getByRole('button', { name: 'Turn microphone off' }).getAttribute('aria-pressed'),
+    ).toBe('true');
+  });
+
+  it('blocks the camera button while the host has cameras off, and frees it after', () => {
+    renderApp();
+    session.set(inCall({ cameraEnabled: false, cameraAllowed: false }));
+    const blocked = screen.getByRole('button', { name: /the host turned cameras off/i });
+    expect((blocked as HTMLButtonElement).disabled).toBe(true);
+    expect(blocked.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByText('The host turned cameras off')).toBeTruthy();
+    session.set({ cameraAllowed: true });
+    const free = screen.getByRole('button', { name: 'Turn camera on' });
+    expect((free as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('blocks the microphone button while the host has microphones off, and frees it after', () => {
+    renderApp();
+    session.set(inCall({ micEnabled: false, micAllowed: false }));
+    const blocked = screen.getByRole('button', { name: /the host turned microphones off/i });
+    expect((blocked as HTMLButtonElement).disabled).toBe(true);
+    expect(blocked.className).toContain('disabled:opacity-50');
+    expect(screen.getByText('The host turned microphones off')).toBeTruthy();
+    session.set({ micAllowed: true });
+    const free = screen.getByRole('button', { name: 'Turn microphone on' });
+    expect((free as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it('tells you when it is waiting for others, and when it is reconnecting', () => {
     renderApp();
     session.set(inCall({ participants: [person('Rahul', true)] }));
@@ -1334,11 +1457,11 @@ describe('call screen', () => {
     renderApp();
     session.set(inCall({ participants: [person('Rahul', true), person('Sam (you)')] }));
     const own = screen.getByLabelText('Your video, Rahul');
-    expect(own.querySelector('figcaption span')?.textContent).toBe('(you)');
+    expect(within(own).getByText('(you)').tagName).toBe('SPAN');
     // Someone else who calls themselves "Sam (you)" gets no (you) element, and a screen reader
     // hears "Video of ...", never "Your video".
     const other = screen.getByLabelText('Video of Sam (you)');
-    expect(other.querySelector('figcaption span')).toBeNull();
+    expect(within(other).queryByText('(you)')).toBeNull();
     expect(other.getAttribute('aria-label')).not.toMatch(/^Your video/);
   });
 
@@ -1622,50 +1745,111 @@ describe('room owner in the sidebar', () => {
     session.set({ status: 'connected', participants: [OLLY, person('Gus')] });
     fireEvent.click(screen.getByRole('button', { name: /^Show participants/ }));
   }
+  const openAdmin = () =>
+    fireEvent.click(screen.getByRole('button', { name: 'Show admin controls' }));
 
   it('gives the owner room switches and Remove buttons, optimistic with rollback', async () => {
     await enter(true);
-    const lock = screen.getByRole('switch', { name: 'Lock room' });
-    expect(lock.getAttribute('aria-checked')).toBe('false');
-    expect(screen.getByText('Nobody new can join, except you.')).toBeTruthy();
-    expect(screen.getByText('Only you can send messages.')).toBeTruthy();
+    openAdmin();
+    const lock = screen.getByRole('button', { name: 'Lock room' });
+    expect(lock.getAttribute('aria-pressed')).toBe('false');
     fireEvent.click(lock);
-    expect(lock.getAttribute('aria-checked')).toBe('true'); // at once
+    expect(lock.getAttribute('aria-pressed')).toBe('true'); // at once
     await waitFor(() =>
       expect(rooms.setRoomLocked).toHaveBeenCalledWith('ABCDEFGHJK', true, 'access-token'),
     );
 
     rooms.setChatClosed.mockRejectedValueOnce(new ApiError(0, null));
-    const close = screen.getByRole('switch', { name: 'Close chat' });
+    const close = screen.getByRole('button', { name: 'Lock chat' });
     fireEvent.click(close);
-    expect((await screen.findByRole('alert')).textContent).toContain('Could not change that');
-    expect(close.getAttribute('aria-checked')).toBe('false'); // rolled back
+    expect((await screen.findByRole('alert')).textContent).toContain('Could not reach the service');
+    expect(close.getAttribute('aria-pressed')).toBe('false'); // rolled back
   });
 
-  it('removes a person from their tile only after confirming', async () => {
+  it('removes a person from the people list with the Remove icon, after a confirmation', async () => {
     await enter(true);
+    openAdmin();
     expect(screen.queryByRole('button', { name: 'Remove Olly' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Gus' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove Gus from the room' }));
     expect(rooms.removeParticipant).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
-    expect(rooms.removeParticipant).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Gus' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Yes, remove Gus' }));
+    fireEvent.click(
+      within(screen.getByRole('alertdialog', { name: 'Remove Gus from the room?' })).getByRole(
+        'button',
+        {
+          name: 'Remove',
+        },
+      ),
+    );
     await waitFor(() =>
-      expect(rooms.removeParticipant).toHaveBeenCalledWith('ABCDEFGHJK', 'Gus', 'access-token'),
+      expect(rooms.removeParticipant).toHaveBeenCalledWith(
+        'ABCDEFGHJK',
+        OTHER.identity,
+        'access-token',
+      ),
     );
   });
 
-  it('shows none of it to someone who is not the owner, and keeps it while locked', async () => {
+  it('shows none of it to someone who is not the owner, and hides it while locked', async () => {
     await enter(false);
-    expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.queryByRole('button', { name: /admin controls/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Room settings' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Lock room' })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Remove / })).toBeNull();
     cleanup();
     session = new FakeSession();
     await enter(true);
-    expect(screen.getAllByRole('switch')).toHaveLength(2);
+    openAdmin();
+    expect(screen.getByRole('button', { name: 'Lock room' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Lock view' }));
-    expect(screen.getAllByRole('switch')).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: 'Lock room' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock view' }));
+    expect(screen.getByRole('button', { name: 'Lock room' })).toBeTruthy();
+  });
+
+  it('gives the room owner the Admin tab after joining by typing the room code', async () => {
+    auth.state = SIGNED_IN;
+    renderApp();
+    await settle();
+    fireEvent.change(codeInput(), { target: { value: 'ABCDEFGHJK' } });
+    fireEvent.click(joinButton());
+    await waitFor(() => expect(session.join).toHaveBeenCalled());
+    session.set({ status: 'connected', participants: [OLLY, person('Gus')] });
+    fireEvent.click(screen.getByRole('button', { name: /^Show participants/ }));
+    // Not known as the owner yet: no Admin tab.
+    expect(screen.queryByRole('button', { name: 'Show admin controls' })).toBeNull();
+    // The room data names this account as the owner (a signed-in user, not a guest or someone else).
+    session.chat.set({ ownerIdentity: `user:${SIGNED_IN.user?.id}` });
+    expect(await screen.findByRole('button', { name: 'Show admin controls' })).toBeTruthy();
+  });
+
+  it('does not give the Admin tab to a signed-in user who does not own the room', async () => {
+    auth.state = SIGNED_IN;
+    renderApp();
+    await settle();
+    fireEvent.change(codeInput(), { target: { value: 'ABCDEFGHJK' } });
+    fireEvent.click(joinButton());
+    await waitFor(() => expect(session.join).toHaveBeenCalled());
+    session.set({ status: 'connected', participants: [OLLY, person('Gus')] });
+    session.chat.set({ ownerIdentity: 'user:99999999-9999-4999-8999-999999999999' });
+    expect(screen.queryByRole('button', { name: 'Show admin controls' })).toBeNull();
+  });
+
+  it('keeps host actions off the Participants list and puts them in their own Admin tab', async () => {
+    await enter(true);
+    // Participants tab: plain, no host buttons.
+    expect(screen.queryByRole('button', { name: /^Turn off microphone for Gus/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Remove Gus from the room' })).toBeNull();
+    const toggle = screen.getByRole('button', { name: 'Show admin controls' });
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(toggle);
+    expect(
+      screen.getByRole('button', { name: 'Hide admin controls' }).getAttribute('aria-pressed'),
+    ).toBe('true');
+    expect(screen.getByRole('complementary', { name: 'Admin' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Turn off mics' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Remove Gus from the room' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide admin controls' }));
+    expect(screen.queryByRole('complementary', { name: 'Admin' })).toBeNull();
   });
 
   it('disables the composer for guests while the chat is closed, but not for the owner', async () => {

@@ -90,6 +90,6 @@ describe('AnswerEntry', () => {
       />,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Open API settings' }));
-    expect(onOpenSettings).toHaveBeenCalledWith('apis');
+    expect(onOpenSettings).toHaveBeenCalledWith('ai');
   });
 });

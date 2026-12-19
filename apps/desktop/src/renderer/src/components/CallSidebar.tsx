@@ -5,7 +5,7 @@ import { ChatIcon } from './Icons';
 import { GlassPanel } from './ui/GlassPanel';
 import { SegmentedTabs } from './ui/SegmentedTabs';
 
-export type SidebarTab = 'people' | 'chat';
+export type SidebarTab = 'people' | 'chat' | 'admin';
 
 /** The unread count as shown on the badge ('9+' at most). */
 export function unreadLabel(unread: number): string {
@@ -50,8 +50,8 @@ interface CallSidebarProps {
   chat: ChatSource;
   /** The people content (small video tiles). Not mounted while chat shows. */
   people: ReactNode;
-  /** The owner's room switches, at the top of the people view (null for everyone else). */
-  controls: ReactNode;
+  /** Host only: the room controls. The Admin tab exists only when this is given. */
+  admin?: ReactNode;
   isOwner: boolean;
   /** The room code row, shown at the top of the chat view only. */
   roomCode: ReactNode;
@@ -59,17 +59,18 @@ interface CallSidebarProps {
   onTabChange?(tab: SidebarTab): void;
 }
 
-const TABS = [
+const GUEST_TABS = [
   { id: 'people', label: 'People' },
   { id: 'chat', label: 'Chat' },
 ] as const;
+const HOST_TABS = [...GUEST_TABS, { id: 'admin', label: 'Admin' }] as const;
 
 /** The one right sidebar. The header icons choose what it shows (People or Chat). */
 export function CallSidebar({
   tab,
   chat,
   people,
-  controls,
+  admin,
   isOwner,
   roomCode,
   onTabChange,
@@ -77,19 +78,27 @@ export function CallSidebar({
   return (
     <GlassPanel
       as="aside"
-      aria-label={tab === 'chat' ? 'Chat' : 'Participants'}
+      aria-label={tab === 'chat' ? 'Chat' : tab === 'admin' ? 'Admin' : 'Participants'}
       className="flex min-h-0 w-64 shrink-0 flex-col gap-2 p-2"
     >
       {onTabChange && (
         <div className="flex shrink-0 justify-center">
-          <SegmentedTabs label="Side panel" tabs={TABS} value={tab} onChange={onTabChange} />
+          <SegmentedTabs
+            label="Side panel"
+            tabs={admin ? HOST_TABS : GUEST_TABS}
+            value={tab}
+            onChange={onTabChange}
+          />
         </div>
       )}
       {tab === 'chat' ? (
         <ChatPanel chat={chat} header={roomCode} isOwner={isOwner} />
+      ) : tab === 'admin' && admin ? (
+        <div className="-m-1.5 flex min-h-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto p-1.5 [scrollbar-width:none]">
+          {admin}
+        </div>
       ) : (
-        <div className="-m-1.5 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-1.5 [scrollbar-width:none]">
-          {controls}
+        <div className="-m-1.5 flex min-h-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto p-1.5 [scrollbar-width:none]">
           {people}
         </div>
       )}

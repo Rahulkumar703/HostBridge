@@ -5,7 +5,7 @@ import { CloseIcon } from './Icons';
 import { IconButton } from './IconButton';
 import { RoomSwitches } from './RoomSwitches';
 import { HistoryDisclosure } from './HistoryDisclosure';
-import { Skeleton } from './ui/Skeleton';
+import { PeopleRowsSkeleton } from './skeletons/RoomSkeletons';
 
 interface RoomControlsProps {
   code: string;
@@ -50,21 +50,22 @@ export function RoomControls({ code, rooms, getAccessToken }: RoomControlsProps)
 
   return (
     <section aria-label={`Controls for room ${code}`} className="grid gap-3">
-      <RoomSwitches code={code} rooms={rooms} getAccessToken={getAccessToken} />
+      <RoomSwitches code={code} rooms={rooms} getAccessToken={getAccessToken} people={false} />
       <HistoryDisclosure code={code} />
       {failed && (
         <p role="alert" className="alert-glass alert-glass-warn p-3 text-sm">
           Could not update the list or complete that action. Try again.
         </p>
       )}
-      {participants === null && !failed && (
-        <Skeleton label="Loading people" rows={2} rowClass="h-8" />
-      )}
+      {participants === null && !failed && <PeopleRowsSkeleton label="Loading people" />}
       {participants?.length === 0 && (
         <p className="text-sm text-muted">Nobody is in this room yet.</p>
       )}
       {participants && participants.length > 0 && (
-        <ul aria-label="People in the room" className="grid gap-1.5">
+        <ul
+          aria-label="People in the room"
+          className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5"
+        >
           {participants.map((participant) => {
             const name = participant.name || 'Guest';
             return (

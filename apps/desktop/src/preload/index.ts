@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import {
   ANSWER_IPC,
   answerContextLengthsSchema,
+  answerContextSchema,
   answerContextUpdateSchema,
   answerEventSchema,
   answerKeyAddSchema,
@@ -21,7 +22,10 @@ import {
   checkServerAddressResultSchema,
   environmentSelectionSchema,
   environmentStateSchema,
-  setServerAddressPayloadSchema,
+  addServerPayloadSchema,
+  checkServerPayloadSchema,
+  removeServerPayloadSchema,
+  serverListResultSchema,
   setEnvironmentSelectionResultSchema,
   captureSourceIdSchema,
   contentProtectionPayloadSchema,
@@ -238,6 +242,8 @@ const answers: HostBridgeApi['answers'] = {
       answerSetSettingsSchema.parse({ settings, confirmed }),
     );
   },
+  getContext: async () =>
+    answerContextSchema.parse(await ipcRenderer.invoke(ANSWER_IPC.getContext)),
   getContextLengths: async () =>
     answerContextLengthsSchema.parse(await ipcRenderer.invoke(ANSWER_IPC.getContextLengths)),
   setContext: async (context) => {
@@ -357,12 +363,17 @@ const api: HostBridgeApi = {
         checkServerAddressPayloadSchema.parse({ address }),
       ),
     ),
-  setServerAddress: async (address) =>
-    setEnvironmentSelectionResultSchema.parse(
-      await ipcRenderer.invoke(
-        IPC.setServerAddress,
-        setServerAddressPayloadSchema.parse({ address }),
-      ),
+  checkServer: async (serverId) =>
+    checkServerAddressResultSchema.parse(
+      await ipcRenderer.invoke(IPC.checkServer, checkServerPayloadSchema.parse({ serverId })),
+    ),
+  addServer: async (address, force) =>
+    serverListResultSchema.parse(
+      await ipcRenderer.invoke(IPC.addServer, addServerPayloadSchema.parse({ address, force })),
+    ),
+  removeServer: async (serverId) =>
+    serverListResultSchema.parse(
+      await ipcRenderer.invoke(IPC.removeServer, removeServerPayloadSchema.parse({ serverId })),
     ),
   restartApp: async () => {
     await ipcRenderer.invoke(IPC.restartApp);

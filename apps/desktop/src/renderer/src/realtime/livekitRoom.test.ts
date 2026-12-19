@@ -93,7 +93,7 @@ vi.mock('livekit-client', () => {
 });
 
 import { Room } from 'livekit-client';
-import { createLiveKitRoom } from './livekitRoom';
+import { cameraAllowed, createLiveKitRoom, micAllowed } from './livekitRoom';
 
 type MockRoomType = {
   options: Record<string, unknown>;
@@ -454,5 +454,23 @@ describe('createLiveKitRoom', () => {
     await room.setVideoResolution('360p', true);
     expect(mockRoom().localParticipant['setCameraEnabled']).toHaveBeenNthCalledWith(1, false);
     expect(mockRoom().localParticipant['setCameraEnabled']).toHaveBeenNthCalledWith(2, true);
+  });
+});
+
+describe('source permissions', () => {
+  const perm = (canPublish: boolean, canPublishSources: number[]) => ({
+    canPublish,
+    canPublishSources,
+  });
+  it('reads the microphone (2) and camera (1) rights apart', () => {
+    expect(micAllowed(perm(true, [1, 3]))).toBe(false);
+    expect(cameraAllowed(perm(true, [1, 3]))).toBe(true);
+    expect(micAllowed(perm(true, [2, 3]))).toBe(true);
+    expect(cameraAllowed(perm(true, [2, 3]))).toBe(false);
+  });
+  it('treats an empty list or unknown permissions as allowed, and no publishing as blocked', () => {
+    expect(micAllowed(perm(true, []))).toBe(true);
+    expect(micAllowed(undefined)).toBe(true);
+    expect(micAllowed(perm(false, []))).toBe(false);
   });
 });

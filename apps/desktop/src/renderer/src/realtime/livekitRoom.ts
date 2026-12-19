@@ -18,6 +18,7 @@ import {
   type MediaFailureKind,
   type VideoResolution,
   type ParticipantView,
+  type LocalMedia,
   type RoomLike,
   type RoomStatusEvent,
 } from './types';
@@ -36,6 +37,8 @@ const CHANGE_EVENTS = [
   RoomEvent.LocalTrackPublished,
   RoomEvent.LocalTrackUnpublished,
   RoomEvent.ConnectionQualityChanged,
+  // The host can turn cameras or microphones off for you (canPublishSources loses the source).
+  RoomEvent.ParticipantPermissionsChanged,
   // Picks which voices get subtitles (the loudest speakers).
   RoomEvent.ActiveSpeakersChanged,
 ] as const;
@@ -142,6 +145,44 @@ interface SubscribablePublication {
 
 function isShareSource(source: string | undefined): boolean {
   return source === Track.Source.ScreenShare || source === Track.Source.ScreenShareAudio;
+}
+
+/** The protocol's TrackSource values (livekit-server-sdk uses the same enum). */
+const CAMERA_SOURCE = 1;
+const MICROPHONE_SOURCE = 2;
+
+type Permissions = { canPublish: boolean; canPublishSources: readonly number[] } | undefined;
+
+/** An empty canPublishSources list means every source is allowed. */
+function sourceAllowed(permissions: Permissions, source: number): boolean {
+  if (!permissions) return true;
+  if (!permissions.canPublish) return false;
+  const sources = permissions.canPublishSources;
+  return sources.length === 0 || sources.includes(source);
+}
+
+/** The server lets you publish a camera (the host can turn cameras off). */
+export const cameraAllowed = (permissions: Permissions): boolean =>
+  sourceAllowed(permissions, CAMERA_SOURCE);
+
+/** The server lets you publish a microphone (the host can turn microphones off). */
+export const micAllowed = (permissions: Permissions): boolean =>
+  sourceAllowed(permissions, MICROPHONE_SOURCE);
+
+function toLocalMedia(participant: Participant): LocalMedia {
+  const camera = participant.getTrackPublication(Track.Source.Camera);
+  const microphone = participant.getTrackPublication(Track.Source.Microphone);
+  return {
+    // A track whose device ended (unplugged) counts as off even while still published.
+    micEnabled:
+      !!microphone?.track &&
+      !microphone.isMuted &&
+      microphone.track.mediaStreamTrack?.readyState !== 'ended',
+    micAllowed: micAllowed(participant.permissions),
+    cameraEnabled:
+      !!camera?.track && !camera.isMuted && camera.track.mediaStreamTrack?.readyState !== 'ended',
+    cameraAllowed: cameraAllowed(participant.permissions),
+  };
 }
 
 function toView(participant: Participant, isLocal: boolean): ParticipantView {
@@ -381,6 +422,7 @@ export function createLiveKitRoom(): RoomLike {
       guardDevice(`camera ${enabled ? 'on' : 'off'}`, () =>
         room.localParticipant.setCameraEnabled(enabled),
       ),
+    localMedia: () => toLocalMedia(room.localParticipant),
     snapshotParticipants: () => {
       const speakers = room.activeSpeakers.map((speaker) => speaker.identity);
       return [

@@ -84,7 +84,7 @@ export function EmojiPicker({ onPick, disabled = false }: EmojiPickerProps) {
           id={panelId}
           role="group"
           aria-label="Emoji"
-          className="glass-popover emoji-blur absolute right-0 bottom-full z-50 mb-2 grid max-h-[min(18rem,60vh)] w-max max-w-[calc(100vw-1rem)] grid-cols-7 gap-1 overflow-y-auto p-2"
+          className="glass-popover emoji-blur absolute right-0 bottom-full z-50 mb-2 grid max-h-[min(18rem,60vh)] w-max max-w-[calc(100vw-1rem)] grid-cols-7 gap-1 overflow-x-hidden overflow-y-auto p-2"
         >
           {EMOJI.map(([emoji, name]) => (
             <button

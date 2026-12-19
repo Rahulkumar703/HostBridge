@@ -20,9 +20,9 @@ test.describe('room owner controls with real LiveKit', () => {
     await b.page.getByRole('button', { name: 'Join', exact: true }).click();
     await expect(b.page.getByRole('region', { name: 'Call' })).toBeVisible({ timeout: 20_000 });
 
-    // The owner opens Settings > Room controls, sees Bob and removes him.
+    // The owner opens Settings > My rooms (live room controls), sees Bob and removes him.
     await a.page.getByRole('button', { name: /^Signed in as/ }).click();
-    await a.page.getByRole('tab', { name: 'Room controls' }).click();
+    await a.page.getByRole('tab', { name: 'My rooms' }).click();
     const controls = a.page.getByRole('region', { name: 'Room owner controls' });
     await expect(controls.getByText('Bob')).toBeVisible({ timeout: 20_000 });
     await controls.getByRole('button', { name: 'Remove Bob' }).click();
@@ -43,7 +43,7 @@ test.describe('room owner controls with real LiveKit', () => {
     await expect(a.page.getByLabel(/^(Video of |Your video)/)).toHaveCount(2, { timeout: 20_000 });
 
     await a.page.getByRole('button', { name: /^Signed in as/ }).click();
-    await a.page.getByRole('tab', { name: 'Room controls' }).click();
+    await a.page.getByRole('tab', { name: 'My rooms' }).click();
     await a.page.getByRole('button', { name: 'End room' }).click();
     await a.page.getByRole('button', { name: 'Yes, end the room' }).click();
 

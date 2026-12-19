@@ -19,6 +19,20 @@ export interface RoomsApi {
   getRoomState(code: string, accessToken: string): Promise<RoomState>;
   setRoomLocked(code: string, locked: boolean, accessToken: string): Promise<void>;
   setChatClosed(code: string, closed: boolean, accessToken: string): Promise<void>;
+  /** Allow or stop microphones for one person, or for everyone but the owner (owner only). Allowing never switches one on. */
+  setMicrophoneAllowed(
+    code: string,
+    allowed: boolean,
+    accessToken: string,
+    identity?: string,
+  ): Promise<void>;
+  /** Allow or stop cameras for one person, or for everyone but the owner (owner only). */
+  setCameraAllowed(
+    code: string,
+    allowed: boolean,
+    accessToken: string,
+    identity?: string,
+  ): Promise<void>;
 }
 
 export interface RoomState {
@@ -86,6 +100,24 @@ export function createRoomsApi(getApiUrl: () => Promise<string>): RoomsApi {
         path: `/rooms/${encodeURIComponent(code)}/lock`,
         method: 'POST',
         body: { locked },
+        accessToken,
+      });
+    },
+    async setMicrophoneAllowed(code, allowed, accessToken, identity) {
+      await apiRequest({
+        apiUrl: await getApiUrl(),
+        path: `/rooms/${encodeURIComponent(code)}/microphone`,
+        method: 'POST',
+        body: identity ? { identity, allowed } : { allowed },
+        accessToken,
+      });
+    },
+    async setCameraAllowed(code, allowed, accessToken, identity) {
+      await apiRequest({
+        apiUrl: await getApiUrl(),
+        path: `/rooms/${encodeURIComponent(code)}/camera`,
+        method: 'POST',
+        body: identity ? { identity, allowed } : { allowed },
         accessToken,
       });
     },

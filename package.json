@@ -9,6 +9,8 @@
   },
   "scripts": {
     "setup:env": "node scripts/create-local-env.mjs",
+    "host:set": "node scripts/set-host.mjs",
+    "test:scripts": "node --test scripts/set-host.test.mjs",
     "dev:desktop": "pnpm --filter @hostbridge/desktop dev",
     "dev:api": "pnpm --filter @hostbridge/api dev",
     "build": "pnpm -r run build",

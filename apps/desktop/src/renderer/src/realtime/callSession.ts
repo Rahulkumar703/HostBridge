@@ -75,7 +75,9 @@ export interface CallSessionApi {
 const INITIAL: CallState = {
   status: 'idle',
   micEnabled: false,
+  micAllowed: true,
   cameraEnabled: false,
+  cameraAllowed: true,
   sharing: false,
   watching: [],
   participants: [],
@@ -461,13 +463,24 @@ export class CallSession implements CallSessionApi {
     const unchanged =
       watching.length === this.state.watching.length &&
       watching.every((id, i) => id === this.state.watching[i]);
+    const media = room.localMedia();
+    // Your mic and camera follow the room: the host can mute you or turn cameras off.
+    const cameraBlocked = !media.cameraAllowed && this.state.cameraAllowed;
+    const micBlocked = !media.micAllowed && this.state.micAllowed;
     this.set({
+      micEnabled: media.micEnabled,
+      micAllowed: media.micAllowed,
+      cameraEnabled: media.cameraEnabled,
+      cameraAllowed: media.cameraAllowed,
       participants: participants.map((p) =>
         watching.includes(p.id) || p.shareTrack === null ? p : { ...p, shareTrack: null },
       ),
       // The SDK keeps a share's track until its unsubscribe event arrives, so only watched shares show one.
       ...(unchanged ? {} : { watching }),
     });
+    // Let go of the camera device; the server may have only unpublished the track.
+    if (cameraBlocked) void this.setMedia('camera', false);
+    if (micBlocked) void this.setMedia('microphone', false);
   }
 
   private shareEnded(room: RoomLike): void {
@@ -480,6 +493,9 @@ export class CallSession implements CallSessionApi {
   private async setMedia(device: MediaDevice, enabled: boolean): Promise<void> {
     const room = this.room;
     if (!room) return;
+    // The host turned microphones or cameras off: not an error, the button explains it.
+    if (device === 'microphone' && enabled && !this.state.micAllowed) return;
+    if (device === 'camera' && enabled && !this.state.cameraAllowed) return;
     const flag = device === 'microphone' ? 'micEnabled' : 'cameraEnabled';
     if (!enabled) this.switchingOff.add(device);
     try {

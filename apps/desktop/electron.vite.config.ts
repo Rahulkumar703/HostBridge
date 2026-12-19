@@ -11,7 +11,7 @@ export default defineConfig(({ mode }) => {
   if (mode === 'preprod' || mode === 'prod') {
     const env = loadEnv(mode, process.cwd(), 'MAIN_VITE_');
     for (const name of ['MAIN_VITE_API_URL', 'MAIN_VITE_LIVEKIT_URL']) {
-      if (!env[name]) throw new Error(`${name} is required for --mode ${mode} (see env.example)`);
+      if (!env[name]) throw new Error(`${name} is required for --mode ${mode} (see .env.example)`);
     }
   }
   // The addresses of ALL environments go into the build (ADR-0020): the user may pick another

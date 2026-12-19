@@ -1,55 +1,8 @@
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import { useOnScreen, useTrackAttach } from '../hooks/useTrackAttach';
 import type { ParticipantView } from '../realtime/types';
-import { CaptionsIcon, ExpandIcon, PinIcon, ScreenIcon } from './Icons';
-
-/** The owner's Remove button on a tile, with a confirmation before anything happens. */
-function RemoveControl({ name, onRemove }: { name: string; onRemove(): void }) {
-  const [confirming, setConfirming] = useState(false);
-  if (!confirming) {
-    return (
-      <button
-        type="button"
-        onClick={() => setConfirming(true)}
-        aria-label={`Remove ${name}`}
-        title="Remove from the room"
-        className="absolute right-2 bottom-2 z-10 pill-glass !gap-0 !px-2.5 !py-1 text-xs font-semibold text-danger opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
-      >
-        Remove
-      </button>
-    );
-  }
-  return (
-    <div
-      role="alertdialog"
-      aria-label={`Remove ${name}?`}
-      className="absolute inset-0 z-20 grid place-content-center justify-items-center gap-2 bg-scrim/85 p-2 text-center"
-    >
-      <p className="text-xs">Remove {name} from the room?</p>
-      <div className="flex gap-2">
-        <button
-          type="button"
-          onClick={() => {
-            setConfirming(false);
-            onRemove();
-          }}
-          aria-label={`Yes, remove ${name}`}
-          className="btn btn-danger px-3 py-1 text-xs"
-        >
-          Yes, remove
-        </button>
-        <button
-          type="button"
-          autoFocus
-          onClick={() => setConfirming(false)}
-          className="btn-secondary-glass px-3 py-1 text-xs"
-        >
-          Keep
-        </button>
-      </div>
-    </div>
-  );
-}
+import { CameraIcon, CaptionsIcon, ExpandIcon, MicIcon, PinIcon, ScreenIcon } from './Icons';
+import { MAX_PINNED } from './layout';
 
 /** Fills the window below the title bar with no border, radius or chrome while maximized. */
 const MAXIMIZED = 'fixed inset-x-0 top-9 bottom-0 z-30 !rounded-none !border-0 bg-video';
@@ -57,20 +10,31 @@ const MAXIMIZED = 'fixed inset-x-0 top-9 bottom-0 z-30 !rounded-none !border-0 b
 function PinButton({
   name,
   pinned,
+  refused,
   onToggle,
 }: {
   name: string;
   pinned: boolean;
+  /** The main area is full: pinning is refused (the button stays focusable so the reason is read). */
+  refused: boolean;
   onToggle(): void;
 }) {
+  const blocked = refused && !pinned;
   return (
     <button
       type="button"
-      onClick={onToggle}
+      onClick={blocked ? undefined : onToggle}
       aria-pressed={pinned}
+      aria-disabled={blocked || undefined}
       aria-label={pinned ? `Unpin ${name}` : `Pin ${name}`}
-      title={pinned ? 'Unpin' : 'Pin to the big tile'}
-      className={`absolute top-2 right-12 z-10 !h-9 !w-9 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 ${pinned ? 'ctl-glass-on opacity-100' : 'ctl-glass opacity-0'}`}
+      title={
+        pinned
+          ? 'Unpin'
+          : blocked
+            ? `Only ${MAX_PINNED} can be pinned. Unpin one first.`
+            : 'Pin to the main area'
+      }
+      className={`absolute top-2 right-12 z-10 !h-9 !w-9 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 ${pinned ? 'ctl-glass-on opacity-100' : 'ctl-glass opacity-0'} ${blocked ? 'cursor-not-allowed !opacity-40' : ''}`}
     >
       <PinIcon off={pinned} />
     </button>
@@ -96,9 +60,11 @@ interface VideoTileProps {
   /** Shows a Pin button (hover) that puts this person on the big tile. */
   canPin?: boolean;
   pinned?: boolean;
-  /** Pin this person, or `null` to unpin. Must be stable (see CallView). */
-  onPin?: (participantId: string | null) => void;
-  /** The name label is not shown while the view is locked. */
+  /** Pin this person, or unpin them when already pinned. Must be stable (see CallView). */
+  onPin?: (participantId: string) => void;
+  /** The 5th pin is refused: the Pin button of an unpinned tile is disabled with a reason. */
+  pinDisabled?: boolean;
+  /** Locked view: no hover overlay, no buttons (pin, full window, remove) and no share badge. */
   hideLabel?: boolean;
   maximized?: boolean;
   onToggleMaximize?: (participantId: string) => void;
@@ -107,8 +73,6 @@ interface VideoTileProps {
   /** Set when this person is sharing: clicking the tile pins (or unpins) their screen. */
   canShare?: boolean;
   onToggleShare?: (participant: ParticipantView) => void;
-  /** Owner only: shows a Remove button (hover and focus) that asks first. Must be stable. */
-  onRemove?: (participantId: string) => void;
   /** This person has subtitles on: a small captions icon next to the name. */
   subtitlesOn?: boolean;
 }
@@ -122,11 +86,14 @@ function sameProps(a: VideoTileProps, b: VideoTileProps): boolean {
     x.name === y.name &&
     x.isLocal === y.isLocal &&
     x.videoTrack === y.videoTrack &&
+    x.audioTrack === y.audioTrack &&
+    x.ownAudioTrack === y.ownAudioTrack &&
     x.shareAvailable === y.shareAvailable &&
     x.shareTrack === y.shareTrack &&
     x.connectionLost === y.connectionLost &&
     a.canPin === b.canPin &&
     a.pinned === b.pinned &&
+    a.pinDisabled === b.pinDisabled &&
     a.onPin === b.onPin &&
     a.hideLabel === b.hideLabel &&
     a.maximized === b.maximized &&
@@ -134,7 +101,6 @@ function sameProps(a: VideoTileProps, b: VideoTileProps): boolean {
     a.compact === b.compact &&
     a.canShare === b.canShare &&
     a.onToggleShare === b.onToggleShare &&
-    a.onRemove === b.onRemove &&
     a.subtitlesOn === b.subtitlesOn
   );
 }
@@ -149,8 +115,8 @@ function VideoTileView({
   hideLabel = false,
   canPin = false,
   pinned = false,
+  pinDisabled = false,
   onPin,
-  onRemove,
   subtitlesOn = false,
 }: VideoTileProps) {
   const figureRef = useRef<HTMLElement>(null);
@@ -159,6 +125,7 @@ function VideoTileView({
   const visible = useOnScreen(figureRef);
   useTrackAttach(track, videoRef, visible);
   const watching = participant.shareTrack !== null;
+  const micOn = (participant.isLocal ? participant.ownAudioTrack : participant.audioTrack) != null;
 
   // Your own tile starts with "Your video", which no label of someone else can start with, so a
   // participant cannot pass as you to a screen reader by putting "(you)" in their name.
@@ -170,6 +137,7 @@ function VideoTileView({
     <figure
       ref={figureRef}
       aria-label={label}
+      tabIndex={hideLabel ? undefined : 0}
       className={`group tile-glass overflow-hidden rounded-tile ${maximized ? MAXIMIZED : `relative ${compact ? 'aspect-video w-full shrink-0' : 'h-full min-h-0 w-full'}`}`}
     >
       {track ? (
@@ -194,7 +162,7 @@ function VideoTileView({
           <span className="pill-glass border-warn text-warn">Reconnecting…</span>
         </div>
       )}
-      {canShare && onToggleShare && !maximized && (
+      {canShare && onToggleShare && !maximized && !hideLabel && (
         <>
           <button
             type="button"
@@ -215,32 +183,44 @@ function VideoTileView({
           </span>
         </>
       )}
-      {canPin && onPin && (
+      {canPin && onPin && !hideLabel && (
         <PinButton
           name={participant.name}
           pinned={pinned}
-          onToggle={() => onPin(pinned ? null : participant.id)}
+          refused={pinDisabled}
+          onToggle={() => onPin(participant.id)}
         />
       )}
-      {onRemove && !participant.isLocal && !maximized && (
-        <RemoveControl name={participant.name} onRemove={() => onRemove(participant.id)} />
-      )}
-      {onToggleMaximize && (
+      {onToggleMaximize && !hideLabel && (
         <ExpandButton maximized={maximized} onToggle={() => onToggleMaximize(participant.id)} />
       )}
       {!hideLabel && (
         <figcaption
-          className={`pill-glass absolute font-medium ${compact ? 'bottom-2 left-2 block max-w-[calc(100%-1rem)] truncate !px-2 !py-0.5 text-xs' : 'bottom-3 left-3 !px-3 !py-1 text-sm'}`}
+          className={`pill-glass absolute flex items-center font-medium transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 opacity-0 ${compact ? 'bottom-2 left-2 max-w-[calc(100%-1rem)] !px-2 !py-0.5 text-xs' : 'bottom-3 left-3 max-w-[calc(100%-1.5rem)] !px-3 !py-1 text-sm'}`}
         >
-          {participant.name}
+          <span className="min-w-0 truncate">{participant.name}</span>
           {/* "(you)" is its own styled element, so another person cannot fake it with their name. */}
-          {participant.isLocal && <span className="ml-1 text-muted">(you)</span>}
+          {participant.isLocal && <span className="ml-1 shrink-0 text-muted">(you)</span>}
+          <span
+            role="img"
+            aria-label={micOn ? 'Microphone on' : 'Microphone muted'}
+            className={`ml-1.5 inline-block shrink-0 align-middle [&_svg]:h-4 [&_svg]:w-4 ${micOn ? 'text-accent' : 'text-muted'}`}
+          >
+            <MicIcon off={!micOn} />
+          </span>
+          <span
+            role="img"
+            aria-label={track ? 'Camera on' : 'Camera off'}
+            className={`ml-1 inline-block shrink-0 align-middle [&_svg]:h-4 [&_svg]:w-4 ${track ? 'text-accent' : 'text-muted'}`}
+          >
+            <CameraIcon off={!track} />
+          </span>
           {subtitlesOn && !participant.isLocal && (
             <span
               role="img"
               aria-label={`${participant.name} has subtitles on`}
               title={`${participant.name} has subtitles on`}
-              className="ml-1.5 inline-block align-middle text-accent [&_svg]:h-4 [&_svg]:w-4"
+              className="ml-1.5 inline-block shrink-0 align-middle text-accent [&_svg]:h-4 [&_svg]:w-4"
             >
               <CaptionsIcon />
             </span>
@@ -290,8 +270,11 @@ function ShareTileView({
   showControls = true,
   onToggleMaximize,
   muted = false,
+  quiet = false,
 }: {
   participant: ParticipantView;
+  /** Locked view: no full-window button and no "<name>'s screen / Stop watching" pill. */
+  quiet?: boolean;
   /** Silences the share's computer sound here (the track stays attached for subtitles). */
   muted?: boolean;
   onUnwatch(participantId: string): void;
@@ -333,21 +316,23 @@ function ShareTileView({
           data-testid={`share-audio-${participant.id}`}
         />
       )}
-      {onToggleMaximize && (
+      {onToggleMaximize && !quiet && (
         <ExpandButton maximized={maximized} onToggle={() => onToggleMaximize(participant.id)} />
       )}
-      <figcaption
-        className={`pill-glass absolute bottom-3 left-3 !gap-3 !px-3 !py-1 text-sm transition-opacity duration-300 focus-within:opacity-100 ${showControls ? 'opacity-100' : 'opacity-0'}`}
-      >
-        {participant.name}&apos;s screen
-        <button
-          type="button"
-          onClick={() => onUnwatch(participant.id)}
-          className="font-semibold text-accent"
+      {!quiet && (
+        <figcaption
+          className={`pill-glass absolute bottom-3 left-3 !gap-3 !px-3 !py-1 text-sm transition-opacity duration-300 focus-within:opacity-100 ${showControls ? 'opacity-100' : 'opacity-0'}`}
         >
-          Stop watching
-        </button>
-      </figcaption>
+          {participant.name}&apos;s screen
+          <button
+            type="button"
+            onClick={() => onUnwatch(participant.id)}
+            className="font-semibold text-accent"
+          >
+            Stop watching
+          </button>
+        </figcaption>
+      )}
     </figure>
   );
 }

@@ -201,7 +201,9 @@ describe('IPC handlers', () => {
       IPC.getEnvironmentState,
       IPC.setEnvironmentSelection,
       IPC.checkServerAddress,
-      IPC.setServerAddress,
+      IPC.checkServer,
+      IPC.addServer,
+      IPC.removeServer,
       IPC.restartApp,
     ];
     const expected = Object.values(IPC).filter((c) => !events.includes(c as never));

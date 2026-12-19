@@ -64,9 +64,7 @@ test('waiting note does not overlap the share card or the tiles', async () => {
     const cardStop = a.page
       .getByTestId('own-share-card')
       .getByRole('button', { name: 'Stop sharing' });
-    const bar = a.page
-      .locator('.card')
-      .filter({ has: a.page.getByRole('button', { name: 'Leave' }) });
+    const bar = a.page.getByRole('toolbar', { name: 'Call controls' });
     for (const [w, h] of [
       [640, 420],
       [960, 676],

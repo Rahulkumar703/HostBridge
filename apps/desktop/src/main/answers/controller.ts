@@ -209,6 +209,11 @@ export function createAnswersController(deps: AnswersControllerDeps): AnswersCon
       if (settings.enabled) await activate();
       else deactivate();
     },
+    async getContext() {
+      await ready();
+      // For the settings form only (ADR-0022). Never logged.
+      return { ...context };
+    },
     async getContextLengths() {
       await ready();
       return lengths(context);

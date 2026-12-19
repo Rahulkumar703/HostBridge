@@ -3,6 +3,8 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { AccessToken, TrackSource } from 'livekit-server-sdk';
 import {
+  cameraRequestSchema,
+  microphoneRequestSchema,
   chatClosedRequestSchema,
   createRoomResponseSchema,
   lockRoomRequestSchema,
@@ -26,7 +28,7 @@ import type { Database } from '../db/client';
 import { roomParticipants, rooms } from '../db/schema';
 import type { LiveKitGateway } from '../livekit-gateway';
 import type { Logger } from '../logger';
-import { applyChatClosed } from '../room-controls';
+import { applyCamera, applyChatClosed, applyMicrophone } from '../room-controls';
 import { rateLimit, type RateRule } from '../rate-limit';
 import {
   createRoom,
@@ -218,6 +220,8 @@ export function roomsRoute(
         // In-call chat uses the data channel (ADR-0015); receivers validate and rate limit.
         // The owner can close the chat: then only the owner may publish data.
         canPublishData: isOwner || !room.chatClosed,
+        // Microphone and camera are always granted here: when the owner turned them off for the
+        // room, people who join later get them (the switch applies to who is in the call now).
         canPublishSources: shareAllowed
           ? [
               TrackSource.MICROPHONE,
@@ -343,6 +347,52 @@ export function roomsRoute(
       await applyChatClosed({ db, logger, livekit }, room, closed);
       await audit(db, logger, {
         event: closed ? 'room_chat_close' : 'room_chat_open',
+        actorIdentity: `user:${userId}`,
+        roomId: room.id,
+        address: clientAddress(c, proxy),
+      });
+      return c.body(null, 204);
+    },
+  );
+
+  /** POST /rooms/:code/microphone: owner allows or forbids microphones (one person or all). */
+  route.post(
+    '/rooms/:code/microphone',
+    limitBody,
+    rateLimit(db, proxy, { rule: OWNER_PER_ADDRESS, by: 'address' }),
+    auth,
+    async (c) => {
+      const userId = c.get('userId');
+      const room = await ownedRoom(c.req.param('code'), userId);
+      if (!room) return c.json(notFound(), 404);
+      const request = microphoneRequestSchema.safeParse(await readJson(c));
+      if (!request.success) return c.json(errorBody('invalid_request', 'Invalid request.'), 400);
+      await applyMicrophone({ db, livekit }, room, request.data.identity, request.data.allowed);
+      await audit(db, logger, {
+        event: request.data.allowed ? 'room_microphone_allow' : 'room_microphone_block',
+        actorIdentity: `user:${userId}`,
+        roomId: room.id,
+        address: clientAddress(c, proxy),
+      });
+      return c.body(null, 204);
+    },
+  );
+
+  /** POST /rooms/:code/camera: owner allows or forbids cameras (one person or everyone else). */
+  route.post(
+    '/rooms/:code/camera',
+    limitBody,
+    rateLimit(db, proxy, { rule: OWNER_PER_ADDRESS, by: 'address' }),
+    auth,
+    async (c) => {
+      const userId = c.get('userId');
+      const room = await ownedRoom(c.req.param('code'), userId);
+      if (!room) return c.json(notFound(), 404);
+      const request = cameraRequestSchema.safeParse(await readJson(c));
+      if (!request.success) return c.json(errorBody('invalid_request', 'Invalid request.'), 400);
+      await applyCamera({ db, livekit }, room, request.data.identity, request.data.allowed);
+      await audit(db, logger, {
+        event: request.data.allowed ? 'room_camera_allow' : 'room_camera_block',
         actorIdentity: `user:${userId}`,
         roomId: room.id,
         address: clientAddress(c, proxy),

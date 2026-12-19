@@ -49,6 +49,17 @@ export function CameraIcon({ off = false }: { off?: boolean }) {
   );
 }
 
+/** Three dots in a row (a "more actions" menu). */
+export function MoreIcon() {
+  return (
+    <Svg>
+      <circle cx="5" cy="12" r="1.2" />
+      <circle cx="12" cy="12" r="1.2" />
+      <circle cx="19" cy="12" r="1.2" />
+    </Svg>
+  );
+}
+
 export function PhoneDownIcon() {
   return (
     <Svg>
@@ -463,6 +474,16 @@ export function UserPlusIcon() {
   );
 }
 
+/** A person with a minus: remove someone from the room. */
+export function UserMinusIcon() {
+  return (
+    <Svg>
+      <circle cx="10" cy="8" r="3.5" />
+      <path d="M3 20a7 7 0 0 1 11-5.7M15 17h6" />
+    </Svg>
+  );
+}
+
 /** A hash sign: the room code field. */
 export function HashIcon() {
   return (
@@ -527,5 +548,45 @@ export function AlertIcon() {
       <path d="M12 3l10 18H2z" />
       <path d="M12 10v5M12 18v.1" />
     </Svg>
+  );
+}
+
+/** Two sliders: the host's room settings. */
+export function SlidersIcon() {
+  return (
+    <Svg>
+      <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+      <circle cx="15" cy="7" r="2" />
+      <circle cx="9" cy="17" r="2" />
+    </Svg>
+  );
+}
+
+/** An original four-point sparkle mark for Gemini (not the official logo). */
+export function GeminiMark() {
+  return (
+    <svg aria-hidden viewBox="0 0 24 24" className="h-6 w-6" fill="currentColor">
+      <path d="M12 2.5c.7 5.2 4.3 8.8 9.5 9.5-5.2.7-8.8 4.3-9.5 9.5-.7-5.2-4.3-8.8-9.5-9.5 5.2-.7 8.8-4.3 9.5-9.5z" />
+    </svg>
+  );
+}
+
+/** An original rounded square with a stylised g for Groq (not the official logo). */
+export function GroqMark() {
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 24 24"
+      className="h-6 w-6"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <rect x="3" y="3" width="18" height="18" rx="5" />
+      <circle cx="11" cy="11" r="2.6" />
+      <path d="M13.6 8.4v6.1a2.6 2.6 0 0 1-4.4 1.8" />
+    </svg>
   );
 }

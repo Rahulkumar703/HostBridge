@@ -396,6 +396,15 @@ export function createAnswerService(deps: AnswerServiceDeps): AnswerService {
     const id = ctx.id;
     const order = deps.getProviderOrder().filter((p) => providers[p] !== undefined);
     const prompt = buildPrompt({ context: deps.getContext(), history, question });
+    // Sizes only, never the text.
+    if (prompt.trimmed) {
+      deps.log('answers.context.trimmed', {
+        resumeFrom: prompt.trimmed.resume.from,
+        resumeTo: prompt.trimmed.resume.to,
+        projectFrom: prompt.trimmed.project.from,
+        projectTo: prompt.trimmed.project.to,
+      });
+    }
     for (const name of order) {
       const provider = providers[name];
       if (!provider) continue;
