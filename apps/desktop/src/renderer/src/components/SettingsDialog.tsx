@@ -30,6 +30,8 @@ import { MyRooms } from './MyRooms';
 import { UpdateSettings } from './UpdateSettings';
 import { Dialog, DialogClose } from './ui/Dialog';
 import { Toggle } from './ui/Toggle';
+import { DiscoverySwitch } from './messaging/DiscoverySwitch';
+import type { DmStoreApi } from '../messaging/dmStore';
 import { getGlass, setGlass } from '../hooks/useGlass';
 
 const KeyMapping = lazy(() =>
@@ -68,6 +70,8 @@ export type SettingsTab =
   | 'about';
 
 interface SettingsDialogProps {
+  /** Direct messages: the "Let others find me" switch lives in Profile. */
+  discovery?: { store: DmStoreApi } | null;
   state: CallState;
   inCall: boolean;
   user: { displayName: string; email: string } | null;
@@ -162,6 +166,7 @@ function Row({ term, children }: { term: string; children: ReactNode }) {
 
 /** One place for everything that is not the call itself, so the call screen stays quiet. */
 export function SettingsDialog({
+  discovery,
   state,
   inCall,
   user,
@@ -440,6 +445,7 @@ export function SettingsDialog({
                   <Row term="Name">{user.displayName}</Row>
                   <Row term="Email">{user.email}</Row>
                 </dl>
+                {discovery && <DiscoverySwitch store={discovery.store} />}
                 <div>
                   <button
                     type="button"

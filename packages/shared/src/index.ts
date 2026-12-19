@@ -16,3 +16,5 @@ export * from './subtitles';
 export * from './subtitle-cloud';
 export * from './update';
 export * from './messaging';
+export * from './dm-logic';
+export * from './emoji';

@@ -1,37 +1,9 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { EMOJI } from '@hostbridge/shared';
 import { SmileIcon } from './Icons';
 
-/** Fixed set of common emoji (no library): [character, spoken name]. */
-export const EMOJI: readonly (readonly [string, string])[] = [
-  ['😀', 'grinning face'],
-  ['😂', 'laughing with tears'],
-  ['🙂', 'smiling face'],
-  ['😉', 'winking face'],
-  ['😍', 'heart eyes'],
-  ['😎', 'sunglasses'],
-  ['🤔', 'thinking face'],
-  ['😢', 'crying face'],
-  ['😮', 'surprised face'],
-  ['😴', 'sleepy face'],
-  ['🙄', 'rolling eyes'],
-  ['😅', 'nervous laugh'],
-  ['👍', 'thumbs up'],
-  ['👎', 'thumbs down'],
-  ['👋', 'waving hand'],
-  ['👏', 'clapping hands'],
-  ['🙏', 'folded hands'],
-  ['💪', 'strong arm'],
-  ['🤝', 'handshake'],
-  ['🎉', 'party popper'],
-  ['❤️', 'red heart'],
-  ['🔥', 'fire'],
-  ['✨', 'sparkles'],
-  ['💯', 'one hundred'],
-  ['✅', 'check mark'],
-  ['❌', 'cross mark'],
-  ['👀', 'eyes'],
-  ['☕', 'coffee'],
-];
+// The emoji data is shared with the phone app (packages/shared/src/emoji.ts).
+export { EMOJI };
 
 interface EmojiPickerProps {
   onPick(emoji: string): void;

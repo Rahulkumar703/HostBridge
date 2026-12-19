@@ -46,6 +46,8 @@ export interface JoinParams {
   displayName: string;
   /** Set when signed in: the person joins as their account. */
   accessToken?: string;
+  /** False for a voice call from a conversation: the camera stays off. Default true. */
+  startCamera?: boolean;
 }
 
 /** What the screens use. The real implementation is CallSession; tests use fakes. */
@@ -183,7 +185,7 @@ export class CallSession implements CallSessionApi {
       this.fail(result.kind);
       return;
     }
-    await this.startMedia(generation, true, true);
+    await this.startMedia(generation, true, params.startCamera !== false);
   }
 
   /** Audio first: the microphone is enabled before the camera. A device that cannot be used

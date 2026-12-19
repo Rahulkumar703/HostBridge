@@ -1,0 +1,386 @@
+import {
+  POLL_CHAT_MS,
+  POLL_LIST_MS,
+  compareIds,
+  confirmMessage,
+  markFailed,
+  markSending,
+  mergeConversations,
+  mergeMessages,
+  nextPollDelay,
+  pendingMessage,
+  type Conversation,
+  type DmCallMedia,
+  type DmMessage,
+  type DmPeer,
+  type LocalMessage,
+} from '@hostbridge/shared';
+import { ApiError } from '../api/apiClient';
+import type { MessagingApi } from '../api/messagingClient';
+
+/** While a call is on, nobody looks at the messages: poll slowly. */
+export const POLL_IN_CALL_MS = 30_000;
+
+export interface DmState {
+  conversations: Conversation[];
+  /** True after the first list answer (or failure). */
+  loaded: boolean;
+  /** A problem to show, or null. */
+  error: 'unreachable' | 'failed' | null;
+  messages: Record<string, LocalMessage[]>;
+  /** Older pages still exist for this conversation. */
+  hasOlder: Record<string, boolean>;
+  /** Whether others can find me; null until known. */
+  discoverable: boolean | null;
+}
+
+/** What the screens use. The real implementation is DmStore; tests use fakes. */
+export interface DmStoreApi {
+  subscribe(listener: () => void): () => void;
+  getState(): DmState;
+  /** Start for a signed-in person (loads the list and begins polling while shown). */
+  start(userId: string): void;
+  /** Stop everything and forget all data (sign-out). */
+  stop(): void;
+  /** False while the window is hidden: no polling then. */
+  setVisible(visible: boolean): void;
+  setInCall(inCall: boolean): void;
+  /** The open conversation (faster polling); null for the list. */
+  setActive(id: string | null): void;
+  refresh(): Promise<void>;
+  loadMessages(id: string): Promise<void>;
+  loadOlder(id: string): Promise<void>;
+  send(conversation: Conversation, text: string): void;
+  retry(conversation: Conversation, clientId: string): void;
+  markRead(id: string, lastReadId: string): void;
+  open(peer: DmPeer): Promise<Conversation>;
+  startCall(id: string, media: DmCallMedia): Promise<string>;
+  setDiscoverable(value: boolean): Promise<void>;
+  searchUsers(q: string): Promise<DmPeer[]>;
+}
+
+export interface DmStoreDeps {
+  api: MessagingApi;
+  getAccessToken(): Promise<string | null>;
+  /** A fresh token after a 401 (forces a refresh). */
+  refreshAccessToken(): Promise<string | null>;
+  /** Called when the session cannot be kept: sign out. */
+  signOut(): void;
+}
+
+const EMPTY: DmState = {
+  conversations: [],
+  loaded: false,
+  error: null,
+  messages: {},
+  hasOlder: {},
+  discoverable: null,
+};
+
+class Unauthorized extends Error {}
+
+export class DmStore implements DmStoreApi {
+  private state: DmState = EMPTY;
+  private readonly listeners = new Set<() => void>();
+  private userId = '';
+  private running = false;
+  private visible = true;
+  private inCall = false;
+  private active: string | null = null;
+  private cursor = '0';
+  private failures = 0;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private polling = false;
+  private generation = 0;
+  private readonly nextBefore: Record<string, string | null> = {};
+
+  constructor(private readonly deps: DmStoreDeps) {}
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  getState = (): DmState => this.state;
+
+  private set(patch: Partial<DmState>): void {
+    this.state = { ...this.state, ...patch };
+    for (const listener of [...this.listeners]) listener();
+  }
+
+  start(userId: string): void {
+    if (this.running && this.userId === userId) return;
+    this.stop();
+    this.running = true;
+    this.userId = userId;
+    const generation = this.generation;
+    void this.request((t) => this.deps.api.me(t))
+      .then((me) => {
+        if (generation === this.generation) this.set({ discoverable: me.discoverable });
+      })
+      .catch(() => undefined);
+    void this.refresh().then(() => {
+      if (generation === this.generation) this.schedule(0);
+    });
+  }
+
+  stop(): void {
+    this.generation++;
+    this.running = false;
+    this.userId = '';
+    this.cursor = '0';
+    this.failures = 0;
+    for (const key of Object.keys(this.nextBefore)) delete this.nextBefore[key];
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = undefined;
+    this.state = EMPTY;
+    for (const listener of [...this.listeners]) listener();
+  }
+
+  setVisible(visible: boolean): void {
+    if (this.visible === visible) return;
+    this.visible = visible;
+    if (!visible) {
+      if (this.timer) clearTimeout(this.timer);
+      this.timer = undefined;
+    } else if (this.running) {
+      this.schedule(0); // catch up at once
+    }
+  }
+
+  setInCall(inCall: boolean): void {
+    if (this.inCall === inCall) return;
+    this.inCall = inCall;
+    if (this.running && this.visible && !this.polling) this.schedule(this.baseInterval());
+  }
+
+  setActive(id: string | null): void {
+    const changed = this.active !== id;
+    this.active = id;
+    if (changed && id && this.running && this.visible && !this.inCall) this.schedule(0);
+  }
+
+  private baseInterval(): number {
+    if (this.inCall) return POLL_IN_CALL_MS;
+    return this.active ? POLL_CHAT_MS : POLL_LIST_MS;
+  }
+
+  /** One timer at a time, and none while hidden or signed out. */
+  private schedule(delay: number): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = undefined;
+    if (!this.running || !this.visible) return;
+    this.timer = setTimeout(() => void this.tick(), delay);
+  }
+
+  private async tick(): Promise<void> {
+    this.timer = undefined;
+    if (!this.running || !this.visible || this.polling) return;
+    this.polling = true;
+    const generation = this.generation;
+    try {
+      await this.syncOnce();
+    } finally {
+      this.polling = false;
+    }
+    if (generation !== this.generation) return;
+    this.schedule(nextPollDelay(this.baseInterval(), this.failures));
+  }
+
+  /** A call with the token; on 401 refreshes once and retries, then signs out. */
+  private async request<T>(fn: (token: string) => Promise<T>): Promise<T> {
+    const token = await this.deps.getAccessToken();
+    if (!token) throw new Unauthorized();
+    try {
+      return await fn(token);
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 401) throw error;
+    }
+    const fresh = await this.deps.refreshAccessToken();
+    if (!fresh) {
+      this.deps.signOut();
+      throw new Unauthorized();
+    }
+    try {
+      return await fn(fresh);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        this.deps.signOut();
+        throw new Unauthorized();
+      }
+      throw error;
+    }
+  }
+
+  private problem(error: unknown): 'unreachable' | 'failed' {
+    return error instanceof ApiError && error.status === 0 ? 'unreachable' : 'failed';
+  }
+
+  private addMessages(incoming: readonly DmMessage[]): void {
+    if (incoming.length === 0) return;
+    const messages = { ...this.state.messages };
+    const byConversation = new Map<string, DmMessage[]>();
+    for (const m of incoming) {
+      byConversation.set(m.conversationId, [...(byConversation.get(m.conversationId) ?? []), m]);
+    }
+    for (const [id, list] of byConversation) messages[id] = mergeMessages(messages[id] ?? [], list);
+    this.set({ messages });
+    for (const m of incoming) if (compareIds(m.id, this.cursor) > 0) this.cursor = m.id;
+  }
+
+  async refresh(): Promise<void> {
+    const generation = this.generation;
+    try {
+      const list = await this.request((t) => this.deps.api.conversations(t));
+      if (generation !== this.generation) return;
+      this.set({ conversations: list, loaded: true, error: null });
+      for (const c of list) {
+        if (c.lastMessage && compareIds(c.lastMessage.id, this.cursor) > 0) {
+          this.cursor = c.lastMessage.id;
+        }
+      }
+      this.failures = 0;
+    } catch (error) {
+      if (generation !== this.generation) return;
+      this.failures += 1;
+      this.set({ loaded: true, error: this.problem(error) });
+    }
+  }
+
+  private async syncOnce(): Promise<void> {
+    const generation = this.generation;
+    try {
+      let more = true;
+      while (more) {
+        const res = await this.request((t) => this.deps.api.sync(t, this.cursor));
+        if (generation !== this.generation) return;
+        this.addMessages(res.messages);
+        if (compareIds(res.cursor, this.cursor) > 0) this.cursor = res.cursor;
+        if (res.conversations.length > 0) {
+          this.set({
+            conversations: mergeConversations(this.state.conversations, res.conversations),
+          });
+        }
+        more = res.hasMore;
+      }
+      this.failures = 0;
+      if (this.state.error) this.set({ error: null });
+    } catch (error) {
+      if (generation !== this.generation) return;
+      this.failures += 1;
+      this.set({ error: this.problem(error) });
+    }
+  }
+
+  async loadMessages(id: string): Promise<void> {
+    const generation = this.generation;
+    try {
+      const page = await this.request((t) => this.deps.api.messages(t, id));
+      if (generation !== this.generation) return;
+      this.nextBefore[id] = page.nextBefore;
+      this.set({ hasOlder: { ...this.state.hasOlder, [id]: page.nextBefore !== null } });
+      this.addMessages(page.messages);
+    } catch (error) {
+      if (generation === this.generation) this.set({ error: this.problem(error) });
+    }
+  }
+
+  async loadOlder(id: string): Promise<void> {
+    const before = this.nextBefore[id];
+    if (!before) return;
+    const generation = this.generation;
+    try {
+      const page = await this.request((t) => this.deps.api.messages(t, id, before));
+      if (generation !== this.generation) return;
+      this.nextBefore[id] = page.nextBefore;
+      this.set({ hasOlder: { ...this.state.hasOlder, [id]: page.nextBefore !== null } });
+      this.addMessages(page.messages);
+    } catch {
+      // asking again later tries again
+    }
+  }
+
+  private async transmit(conversation: Conversation, text: string, clientId: string) {
+    const generation = this.generation;
+    try {
+      const sent = await this.request((t) =>
+        this.deps.api.send(t, conversation.id, text, clientId),
+      );
+      if (generation !== this.generation) return;
+      this.set({
+        messages: {
+          ...this.state.messages,
+          [conversation.id]: confirmMessage(this.state.messages[conversation.id] ?? [], sent),
+        },
+        conversations: mergeConversations(this.state.conversations, [
+          { ...conversation, lastMessage: sent, lastMessageAt: sent.createdAt },
+        ]),
+      });
+      if (compareIds(sent.id, this.cursor) > 0) this.cursor = sent.id;
+    } catch {
+      if (generation !== this.generation) return;
+      this.set({
+        messages: {
+          ...this.state.messages,
+          [conversation.id]: markFailed(this.state.messages[conversation.id] ?? [], clientId),
+        },
+      });
+    }
+  }
+
+  send(conversation: Conversation, text: string): void {
+    const pending = pendingMessage(conversation.id, this.userId, text);
+    this.set({
+      messages: {
+        ...this.state.messages,
+        [conversation.id]: mergeMessages(
+          [pending, ...(this.state.messages[conversation.id] ?? [])],
+          [],
+        ),
+      },
+    });
+    void this.transmit(conversation, text, pending.clientId);
+  }
+
+  retry(conversation: Conversation, clientId: string): void {
+    const item = this.state.messages[conversation.id]?.find((m) => m.clientId === clientId);
+    if (!item?.text || item.status !== 'failed') return;
+    this.set({
+      messages: {
+        ...this.state.messages,
+        [conversation.id]: markSending(this.state.messages[conversation.id] ?? [], clientId),
+      },
+    });
+    void this.transmit(conversation, item.text, clientId);
+  }
+
+  markRead(id: string, lastReadId: string): void {
+    this.set({
+      conversations: this.state.conversations.map((c) => (c.id === id ? { ...c, unread: 0 } : c)),
+    });
+    void this.request((t) => this.deps.api.markRead(t, id, lastReadId)).catch(() => undefined);
+  }
+
+  async open(peer: DmPeer): Promise<Conversation> {
+    const conversation = await this.request((t) => this.deps.api.openConversation(t, peer.id));
+    this.set({ conversations: mergeConversations(this.state.conversations, [conversation]) });
+    return conversation;
+  }
+
+  async startCall(id: string, media: DmCallMedia): Promise<string> {
+    const result = await this.request((t) => this.deps.api.startCall(t, id, media));
+    this.addMessages([result.message]);
+    return result.roomCode;
+  }
+
+  async setDiscoverable(value: boolean): Promise<void> {
+    const me = await this.request((t) => this.deps.api.setDiscoverable(t, value));
+    this.set({ discoverable: me.discoverable });
+  }
+
+  searchUsers(q: string): Promise<DmPeer[]> {
+    return this.request((t) => this.deps.api.searchUsers(t, q));
+  }
+}

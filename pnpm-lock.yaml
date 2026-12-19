@@ -341,6 +341,9 @@ importers:
       expo-application:
         specifier: 58.1.2
         version: 58.1.2(expo@58.1.2(@babel/core@7.29.16(supports-color@7.2.0))(react-dom@19.3.1(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.16(supports-color@7.2.0))(@types/react@19.3.1)(react@19.3.0)(supports-color@7.2.0))(react@19.3.0)(supports-color@7.2.0)(typescript@6.0.3))
+      expo-blur:
+        specifier: 58.0.7
+        version: 58.0.7(expo@58.1.2(@babel/core@7.29.16(supports-color@7.2.0))(react-dom@19.3.1(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.16(supports-color@7.2.0))(@types/react@19.3.1)(react@19.3.0)(supports-color@7.2.0))(react@19.3.0)(supports-color@7.2.0)(typescript@6.0.3))(react-native@0.88.2(@babel/core@7.29.16(supports-color@7.2.0))(@types/react@19.3.1)(react@19.3.0)(supports-color@7.2.0))(react@19.3.0)
       expo-build-properties:
         specifier: 58.0.12
         version: 58.0.12(expo@58.1.2(@babel/core@7.29.16(supports-color@7.2.0))(react-dom@19.3.1(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.16(supports-color@7.2.0))(@types/react@19.3.1)(react@19.3.0)(supports-color@7.2.0))(react@19.3.0)(supports-color@7.2.0)(typescript@6.0.3))
@@ -3263,6 +3266,13 @@ packages:
 
   expo-asset@58.0.21:
     resolution: {integrity: sha512-qaJmuTtswggXdBQfiUdpxrVGM7l+tH8iEDHwVDMuxyCF/kAau8sUGVuWrDKYNW4yAx7Z8ncgsT8s27pXjRH5GA==}
+    peerDependencies:
+      expo: '*'
+      react: '*'
+      react-native: '*'
+
+  expo-blur@58.0.7:
+    resolution: {integrity: sha512-QOgYIEPS5s9csY3//E2Q1TQWiFvjfRyGRqTh70Gy/niPP2SFs9NJX2czS+5aNXLSwUvJ4MA22D4SJPVPcC5kJg==}
     peerDependencies:
       expo: '*'
       react: '*'
@@ -8746,6 +8756,12 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
       - typescript
+
+  expo-blur@58.0.7(expo@58.1.2(@babel/core@7.29.16(supports-color@7.2.0))(react-dom@19.3.1(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.16(supports-color@7.2.0))(@types/react@19.3.1)(react@19.3.0)(supports-color@7.2.0))(react@19.3.0)(supports-color@7.2.0)(typescript@6.0.3))(react-native@0.88.2(@babel/core@7.29.16(supports-color@7.2.0))(@types/react@19.3.1)(react@19.3.0)(supports-color@7.2.0))(react@19.3.0):
+    dependencies:
+      expo: 58.1.2(@babel/core@7.29.16(supports-color@7.2.0))(react-dom@19.3.1(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.16(supports-color@7.2.0))(@types/react@19.3.1)(react@19.3.0)(supports-color@7.2.0))(react@19.3.0)(supports-color@7.2.0)(typescript@6.0.3)
+      react: 19.3.0
+      react-native: 0.88.2(@babel/core@7.29.16(supports-color@7.2.0))(@types/react@19.3.1)(react@19.3.0)(supports-color@7.2.0)
 
   expo-build-properties@58.0.12(expo@58.1.2(@babel/core@7.29.16(supports-color@7.2.0))(react-dom@19.3.1(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.16(supports-color@7.2.0))(@types/react@19.3.1)(react@19.3.0)(supports-color@7.2.0))(react@19.3.0)(supports-color@7.2.0)(typescript@6.0.3)):
     dependencies:

@@ -19,6 +19,8 @@ import { useHistoryRecorder } from './hooks/useHistoryRecorder';
 import { sourceKind, sourceParticipantId } from './subtitles/types';
 import {
   acceleratorFromKeyEvent,
+  type Conversation,
+  type DmCallMedia,
   formatAccelerator,
   DEFAULT_KEYMAP,
   DEFAULT_KEY_ENABLED,
@@ -33,6 +35,9 @@ import { ApiError } from './api/apiClient';
 import type { RoomsApi } from './api/roomsClient';
 import type { AuthSessionApi } from './auth/authSession';
 import { AuthForm } from './components/AuthForm';
+import { MessagingHome } from './components/messaging/MessagingHome';
+import type { DmStoreApi } from './messaging/dmStore';
+import { useWindowShown } from './hooks/useWindowShown';
 import { CallView } from './components/CallView';
 import { ChatToggle, type SidebarTab } from './components/CallSidebar';
 import { MeetingTimer } from './components/MeetingTimer';
@@ -71,6 +76,8 @@ interface AppProps {
   session: CallSessionApi;
   auth: AuthSessionApi;
   rooms: RoomsApi;
+  /** Direct messages. Without it the signed-in home is the plain rooms screen. */
+  dm?: DmStoreApi;
 }
 
 function describeCreateError(error: unknown): string {
@@ -83,7 +90,7 @@ function describeCreateError(error: unknown): string {
   return 'Could not create a room. Check that the HostBridge service is running, then try again.';
 }
 
-export default function App({ session, auth, rooms }: AppProps) {
+export default function App({ session, auth, rooms, dm }: AppProps) {
   const state = useSyncExternalStore(session.subscribe, session.getState);
   const shownError = useAutoHideError(state);
   const account = useSyncExternalStore(auth.subscribe, auth.getState);
@@ -199,6 +206,16 @@ export default function App({ session, auth, rooms }: AppProps) {
     (tileFull || locked) &&
     (state.micEnabled || state.cameraEnabled || state.sharing || info !== null);
   const connecting = state.status === 'connecting';
+  const windowShown = useWindowShown();
+  const signedInId = account.status === 'signedIn' ? (account.user?.id ?? null) : null;
+  // Messages are fetched only for a signed-in person, and only while the window is shown.
+  useEffect(() => {
+    if (!dm || !signedInId) return;
+    dm.start(signedInId);
+    return () => dm.stop();
+  }, [dm, signedInId]);
+  useEffect(() => dm?.setVisible(windowShown), [dm, windowShown]);
+  useEffect(() => dm?.setInCall(inCall || connecting), [dm, inCall, connecting]);
   const staged = isStaged(state, pinnedIds);
   const participantsOpen = sidebarChoice ?? staged;
   // The room's host: created here or opened from My rooms (ownedCode), or any signed-in owner who
@@ -450,7 +467,7 @@ export default function App({ session, auth, rooms }: AppProps) {
     }
   }, [inCall, connecting]);
 
-  async function joinRoom(code: string, guestName: string) {
+  async function joinRoom(code: string, guestName: string, startCamera = true) {
     if (!config) return;
     setHomeError(null);
     setRoomCode(code);
@@ -465,7 +482,26 @@ export default function App({ session, auth, rooms }: AppProps) {
       code,
       displayName: account.user?.displayName ?? guestName,
       ...(accessToken ? { accessToken } : {}),
+      ...(startCamera ? {} : { startCamera: false }),
     });
+  }
+
+  /** Starts a call from a conversation: the server makes the room and the invitation message. */
+  async function callFromConversation(conversation: Conversation, media: DmCallMedia) {
+    if (!dm || inCall || connecting) return;
+    setHomeError(null);
+    try {
+      const code = await dm.startCall(conversation.id, media);
+      await joinRoom(code, '', media === 'video');
+    } catch {
+      setHomeError('Could not start the call. Check your connection, then try again.');
+    }
+  }
+
+  /** Joins the call of an invitation card. */
+  function joinInvite(code: string, media: DmCallMedia) {
+    if (inCall || connecting) return;
+    void joinRoom(code, '', media === 'video');
   }
 
   async function createRoom() {
@@ -530,6 +566,63 @@ export default function App({ session, auth, rooms }: AppProps) {
     await session.leave();
     await auth.logout();
   }
+
+  const joinPanel = (
+    <div className="m-auto grid w-full max-w-md animate-rise justify-items-center gap-[clamp(0.5rem,2.5vh,1.5rem)] py-2 text-center short:py-0">
+      <p className="eyebrow short:hidden">Calls, quietly</p>
+      <h2 className="short:sr-only text-[clamp(1.75rem,6vh,3rem)] leading-[1.05] font-semibold tracking-tight">
+        {account.status === 'signedIn' ? 'Start or join a call' : 'Join a call'}
+      </h2>
+      <p className="text-[clamp(0.875rem,2.2vh,1.125rem)] text-muted short:hidden">
+        {account.status === 'signedIn'
+          ? 'Create a room and share its code, or enter a code you were given.'
+          : 'Enter a room code as a guest, or sign in to create rooms.'}
+      </p>
+      {connecting && (
+        <p role="status" className="pill-glass text-muted">
+          Connecting…
+        </p>
+      )}
+      {account.status === 'signedIn' ? (
+        <div className="grid w-full gap-4">
+          <button
+            type="button"
+            onClick={() => void createRoom()}
+            disabled={!config || creating || connecting}
+            className="btn btn-primary w-full py-[clamp(0.5rem,2vh,1rem)] text-[clamp(0.875rem,2.4vh,1.125rem)]"
+          >
+            <VideoPlusIcon />
+            {creating ? 'Creating…' : 'Create room'}
+          </button>
+          <JoinForm
+            busy={connecting}
+            disabled={!config}
+            askName={false}
+            prefill={linkedCode}
+            onJoin={(code, name) => void joinRoom(code, name)}
+          />
+        </div>
+      ) : (
+        <div className="grid w-full justify-items-center gap-4 text-left">
+          <h3 className="text-xl font-semibold tracking-tight short:sr-only">Join as a guest</h3>
+          <JoinForm
+            busy={connecting}
+            disabled={!config}
+            prefill={linkedCode}
+            onJoin={(code, name) => void joinRoom(code, name)}
+          />
+          <button
+            type="button"
+            onClick={() => setShowAuth(true)}
+            className="btn-secondary-glass w-full [&_svg]:size-5"
+          >
+            <LogInIcon />
+            Sign in to create rooms
+          </button>
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <>
@@ -824,6 +917,34 @@ export default function App({ session, auth, rooms }: AppProps) {
               onUnwatch={(id) => session.unwatchShare(id)}
               onLeave={() => void session.leave()}
             />
+          ) : dm && account.status === 'signedIn' && account.user ? (
+            <MessagingHome
+              store={dm}
+              myId={account.user.id}
+              myName={account.user.displayName}
+              callsDisabled={connecting}
+              rooms={
+                <>
+                  {joinPanel}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSettingsTab('myrooms');
+                      setSettingsOpen(true);
+                    }}
+                    className="btn-secondary-glass btn-sm mx-auto mt-2 shrink-0"
+                  >
+                    My rooms
+                  </button>
+                </>
+              }
+              onCall={(conversation, media) => void callFromConversation(conversation, media)}
+              onJoin={joinInvite}
+              onOpenSettings={() => {
+                setSettingsTab(updateReady ? 'about' : 'profile');
+                setSettingsOpen(true);
+              }}
+            />
           ) : (
             <div className="-m-2 flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto p-2 [scrollbar-width:none]">
               {account.status !== 'signedIn' && showAuth && (
@@ -849,62 +970,7 @@ export default function App({ session, auth, rooms }: AppProps) {
                   />
                 </div>
               ) : (
-                <div className="m-auto grid w-full max-w-md animate-rise justify-items-center gap-[clamp(0.5rem,2.5vh,1.5rem)] py-2 text-center short:py-0">
-                  <p className="eyebrow short:hidden">Calls, quietly</p>
-                  <h2 className="short:sr-only text-[clamp(1.75rem,6vh,3rem)] leading-[1.05] font-semibold tracking-tight">
-                    {account.status === 'signedIn' ? 'Start or join a call' : 'Join a call'}
-                  </h2>
-                  <p className="text-[clamp(0.875rem,2.2vh,1.125rem)] text-muted short:hidden">
-                    {account.status === 'signedIn'
-                      ? 'Create a room and share its code, or enter a code you were given.'
-                      : 'Enter a room code as a guest, or sign in to create rooms.'}
-                  </p>
-                  {connecting && (
-                    <p role="status" className="pill-glass text-muted">
-                      Connecting…
-                    </p>
-                  )}
-                  {account.status === 'signedIn' ? (
-                    <div className="grid w-full gap-4">
-                      <button
-                        type="button"
-                        onClick={() => void createRoom()}
-                        disabled={!config || creating || connecting}
-                        className="btn btn-primary w-full py-[clamp(0.5rem,2vh,1rem)] text-[clamp(0.875rem,2.4vh,1.125rem)]"
-                      >
-                        <VideoPlusIcon />
-                        {creating ? 'Creating…' : 'Create room'}
-                      </button>
-                      <JoinForm
-                        busy={connecting}
-                        disabled={!config}
-                        askName={false}
-                        prefill={linkedCode}
-                        onJoin={(code, name) => void joinRoom(code, name)}
-                      />
-                    </div>
-                  ) : (
-                    <div className="grid w-full justify-items-center gap-4 text-left">
-                      <h3 className="text-xl font-semibold tracking-tight short:sr-only">
-                        Join as a guest
-                      </h3>
-                      <JoinForm
-                        busy={connecting}
-                        disabled={!config}
-                        prefill={linkedCode}
-                        onJoin={(code, name) => void joinRoom(code, name)}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowAuth(true)}
-                        className="btn-secondary-glass w-full [&_svg]:size-5"
-                      >
-                        <LogInIcon />
-                        Sign in to create rooms
-                      </button>
-                    </div>
-                  )}
-                </div>
+                joinPanel
               )}
             </div>
           )}
@@ -956,6 +1022,7 @@ export default function App({ session, auth, rooms }: AppProps) {
                 onToggleClickThrough={(on) => void toggleClickThrough(on)}
                 clickThroughRefused={clickThroughRefused}
                 clickThroughKey={formatAccelerator(keymap.toggleClickThrough)}
+                discovery={dm && account.status === 'signedIn' ? { store: dm } : null}
                 onSignOut={() => {
                   setSettingsOpen(false);
                   void leaveAndSignOut();

@@ -27,6 +27,8 @@ export interface AuthSessionApi {
   logout(): Promise<void>;
   /** A valid access token (refreshing it if it is about to expire), or null if signed out. */
   getAccessToken(): Promise<string | null>;
+  /** Gets a new access token now (after the server refused the old one). Null if signed out. */
+  refreshAccessToken?(): Promise<string | null>;
 }
 
 /**
@@ -115,6 +117,12 @@ export class AuthSession implements AuthSessionApi {
     if (this.accessToken && this.now() < this.accessExpiresAt - REFRESH_MARGIN_MS) {
       return this.accessToken;
     }
+    return this.refresh();
+  };
+
+  /** Forces a refresh even when the token looks valid (the server said 401). */
+  refreshAccessToken = async (): Promise<string | null> => {
+    if (this.state.status !== 'signedIn') return null;
     return this.refresh();
   };
 

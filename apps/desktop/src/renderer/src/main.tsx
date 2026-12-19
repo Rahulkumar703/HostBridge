@@ -2,6 +2,8 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
 import { createRoomsApi } from './api/roomsClient';
+import { createMessagingApi } from './api/messagingClient';
+import { DmStore } from './messaging/dmStore';
 import { AuthSession } from './auth/authSession';
 import { CallSession } from './realtime/callSession';
 import { createLiveKitRoom } from './realtime/livekitRoom';
@@ -30,9 +32,15 @@ const auth = new AuthSession({
   },
 });
 const rooms = createRoomsApi(getApiUrl);
+const dm = new DmStore({
+  api: createMessagingApi(getApiUrl),
+  getAccessToken: auth.getAccessToken,
+  refreshAccessToken: auth.refreshAccessToken,
+  signOut: () => void auth.logout(),
+});
 
 createRoot(container).render(
   <StrictMode>
-    <App session={session} auth={auth} rooms={rooms} />
+    <App session={session} auth={auth} rooms={rooms} dm={dm} />
   </StrictMode>,
 );

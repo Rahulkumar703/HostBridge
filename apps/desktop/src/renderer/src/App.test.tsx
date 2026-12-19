@@ -5,6 +5,8 @@ import { DEFAULT_KEYMAP, DEFAULT_KEY_ENABLED, type HostBridgeApi } from '@hostbr
 import App from './App';
 import { ApiError } from './api/apiClient';
 import type { RoomsApi } from './api/roomsClient';
+import { DmStore } from './messaging/dmStore';
+import { CONV, conv, fakeApi, msg } from './messaging/fixtures';
 import type { AuthSessionApi, AuthState } from './auth/authSession';
 import type { CallSessionApi } from './realtime/callSession';
 import type {
@@ -1933,5 +1935,69 @@ describe('chat sender tags', () => {
     const rows = within(screen.getByRole('log')).getAllByRole('listitem');
     expect(rows[0]?.textContent).not.toMatch(/Owner|Guest/);
     expect(rows[1]?.textContent).not.toMatch(/Owner|Guest/);
+  });
+});
+
+describe('direct messages home', () => {
+  function renderWithDm() {
+    const api = fakeApi();
+    const dm = new DmStore({
+      api,
+      getAccessToken: async () => 'access-token',
+      refreshAccessToken: async () => 'access-token',
+      signOut: () => undefined,
+    });
+    render(<App session={session} auth={auth} rooms={rooms} dm={dm} />);
+    return { api, dm };
+  }
+
+  it('shows the conversation list when signed in and keeps Create room under Rooms', async () => {
+    auth.state = SIGNED_IN;
+    const { dm } = renderWithDm();
+    await settle();
+    expect(await screen.findByRole('list', { name: 'Conversations' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Create room' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Rooms' }));
+    expect(screen.getByRole('button', { name: 'Create room' })).toBeTruthy();
+    dm.stop();
+  });
+
+  it('starts a voice call from a conversation with the camera off', async () => {
+    auth.state = SIGNED_IN;
+    const { api, dm } = renderWithDm();
+    await settle();
+    fireEvent.click(await screen.findByRole('button', { name: /^Ana/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start voice call with Ana' }));
+    await waitFor(() => expect(session.join).toHaveBeenCalled());
+    expect(api.startCall).toHaveBeenCalledWith('access-token', CONV, 'voice');
+    expect(session.join).toHaveBeenCalledWith(
+      expect.objectContaining({
+        code: 'ABCDEFGHJK',
+        startCamera: false,
+        accessToken: 'access-token',
+      }),
+    );
+    dm.stop();
+  });
+
+  it('joins an invitation card with the camera on for a video call', async () => {
+    auth.state = SIGNED_IN;
+    const { api, dm } = renderWithDm();
+    api.messages.mockResolvedValue({
+      messages: [
+        msg('6', { kind: 'call_invite', text: null, roomCode: 'KLMNPQRSTV', callMedia: 'video' }),
+      ],
+      nextBefore: null,
+    });
+    api.conversations.mockResolvedValue([conv()]);
+    await settle();
+    fireEvent.click(await screen.findByRole('button', { name: /^Ana/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Join video call' }));
+    await waitFor(() => expect(session.join).toHaveBeenCalled());
+    expect(session.join).toHaveBeenCalledWith(expect.objectContaining({ code: 'KLMNPQRSTV' }));
+    expect((session.join as ReturnType<typeof vi.fn>).mock.calls[0]?.[0]).not.toHaveProperty(
+      'startCamera',
+    );
+    dm.stop();
   });
 });
