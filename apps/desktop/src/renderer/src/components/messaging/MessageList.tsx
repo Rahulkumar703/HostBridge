@@ -48,10 +48,12 @@ interface Props {
   onLoadOlder(): void;
   onRetry(clientId: string): void;
   onJoin(roomCode: string, media: DmCallMedia): void;
+  /** Calls the other person again (from a missed call card). */
+  onCallBack(media: DmCallMedia): void;
 }
 
 export function MessageList(props: Props) {
-  const { messages, myId, myName, peerName, hasOlder, callsDisabled } = props;
+  const { messages, myId, peerName, hasOlder, callsDisabled } = props;
   const now = useRingClock(messages);
   const rows = useMemo(() => [...buildRows(messages, new Date())].reverse(), [messages]);
   const scroller = useRef<HTMLDivElement>(null);
@@ -66,7 +68,16 @@ export function MessageList(props: Props) {
     if (mine || nearBottom || el.scrollTop === 0) el.scrollTop = el.scrollHeight;
   }, [newest, messages, myId]);
 
-  let previous: LocalMessage | null = null;
+  const msgAt = (i: number): LocalMessage | null => {
+    const r = rows[i];
+    return r && r.type !== 'date' ? r.message : null;
+  };
+  const sameGroup = (a: LocalMessage | null, b: LocalMessage | null) =>
+    a !== null &&
+    b !== null &&
+    a.senderId === b.senderId &&
+    Date.parse(b.createdAt) - Date.parse(a.createdAt) < GROUP_MS;
+
   return (
     <div
       ref={scroller}
@@ -91,49 +102,74 @@ export function MessageList(props: Props) {
           This is the start of your conversation with {peerName}. Say hello.
         </p>
       )}
-      {rows.map((row: ChatRow) => {
+      {rows.map((row: ChatRow, i) => {
         if (row.type === 'date') {
-          previous = null;
           return (
-            <div key={row.key} role="separator" className="flex items-center gap-3 py-3">
-              <span className="h-px flex-1 bg-line" />
-              <span className="text-xs font-medium text-muted">{row.label}</span>
-              <span className="h-px flex-1 bg-line" />
+            <div key={row.key} role="separator" className="flex justify-center py-3">
+              <span className="row-glass rounded-full px-3 py-0.5 text-xs font-medium text-muted">
+                {row.label}
+              </span>
             </div>
           );
         }
         const m = row.message;
-        const grouped =
-          previous !== null &&
-          previous.senderId === m.senderId &&
-          Date.parse(m.createdAt) - Date.parse(previous.createdAt) < GROUP_MS;
-        previous = m;
-        const sender = m.senderId === myId ? myName : peerName;
+        const mine = m.senderId === myId;
+        const grouped = sameGroup(msgAt(i - 1), m);
+        const last = !sameGroup(m, msgAt(i + 1));
+        const tail = last ? (mine ? 'rounded-br-sm' : 'rounded-bl-sm') : '';
         return (
           <div
             key={row.key}
-            className={`group flex gap-3 rounded-field px-2 py-0.5 hover:bg-fg/5 ${grouped ? '' : 'mt-3'}`}
+            data-side={mine ? 'mine' : 'theirs'}
+            className={`flex items-end gap-2 ${mine ? 'justify-end' : 'justify-start'} ${grouped ? 'mt-0.5' : 'mt-3'}`}
           >
-            <div className="w-10 shrink-0">{!grouped && <Avatar name={sender} />}</div>
-            <div className="min-w-0 flex-1">
-              {!grouped && (
-                <p className="flex items-baseline gap-2">
-                  <span className="font-semibold">{sender}</span>
-                  <time dateTime={m.createdAt} className="text-xs text-muted">
-                    {clock(m.createdAt)}
-                  </time>
-                </p>
-              )}
+            {!mine && (
+              <div className="w-8 shrink-0">
+                {last && (
+                  <span
+                    role="img"
+                    aria-label={peerName}
+                    title={peerName}
+                    className="group/avatar relative block"
+                  >
+                    <Avatar name={peerName} size="sm" />
+                    <span
+                      aria-hidden
+                      className="glass-popover pointer-events-none absolute bottom-full left-0 z-10 mb-1 hidden rounded-field px-2 py-1 text-xs whitespace-nowrap group-hover/avatar:block"
+                    >
+                      {peerName}
+                    </span>
+                  </span>
+                )}
+              </div>
+            )}
+            <div
+              className={`flex min-w-0 max-w-[70%] flex-col ${mine ? 'items-end' : 'items-start'}`}
+            >
               {m.kind === 'call_invite' ? (
                 <InviteCard
                   message={m}
-                  mine={m.senderId === myId}
+                  mine={mine}
+                  tail={tail}
                   now={now}
                   disabled={callsDisabled}
                   onJoin={props.onJoin}
+                  onCallBack={props.onCallBack}
                 />
               ) : (
-                <p className="text-[0.95rem] break-words whitespace-pre-wrap">{m.text}</p>
+                <div
+                  className={`flex min-w-16 max-w-full flex-wrap items-end justify-end gap-x-2 rounded-card px-3 py-1.5 ${tail} ${
+                    mine ? 'gold-glass text-accent-ink' : 'row-glass'
+                  }`}
+                >
+                  <p className="min-w-0 text-[0.95rem] break-words whitespace-pre-wrap">{m.text}</p>
+                  <time
+                    dateTime={m.createdAt}
+                    className={`ml-auto text-[0.7rem] ${mine ? 'text-accent-ink/70' : 'text-muted'}`}
+                  >
+                    {clock(m.createdAt)}
+                  </time>
+                </div>
               )}
               {m.status === 'sending' && <p className="text-xs text-muted">Sending…</p>}
               {m.status === 'failed' && (
@@ -159,15 +195,19 @@ export function MessageList(props: Props) {
 function InviteCard({
   message,
   mine,
+  tail,
   now,
   disabled,
   onJoin,
+  onCallBack,
 }: {
   message: LocalMessage;
   mine: boolean;
+  tail: string;
   now: number;
   disabled: boolean;
   onJoin(roomCode: string, media: DmCallMedia): void;
+  onCallBack(media: DmCallMedia): void;
 }) {
   const media: DmCallMedia = message.callMedia ?? 'voice';
   const video = media === 'video';
@@ -181,12 +221,11 @@ function InviteCard({
       : 'Missed call';
   const time = clock(message.createdAt);
   const roomCode = message.roomCode;
-  return (
-    <div
-      role="group"
-      aria-label={`${title}, ${time}`}
-      className="row-glass mt-1 flex max-w-xs items-center gap-3 rounded-field px-3 py-2"
-    >
+  const surface = `flex w-full max-w-xs items-center gap-3 rounded-card px-3 py-2 text-left ${tail} ${
+    mine ? 'gold-glass text-accent-ink' : 'row-glass'
+  }`;
+  const body = (
+    <>
       <span
         data-testid={video ? 'call-icon-video' : 'call-icon-voice'}
         className={`grid h-10 w-10 shrink-0 place-items-center rounded-full ${
@@ -195,11 +234,33 @@ function InviteCard({
       >
         {video ? <CameraIcon /> : <PhoneIcon />}
       </span>
-      <div className="min-w-0 flex-1">
-        <p className={`text-sm font-semibold ${ringing ? '' : 'text-danger'}`}>{title}</p>
-        <p className="text-xs text-muted">{time}</p>
-      </div>
-      {ringing && !mine && roomCode && (
+      <span className="min-w-0 flex-1">
+        <span className={`block text-sm font-semibold ${ringing ? '' : 'text-danger'}`}>
+          {title}
+        </span>
+        <span className={`block text-xs ${mine ? 'text-accent-ink/70' : 'text-muted'}`}>
+          {time}
+        </span>
+      </span>
+    </>
+  );
+  if (!ringing) {
+    return (
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => onCallBack(media)}
+        aria-label={`Call back, ${title.toLowerCase()}, ${time}`}
+        className={`${surface} cursor-pointer hover:brightness-110 focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-default disabled:opacity-60`}
+      >
+        {body}
+      </button>
+    );
+  }
+  return (
+    <div role="group" aria-label={`${title}, ${time}`} className={surface}>
+      {body}
+      {!mine && roomCode && (
         <button
           type="button"
           disabled={disabled}

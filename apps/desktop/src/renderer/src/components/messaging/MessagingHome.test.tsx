@@ -238,6 +238,41 @@ describe('the open conversation', () => {
   });
 });
 
+describe('message bubbles', () => {
+  it('puts my messages right and theirs left, with time inside and no name text', async () => {
+    api.messages.mockResolvedValue({
+      messages: [msg('2', { text: 'mine', senderId: ME }), msg('1', { text: 'theirs' })],
+      nextBefore: null,
+    });
+    await show();
+    await openChat();
+    const log = screen.getByRole('log');
+    expect(screen.getByText('mine').closest('[data-side]')?.getAttribute('data-side')).toBe('mine');
+    expect(screen.getByText('theirs').closest('[data-side]')?.getAttribute('data-side')).toBe(
+      'theirs',
+    );
+    for (const el of within(log).queryAllByText('Ana')) {
+      expect(el.closest('[role="img"]')).toBeTruthy();
+    }
+    expect(within(log).getAllByRole('img', { name: 'Ana' })).toHaveLength(1);
+    expect(screen.getByText('theirs').parentElement?.querySelector('time')).toBeTruthy();
+  });
+
+  it('shows one avatar per group, on the last bubble', async () => {
+    api.messages.mockResolvedValue({
+      messages: [msg('2', { text: 'second' }), msg('1', { text: 'first' })],
+      nextBefore: null,
+    });
+    await show();
+    await openChat();
+    const avatars = within(screen.getByRole('log')).getAllByRole('img', { name: 'Ana' });
+    expect(avatars).toHaveLength(1);
+    const second = screen.getByText('second').closest('[data-side]');
+    expect(second?.contains(avatars[0] ?? null)).toBe(true);
+    expect(avatars[0]?.getAttribute('title')).toBe('Ana');
+  });
+});
+
 describe('call invitation cards', () => {
   const invite = (ageSeconds: number) =>
     msg('6', {
@@ -252,7 +287,7 @@ describe('call invitation cards', () => {
     api.messages.mockResolvedValue({ messages: [invite(10)], nextBefore: null });
     await show();
     await openChat();
-    expect(screen.getByText('Video call', { selector: 'p.text-sm' })).toBeTruthy();
+    expect(screen.getByText('Video call', { selector: 'span.text-sm' })).toBeTruthy();
     expect(screen.getByTestId('call-icon-video')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Join video call' }));
     expect(onJoin).toHaveBeenCalledWith('ABCDEFGHJK', 'video');
@@ -263,9 +298,51 @@ describe('call invitation cards', () => {
     await show();
     await openChat();
     expect(screen.getByText('Missed video call')).toBeTruthy();
-    expect(screen.getByRole('group', { name: /^Missed video call, / })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Call back, missed video call, / })).toBeTruthy();
     expect(screen.getByTestId('call-icon-video')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Join/ })).toBeNull();
+  });
+
+  it('calls back with the same media when a missed card is clicked', async () => {
+    api.messages.mockResolvedValue({ messages: [invite(90)], nextBefore: null });
+    await show();
+    await openChat();
+    fireEvent.click(screen.getByRole('button', { name: /^Call back, missed video call, / }));
+    expect(onCall).toHaveBeenCalledWith(expect.objectContaining({ id: CONV }), 'video');
+  });
+
+  it('disables the missed card while a call starts', async () => {
+    api.messages.mockResolvedValue({ messages: [invite(90)], nextBefore: null });
+    await show(true);
+    await openChat();
+    const card = screen.getByRole('button', { name: /^Call back/ }) as HTMLButtonElement;
+    expect(card.disabled).toBe(true);
+  });
+
+  it('does not make a ringing card clickable except its Join button', async () => {
+    api.messages.mockResolvedValue({ messages: [invite(10)], nextBefore: null });
+    await show();
+    await openChat();
+    expect(screen.queryByRole('button', { name: /^Call back/ })).toBeNull();
+    expect(screen.getByRole('group', { name: /^Video call, / })).toBeTruthy();
+  });
+
+  it('puts a card on the side of whoever started the call', async () => {
+    const mineCard = msg('7', {
+      kind: 'call_invite',
+      text: null,
+      roomCode: 'ABCDEFGHJK',
+      callMedia: 'voice',
+      senderId: ME,
+      createdAt: new Date(Date.now() - 90000).toISOString(),
+    });
+    api.messages.mockResolvedValue({ messages: [mineCard, invite(90)], nextBefore: null });
+    await show();
+    await openChat();
+    const sides = screen
+      .getAllByRole('button', { name: /^Call back/ })
+      .map((b) => b.closest('[data-side]')?.getAttribute('data-side'));
+    expect(sides).toEqual(['theirs', 'mine']);
   });
 
   it('turns a ringing invitation into Missed call when the time runs out', async () => {

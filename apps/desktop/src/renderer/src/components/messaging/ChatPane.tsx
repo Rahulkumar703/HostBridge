@@ -92,6 +92,7 @@ export function ChatPane({ store, state, conversation, myId, myName, ...rest }: 
         onLoadOlder={() => void store.loadOlder(id)}
         onRetry={(clientId) => store.retry(conversation, clientId)}
         onJoin={rest.onJoin}
+        onCallBack={(media) => rest.onCall(conversation, media)}
       />
       <Composer name={peer} onSend={(text) => store.send(conversation, text)} />
     </section>

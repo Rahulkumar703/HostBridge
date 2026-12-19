@@ -47,7 +47,7 @@ Implemented in `src/lib/useCall.ts` (`sharing`, `startShare`, `stopShare`), pure
 - Layout: one centred column, at most 520 wide (`Page` in `src/ui.tsx`), tight paddings, safe-area aware.
 - Tabs: Home (Create room, Join by code, open rooms), Chats (search over names and previews, unread badges, new-chat button), People, Settings (menu: Profile, API & keys, About, each a sub-screen with a back arrow).
 - Room codes show with dashes (`RER-WSNV-Q5B`, `formatRoomCode` in `packages/shared`); typing or pasting accepts dashes, the API gets none.
-- Call entries in a chat are a two-row bubble (round icon, title, time); titles come from `callTitle` in `packages/shared/src/call-labels.ts` (Voice call, Video call, Missed call, Missed video call), also used for the chat-list preview.
+- Call entries in a chat are a two-row bubble (round icon, title, time); titles come from `callTitle` in `packages/shared/src/call-labels.ts` (Voice call, Video call, Missed call, Missed video call), also used for the chat-list preview; pressing a missed card calls that person back, and bubbles are grouped per sender with the peer avatar beside the last one (`lib/bubbleGroups.ts`).
 - Emoji: data in `packages/shared/src/emoji.ts` (the desktop picker's 28 plus more categories); the phone picker has recents, categories and name search, and inserts at the cursor in both chat composers.
 - Confirmations use a glass sheet (`ConfirmSheet`), not `Alert`. Every on/off control is `components/Checkbox.tsx`, a copy of the desktop Toggle.
 - Not checked on a device: blur look and speed (Moto g34), emoji panel with the keyboard, safe areas.
