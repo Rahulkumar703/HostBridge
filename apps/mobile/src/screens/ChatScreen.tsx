@@ -13,7 +13,7 @@ import type { JoinRequest } from '../lib/join';
 import { useCallActions } from '../lib/useCallActions';
 import { useDm } from '../state/dm';
 import { useStore } from '../state/store';
-import { colors, nameColor } from '../theme';
+import { BUBBLE_MAX, colors, nameColor, radius, space } from '../theme';
 import { Composer } from '../components/Composer';
 import { Avatar, ErrorText, Glass, Header, IconButton, Keyboard, Page } from '../ui';
 
@@ -156,13 +156,22 @@ const Bubble = memo(function Bubble({
       {mine ? (
         <LinearGradient
           colors={['rgba(246,222,168,0.92)', 'rgba(205,160,80,0.82)']}
-          style={[{ borderRadius: 18, borderBottomRightRadius: tail ? 4 : 18 }, pad]}
+          style={[
+            { borderRadius: radius.bubble, borderBottomRightRadius: tail ? 4 : radius.bubble },
+            pad,
+          ]}
         >
           {content}
           {meta}
         </LinearGradient>
       ) : (
-        <Glass style={[{ borderRadius: 18, borderBottomLeftRadius: tail ? 4 : 18 }, pad]}>
+        <Glass
+          blur={false}
+          style={[
+            { borderRadius: radius.bubble, borderBottomLeftRadius: tail ? 4 : radius.bubble },
+            pad,
+          ]}
+        >
           {content}
           {meta}
         </Glass>
@@ -173,11 +182,11 @@ const Bubble = memo(function Bubble({
     <View
       style={{
         alignSelf: mine ? 'flex-end' : 'flex-start',
-        maxWidth: '88%',
+        maxWidth: BUBBLE_MAX,
         flexDirection: 'row',
         alignItems: 'flex-end',
         gap: 6,
-        marginTop: place.first ? 6 : 0,
+        marginTop: place.first ? space.sm : 2,
       }}
     >
       {mine ? null : (
@@ -256,8 +265,10 @@ export function ChatScreen({
           paddingVertical: 4,
           paddingHorizontal: 12,
           borderRadius: 12,
-          backgroundColor: 'rgba(255,255,255,0.07)',
-          marginVertical: 8,
+          backgroundColor: 'rgba(255,255,255,0.08)',
+          borderWidth: 1,
+          borderColor: colors.glassBorder,
+          marginVertical: space.sm,
         }}
       >
         <Text style={{ color: colors.muted, fontSize: 12 }}>{item.label}</Text>
@@ -291,8 +302,8 @@ export function ChatScreen({
     );
 
   return (
-    <Page>
-      <Keyboard>
+    <Page edges={['top']}>
+      <Keyboard safeBottom>
         <Header
           onBack={onBack}
           title={title}
@@ -337,7 +348,7 @@ export function ChatScreen({
           }
         />
         {calls.error ? (
-          <View style={{ paddingHorizontal: 16 }}>
+          <View style={{ paddingHorizontal: space.gutter + 4 }}>
             <ErrorText>{calls.error}</ErrorText>
           </View>
         ) : null}
@@ -347,7 +358,7 @@ export function ChatScreen({
           keyExtractor={(r) => r.key}
           renderItem={renderItem}
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ padding: 12 }}
+          contentContainerStyle={{ paddingHorizontal: space.gutter, paddingVertical: space.sm }}
           onEndReached={() => void dm.loadOlder(id)}
           onEndReachedThreshold={0.4}
           ListEmptyComponent={

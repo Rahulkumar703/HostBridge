@@ -61,3 +61,22 @@ React components worth knowing: `Dropdown` (the app's own listbox, used for ever
 ## 6. Not decided or not built
 
 A custom title bar, a light theme (not planned), an app icon and installer logo, a hidden-window screen, an always-on-top setting (it is always on, D-19), real-device checks of every screen by you.
+
+## 8. Mobile glass (inspired by Mornye, values recreated, no code copied; LGPL-3.0 project)
+
+Source studied: github.com/mornyeapp/Mornye (Flutter, LGPL-3.0), read 2026-12-19: `lib/theme/*`, `lib/widgets/mornye_chrome.dart`, `mornye_glass_press.dart`, `mornye_motion_glass.dart`, `assets/shaders/mornye_motion_glass.frag`. No code, shader or asset is copied; the look is recreated in React Native (`apps/mobile/src/theme.ts`, `ui.tsx`). Our brand stays: dark base, gold accent. These are recommendations/decisions, not Mornye facts we depend on.
+
+| Aspect | Mornye (read) | Ours |
+| --- | --- | --- |
+| Blur levels (sigma) | 2, 3, 6, 16 (steps by glass level) | expo-blur intensity 30 / 45 / 65 (`glass.blur`) |
+| Tint | dark chrome fill 0.60, navigation 0.36, control fill white-ish 0.10 | tint 0.34 / 0.50 with blur; flat 0.56 / 0.72 without |
+| Divider / rim | divider 0.14; glass outline, soft outer shadow black 0.14, blur 8 | divider 0.14, rim 0.26/0.12/0.05/0.04 per edge, shadow 0.35 |
+| Radii | control 12, card 12, sheet 32, badge 5 | card 20, field 14, bar 28, sheet 32, bubble 18 |
+| Spacing | 4 / 8 / 12 / 16 / 24 | `space` (same) plus one chat gutter of 12 |
+| Type | iOS scale: 28/22/20 titles, 15 body, 13 caption, 11 micro | `type` (26/18/16/14/12/11) |
+| Press | spring (stiffness 300, bounce 0.25): swell about 2-5 px, lean toward drag, soft white light 0.20 at the pointer | spring swell 1.04 plus white highlight 0.14, native driver; reduce-motion: highlight only |
+| Motion | 180 / 220 / 380 ms; springs for spatial motion | `motion` (same durations) |
+| Backdrop | glass shader samples blurred backdrop, saturation boost 1.6 | colour glow blobs (gold, blue, violet, amber) in a BlurTargetView, 6 rings each |
+
+Rules: at most about 3 BlurViews on screen; no blur in list rows, bubbles or Modals (translucent fill plus rim instead, the blobs still show through); text contrast at least 4.5:1; 44 dp targets.
+Not done: the real GLSL refraction shader. Option: `@shopify/react-native-skia` (runtime shader, new dependency, about 6 MB per ABI, needs approval and a Moto g34 frame check).

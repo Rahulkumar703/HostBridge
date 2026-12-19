@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { FlatList, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import type { ChatItem } from '../lib/chat';
-import { colors, nameColor } from '../theme';
+import { BUBBLE_MAX, colors, nameColor, radius, space } from '../theme';
 import { Composer } from '../components/Composer';
 import { Glass, IconButton, Keyboard } from '../ui';
 
@@ -34,14 +34,27 @@ export function ChatPanel({
 
   return (
     <Keyboard style={{ backgroundColor: 'rgba(11,11,13,0.96)' }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', padding: 16, gap: 12 }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          paddingHorizontal: space.gutter,
+          paddingVertical: space.sm,
+          gap: space.md,
+        }}
+      >
         <IconButton icon="arrow-back" label="Back to call" tone="plain" onPress={onClose} />
         <Text style={{ color: colors.fg, fontSize: 18, fontWeight: '700', marginLeft: 'auto' }}>
           Chat
         </Text>
       </View>
       <Text
-        style={{ color: colors.muted, fontSize: 12, textAlign: 'center', paddingHorizontal: 16 }}
+        style={{
+          color: colors.muted,
+          fontSize: 12,
+          textAlign: 'center',
+          paddingHorizontal: space.gutter,
+        }}
       >
         {notice}
       </Text>
@@ -49,7 +62,11 @@ export function ChatPanel({
         ref={list}
         data={items}
         keyExtractor={(i) => i.id}
-        contentContainerStyle={{ padding: 12, gap: 6 }}
+        contentContainerStyle={{
+          paddingHorizontal: space.gutter,
+          paddingVertical: space.sm,
+          gap: 6,
+        }}
         ListEmptyComponent={
           <Text style={{ color: colors.muted, textAlign: 'center', marginTop: 40 }}>
             No messages yet.
@@ -63,18 +80,22 @@ export function ChatPanel({
                 paddingVertical: 4,
                 paddingHorizontal: 12,
                 borderRadius: 12,
-                backgroundColor: 'rgba(255,255,255,0.07)',
+                backgroundColor: 'rgba(255,255,255,0.08)',
+                borderWidth: 1,
+                borderColor: colors.glassBorder,
               }}
             >
               <Text style={{ color: colors.muted, fontSize: 12 }}>{item.text}</Text>
             </View>
           ) : (
-            <View style={{ alignSelf: item.mine ? 'flex-end' : 'flex-start', maxWidth: '82%' }}>
+            <View
+              style={{ alignSelf: item.mine ? 'flex-end' : 'flex-start', maxWidth: BUBBLE_MAX }}
+            >
               {item.mine ? (
                 <LinearGradient
                   colors={['rgba(246,222,168,0.92)', 'rgba(205,160,80,0.82)']}
                   style={{
-                    borderRadius: 18,
+                    borderRadius: radius.bubble,
                     borderBottomRightRadius: 4,
                     paddingHorizontal: 12,
                     paddingVertical: 8,
@@ -87,8 +108,9 @@ export function ChatPanel({
                 </LinearGradient>
               ) : (
                 <Glass
+                  blur={false}
                   style={{
-                    borderRadius: 18,
+                    borderRadius: radius.bubble,
                     borderBottomLeftRadius: 4,
                     paddingHorizontal: 12,
                     paddingVertical: 8,

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Keyboard as RNKeyboard, TextInput, View } from 'react-native';
 import { insertAtCursor, type Selection } from '../lib/textEdit';
-import { colors } from '../theme';
+import { colors, space } from '../theme';
 import { Glass, IconButton } from '../ui';
 import { EmojiPanel } from './EmojiPanel';
 
@@ -37,9 +37,16 @@ export function Composer({
   }
 
   return (
-    <View style={{ padding: 8, gap: 8 }}>
+    <View
+      style={{
+        paddingHorizontal: space.gutter,
+        paddingTop: space.sm,
+        paddingBottom: space.sm,
+        gap: space.sm,
+      }}
+    >
       {emojiOpen ? <EmojiPanel onPick={addEmoji} /> : null}
-      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: space.sm }}>
         <Glass
           strong
           style={{ flex: 1, borderRadius: 24, flexDirection: 'row', alignItems: 'flex-end' }}
@@ -70,7 +77,7 @@ export function Composer({
               color: colors.fg,
               fontSize: 16,
               paddingRight: 14,
-              paddingVertical: 9,
+              paddingVertical: 11,
               maxHeight: 110,
             }}
           />

@@ -3,17 +3,20 @@ import { BlurTargetView, BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   createContext,
-  useCallback,
   useContext,
+  useEffect,
   useRef,
+  useState,
   type ComponentProps,
   type ComponentRef,
   type ReactNode,
   type RefObject,
 } from 'react';
 import {
+  AccessibilityInfo,
   ActivityIndicator,
   Animated,
+  Keyboard as RNKeyboard,
   Image,
   KeyboardAvoidingView,
   Modal,
@@ -26,8 +29,8 @@ import {
   type TextInputProps,
   type ViewStyle,
 } from 'react-native';
-import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
-import { colors, radius } from './theme';
+import { SafeAreaView, useSafeAreaInsets, type Edge } from 'react-native-safe-area-context';
+import { colors, glass, motion, radius, space } from './theme';
 
 /** Widest the content gets: a compact, centred column on every screen size. */
 export const MAX_WIDTH = 520;
@@ -68,7 +71,7 @@ function Blob({
 }) {
   return (
     <View pointerEvents="none" style={[{ position: 'absolute', width: size, height: size }, style]}>
-      {[1, 0.78, 0.56, 0.36].map((k) => (
+      {[1, 0.84, 0.68, 0.52, 0.36, 0.2].map((k) => (
         <View
           key={k}
           style={{
@@ -97,10 +100,10 @@ export function Backdrop({ children }: { children: ReactNode }) {
       <View style={{ flex: 1, backgroundColor: colors.bg }}>
         <BlurTargetView ref={target} pointerEvents="none" style={StyleSheet.absoluteFill}>
           <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.bg }]} />
-          <Blob size={420} rgb="232,201,135" alpha={0.07} style={{ top: -160, right: -150 }} />
-          <Blob size={360} rgb="110,150,255" alpha={0.06} style={{ bottom: -150, left: -140 }} />
-          <Blob size={260} rgb="170,120,255" alpha={0.05} style={{ top: '38%', left: -120 }} />
-          <Blob size={240} rgb="232,201,135" alpha={0.05} style={{ bottom: 60, right: -110 }} />
+          <Blob size={460} rgb="232,201,135" alpha={0.085} style={{ top: -150, right: -140 }} />
+          <Blob size={400} rgb="90,140,255" alpha={0.1} style={{ bottom: -140, left: -150 }} />
+          <Blob size={300} rgb="170,110,255" alpha={0.09} style={{ top: '36%', left: -130 }} />
+          <Blob size={280} rgb="232,160,100" alpha={0.07} style={{ bottom: 80, right: -120 }} />
         </BlurTargetView>
         {children}
       </View>
@@ -131,11 +134,11 @@ export function Page({
 
 // ---------------------------------------------------------------- glass surfaces
 
-const GLASS_TINT = 'rgba(34,34,42,0.38)';
-const GLASS_TINT_STRONG = 'rgba(26,26,33,0.52)';
-// Without a real blur the surface needs more fill to stay readable.
-const GLASS_FLAT = 'rgba(34,34,42,0.78)';
-const GLASS_FLAT_STRONG = 'rgba(26,26,33,0.9)';
+const GLASS_TINT = glass.tint;
+const GLASS_TINT_STRONG = glass.tintStrong;
+// Without a real blur: still translucent (the glow blobs show through), text stays >= 4.5:1.
+const GLASS_FLAT = glass.flat;
+const GLASS_FLAT_STRONG = glass.flatStrong;
 
 /**
  * A glass surface like the desktop's `.glass`: real blur of the backdrop, a translucent tint, a
@@ -147,7 +150,7 @@ export function Glass({
   style,
   strong,
   blur = true,
-  intensity = 45,
+  intensity = glass.blur.normal,
 }: {
   children?: ReactNode;
   style?: StyleProp<ViewStyle>;
@@ -179,9 +182,9 @@ export function Glass({
       <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: tint }]} />
       <LinearGradient
         pointerEvents="none"
-        colors={['rgba(255,255,255,0.10)', 'rgba(255,255,255,0)']}
+        colors={['rgba(255,255,255,0.13)', 'rgba(255,255,255,0.02)', 'rgba(255,255,255,0.05)']}
         start={{ x: 0, y: 0 }}
-        end={{ x: 0.8, y: 0.7 }}
+        end={{ x: 0.85, y: 1 }}
         style={StyleSheet.absoluteFill}
       />
       <LinearGradient
@@ -205,14 +208,33 @@ export function GlassBar({
   style?: StyleProp<ViewStyle>;
 }) {
   return (
-    <Glass strong style={[{ borderRadius: radius.bar }, style]}>
+    <Glass strong intensity={glass.blur.strong} style={[{ borderRadius: radius.bar }, style]}>
       {children}
     </Glass>
   );
 }
 
-/** Press feedback shared by every button: a small, quick scale (no animation library). */
-function PressScale({
+/** True when the OS asks for less motion; presses then only light up, nothing scales. */
+function useReduceMotion() {
+  const [reduce, setReduce] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    void AccessibilityInfo.isReduceMotionEnabled().then((v) => alive && setReduce(v));
+    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduce);
+    return () => {
+      alive = false;
+      sub.remove();
+    };
+  }, []);
+  return reduce;
+}
+
+/**
+ * Press feedback shared by every button (Mornye "liquid" press, recreated): the control swells
+ * about 4% on a light spring and a soft white highlight fades in over it; release springs back
+ * with a small wobble. Native driver, no animation library; layout and hit area never move.
+ */
+export function PressScale({
   children,
   onPress,
   disabled,
@@ -221,6 +243,7 @@ function PressScale({
   selected,
   role = 'button',
   hitSlop,
+  radius: corner = radius.card,
 }: {
   children: ReactNode;
   onPress: () => void;
@@ -230,26 +253,69 @@ function PressScale({
   selected?: boolean;
   role?: 'button' | 'tab' | 'checkbox';
   hitSlop?: number;
+  /** Corner radius the highlight is clipped to. */
+  radius?: number;
 }) {
-  const scale = useRef(new Animated.Value(1)).current;
-  const to = useCallback(
-    (value: number) =>
-      Animated.timing(scale, { toValue: value, duration: 90, useNativeDriver: true }).start(),
-    [scale],
-  );
+  const press = useRef(new Animated.Value(0)).current;
+  const reduce = useReduceMotion();
+  const to = (value: number) => {
+    if (reduce) {
+      Animated.timing(press, {
+        toValue: value,
+        duration: motion.fast / 2,
+        useNativeDriver: true,
+      }).start();
+      return;
+    }
+    Animated.spring(press, {
+      toValue: value,
+      stiffness: 300,
+      damping: 20,
+      mass: 1,
+      useNativeDriver: true,
+    }).start();
+  };
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled}
       hitSlop={hitSlop}
-      onPressIn={() => to(0.95)}
-      onPressOut={() => to(1)}
+      onPressIn={() => to(1)}
+      onPressOut={() => to(0)}
       accessibilityRole={role}
       accessibilityLabel={label}
       accessibilityState={{ selected, disabled }}
       style={[style, { opacity: disabled ? 0.45 : 1 }]}
     >
-      <Animated.View style={{ transform: [{ scale }], flex: 1 }}>{children}</Animated.View>
+      <Animated.View
+        style={{
+          flex: 1,
+          transform: [
+            {
+              scale: reduce
+                ? 1
+                : press.interpolate({ inputRange: [0, 1], outputRange: [1, motion.pressScale] }),
+            },
+          ],
+        }}
+      >
+        {children}
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            StyleSheet.absoluteFill,
+            {
+              borderRadius: corner,
+              backgroundColor: 'rgba(255,255,255,0.14)',
+              opacity: press.interpolate({
+                inputRange: [0, 1],
+                outputRange: [0, 1],
+                extrapolate: 'clamp',
+              }),
+            },
+          ]}
+        />
+      </Animated.View>
     </Pressable>
   );
 }
@@ -305,6 +371,7 @@ export function IconButton({
       hitSlop={8}
       label={label}
       selected={active}
+      radius={size / 2}
       style={[{ width: size, height: size }, style]}
     >
       <View
@@ -317,7 +384,7 @@ export function IconButton({
               ? { backgroundColor: colors.danger }
               : gold
                 ? styles.iconGold
-                : { backgroundColor: 'rgba(40,40,50,0.7)' },
+                : { backgroundColor: 'rgba(60,60,74,0.55)' },
         ]}
       >
         {gold && tone !== 'plain' ? <GoldFill round /> : null}
@@ -383,16 +450,36 @@ export function Header({
   );
 }
 
-/** Moves content above the Android keyboard (the app is edge-to-edge, so padding is needed). */
+/**
+ * Moves content above the Android keyboard (the app is edge-to-edge, so padding is needed).
+ * `safeBottom` adds the bottom safe-area inset only while the keyboard is hidden, so a page that
+ * leaves its bottom edge to this wrapper never has the inset twice (no gap above the keyboard).
+ */
 export function Keyboard({
   children,
   style,
+  safeBottom,
 }: {
   children: ReactNode;
   style?: StyleProp<ViewStyle>;
+  safeBottom?: boolean;
 }) {
+  const insets = useSafeAreaInsets();
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (!safeBottom) return;
+    const a = RNKeyboard.addListener('keyboardDidShow', () => setShown(true));
+    const b = RNKeyboard.addListener('keyboardDidHide', () => setShown(false));
+    return () => {
+      a.remove();
+      b.remove();
+    };
+  }, [safeBottom]);
   return (
-    <KeyboardAvoidingView behavior="padding" style={[{ flex: 1 }, style]}>
+    <KeyboardAvoidingView
+      behavior="padding"
+      style={[{ flex: 1 }, safeBottom && !shown ? { paddingBottom: insets.bottom } : null, style]}
+    >
       {children}
     </KeyboardAvoidingView>
   );
@@ -490,6 +577,7 @@ export function GoldButton({
       onPress={onPress}
       disabled={disabled || busy}
       label={label}
+      radius={radius.pill}
       style={[{ minHeight: 48 }, style]}
     >
       <View style={[styles.buttonFace, styles.goldFace]}>
@@ -528,6 +616,7 @@ export function GlassButton({
       onPress={onPress}
       disabled={disabled}
       label={label}
+      radius={radius.pill}
       style={[{ minHeight: 48 }, style]}
     >
       <Glass
@@ -575,7 +664,7 @@ export function MenuRow({
     </View>
   );
   return onPress ? (
-    <PressScale onPress={onPress} label={sub ? `${title}. ${sub}` : title}>
+    <PressScale onPress={onPress} radius={radius.card} label={sub ? `${title}. ${sub}` : title}>
       {body}
     </PressScale>
   ) : (
@@ -729,16 +818,16 @@ const styles = StyleSheet.create({
     borderRadius: radius.card,
     borderWidth: 1,
     // Lit rim: bright on the top-left edges, dim on the bottom-right.
-    borderTopColor: 'rgba(255,255,255,0.22)',
-    borderLeftColor: 'rgba(255,255,255,0.12)',
-    borderRightColor: 'rgba(255,255,255,0.05)',
-    borderBottomColor: 'rgba(255,255,255,0.04)',
+    borderTopColor: glass.rim[0],
+    borderLeftColor: glass.rim[1],
+    borderRightColor: glass.rim[2],
+    borderBottomColor: glass.rim[3],
     overflow: 'hidden',
     // Layered drop shadow (Android elevation; iOS shadow).
     elevation: 8,
     shadowColor: '#000',
-    shadowOpacity: 0.45,
-    shadowRadius: 16,
+    shadowOpacity: 0.35,
+    shadowRadius: 14,
     shadowOffset: { width: 0, height: 8 },
   },
   specular: { position: 'absolute', top: 0, left: 12, right: 12, height: 1 },
@@ -768,10 +857,10 @@ const styles = StyleSheet.create({
   label: { color: colors.muted, fontSize: 12, marginLeft: 4 },
   input: {
     color: colors.fg,
-    backgroundColor: 'rgba(0,0,0,0.32)',
+    backgroundColor: 'rgba(255,255,255,0.07)',
     borderRadius: radius.field,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
+    borderColor: colors.glassBorder,
     paddingHorizontal: 14,
     paddingVertical: 11,
     fontSize: 16,
@@ -789,7 +878,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   badgeText: { color: colors.accentInk, fontSize: 11, fontWeight: '800' },
-  headerBar: { marginHorizontal: 10, marginTop: 6, marginBottom: 6 },
+  headerBar: { marginHorizontal: space.gutter, marginTop: 6, marginBottom: space.sm },
   header: {
     flexDirection: 'row',
     alignItems: 'center',

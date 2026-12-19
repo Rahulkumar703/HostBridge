@@ -62,14 +62,14 @@ const Row = memo(function Row({
         flexDirection: 'row',
         alignItems: 'center',
         gap: 12,
-        marginHorizontal: 10,
+        marginHorizontal: 12,
         marginVertical: 2,
         paddingHorizontal: 10,
         paddingVertical: 9,
         borderRadius: 18,
-        backgroundColor: pressed ? 'rgba(255,255,255,0.10)' : 'rgba(34,34,42,0.30)',
+        backgroundColor: pressed ? 'rgba(255,255,255,0.15)' : 'rgba(36,36,46,0.46)',
         borderWidth: 1,
-        borderColor: 'rgba(255,255,255,0.05)',
+        borderColor: 'rgba(255,255,255,0.09)',
       })}
     >
       {c.kind === 'room' ? (
@@ -180,14 +180,14 @@ function PeopleResults({
             flexDirection: 'row',
             alignItems: 'center',
             gap: 12,
-            marginHorizontal: 10,
+            marginHorizontal: 12,
             marginVertical: 2,
             paddingHorizontal: 10,
             paddingVertical: 9,
             borderRadius: 18,
-            backgroundColor: pressed ? 'rgba(255,255,255,0.10)' : 'rgba(34,34,42,0.30)',
+            backgroundColor: pressed ? 'rgba(255,255,255,0.15)' : 'rgba(36,36,46,0.46)',
             borderWidth: 1,
-            borderColor: 'rgba(255,255,255,0.05)',
+            borderColor: 'rgba(255,255,255,0.09)',
           })}
         >
           <Avatar name={u.displayName} size={46} />
