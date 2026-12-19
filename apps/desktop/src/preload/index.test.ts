@@ -69,6 +69,7 @@ describe('preload bridge', () => {
       setKeyEnabled: ['toggleCaptureVisibility', true],
       setEnvironmentSelection: [{ serverId: 'builtin' }],
       checkServerAddress: ['100.64.0.5'],
+      setAlertPrefs: [{ popup: false, notifications: false, hiddenCheck: false }],
       checkServer: ['builtin'],
       addServer: ['100.64.0.5', false],
       removeServer: ['srv-0a1b2c3d'],

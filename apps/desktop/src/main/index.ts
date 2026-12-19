@@ -17,6 +17,8 @@ import { loadRuntimeConfig } from './config';
 import { ENVIRONMENT_FILE_NAME, loadEnvironmentStoreSync } from './environment-store';
 import { registerEnvironmentIpc } from './environment-ipc';
 import { registerIpcHandlers } from './ipc';
+import { registerAlertIpc } from './alert-ipc';
+import { createAlertPrefsService } from './alert-prefs';
 import { registerSubtitleIpc } from './subtitles/ipc';
 import { registerAnswersIpc } from './answers/ipc';
 import { createHistoryService, historyDir, registerHistoryIpc } from './history/ipc';
@@ -26,6 +28,7 @@ import { createLogger } from './logger';
 import { createSecureStore } from './secure-store';
 import {
   createWindowSettingsSink,
+  loadAlertPrefs,
   loadAlwaysOnTop,
   loadCaptureHidden,
   loadKeyEnabled,
@@ -145,9 +148,13 @@ if (!app.requestSingleInstanceLock()) {
     const initialKeymap = await loadKeymap(keymapFile);
     Menu.setApplicationMenu(null); // no menu bar at all
     registerAppProtocol();
-    applySecurity(config);
     const settingsFile = join(app.getPath('userData'), 'window-settings.json');
     const windowSettings = createWindowSettingsSink(settingsFile);
+    // Call alerts are opt-in and off by default (ADR-0029); the notification permission follows them.
+    const alerts = createAlertPrefsService(await loadAlertPrefs(settingsFile), (prefs) =>
+      windowSettings.saveAlertPrefs(prefs),
+    );
+    applySecurity(config, alerts.notificationsAllowed);
     const savedKeyEnabled = await loadKeyEnabled(settingsFile);
     const savedCaptureHidden = await loadCaptureHidden(settingsFile);
     const savedAlwaysOnTop = await loadAlwaysOnTop(settingsFile);
@@ -370,6 +377,7 @@ if (!app.requestSingleInstanceLock()) {
     // Local subtitles (ADR-0016): nothing runs until the user switches them on.
     const subtitles = registerSubtitleIpc(win, log, settingsFile);
     win.webContents.on('did-start-loading', () => subtitles.stop()); // a reload drops the audio port
+    registerAlertIpc(win, alerts);
     registerHistoryIpc(win, log, history, settingsFile); // saves nothing unless the owner turned it on
     registerAnswersIpc(win, log, subtitles); // nothing runs unless the user turned answers on
     // The page decodes video only while the window is really visible (hide() keeps the page "visible").

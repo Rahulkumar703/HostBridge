@@ -204,6 +204,9 @@ describe('IPC handlers', () => {
       IPC.checkServer,
       IPC.addServer,
       IPC.removeServer,
+      // Alert channels are registered by registerAlertIpc (alert-ipc.ts).
+      IPC.getAlertPrefs,
+      IPC.setAlertPrefs,
       IPC.restartApp,
     ];
     const expected = Object.values(IPC).filter((c) => !events.includes(c as never));

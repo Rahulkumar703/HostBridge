@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { IncomingCallPrompt } from './IncomingCallPrompt';
 import { useIncomingCall } from '../../hooks/useIncomingCall';
+import type { AlertPrefs } from '../../messaging/alertPrefs';
 import type { IncomingCall } from '../../messaging/incomingCall';
 import { DmStore, type DmStoreApi } from '../../messaging/dmStore';
 import { ME, conv, fakeApi, msg } from '../../messaging/fixtures';
@@ -72,11 +73,12 @@ describe('useIncomingCall', () => {
       signOut: vi.fn(),
     });
   }
-  async function setup(windowShown: boolean) {
+  const ON = { popup: true, notifications: true, hiddenCheck: true };
+  async function setup(windowShown: boolean, alerts: AlertPrefs = ON) {
     const dm = storeWithInvite();
     dm.start(ME);
     await dm.loadMessages(conv().id);
-    return renderHook(() => useIncomingCall({ dm, myId: ME, windowShown }));
+    return renderHook(() => useIncomingCall({ dm, myId: ME, windowShown, alerts }));
   }
 
   it('reports the ringing call, and dismiss removes it for that message id', async () => {
@@ -100,6 +102,25 @@ describe('useIncomingCall', () => {
     rerender();
     expect(created).toHaveLength(1);
     expect(created[0]?.title).toBe('Ana is calling');
+    // Caller name only: no body text, no sound (ADR-0029).
+    expect(created[0]?.options).toEqual({ tag: '8', silent: true });
+  });
+  it('shows no call and creates no Notification while the popup switch is off', async () => {
+    const spy = vi.fn();
+    vi.stubGlobal('Notification', Object.assign(spy, { permission: 'granted' }));
+    const off = { popup: false, notifications: true, hiddenCheck: true };
+    const { result, rerender } = await setup(false, off);
+    rerender();
+    expect(result.current.call).toBeNull();
+    expect(spy).not.toHaveBeenCalled();
+  });
+  it('shows the call but creates no Notification while the notifications switch is off', async () => {
+    const spy = vi.fn();
+    vi.stubGlobal('Notification', Object.assign(spy, { permission: 'granted' }));
+    const { result, rerender } = await setup(false, { ...ON, notifications: false });
+    rerender();
+    expect(result.current.call?.messageId).toBe('8');
+    expect(spy).not.toHaveBeenCalled();
   });
   it('raises no notification while the window is shown', async () => {
     const spy = vi.fn();

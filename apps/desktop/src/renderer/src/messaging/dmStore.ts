@@ -1,5 +1,6 @@
 import {
   POLL_CHAT_MS,
+  POLL_LIST_MS,
   compareIds,
   confirmMessage,
   markFailed,
@@ -23,13 +24,23 @@ import type { MessagingApi } from '../api/messagingClient';
 
 /** While a call is on, nobody looks at the messages: poll slowly. */
 export const POLL_IN_CALL_MS = 30_000;
-/** The list is polled this often while the window is shown, so a ringing call shows within ~3 s. */
+/**
+ * Only with "Incoming call popup" on (ADR-0029): the list is polled this often while the window is
+ * shown, so a ringing call shows within ~3 s. Otherwise the normal POLL_LIST_MS applies.
+ */
 export const POLL_RING_MS = 3000;
 /**
- * Hidden window: one tiny GET /m/sync?wait=0 (a few hundred bytes when nothing is new) so a call can
- * still raise a notification. The 60 s ring window leaves 45 s or more to notice it.
+ * Only with "Check for calls while hidden" on (ADR-0029): one tiny GET /m/sync?wait=0 (a few hundred
+ * bytes when nothing is new) so a call can still raise a notification. Otherwise a hidden window
+ * makes no request at all.
  */
 export const POLL_HIDDEN_MS = 15_000;
+
+/** The call alert switches that change polling (both off by default). */
+export interface PollAlerts {
+  ring: boolean;
+  hidden: boolean;
+}
 
 export interface DmState {
   conversations: AnyConversation[];
@@ -59,6 +70,8 @@ export interface DmStoreApi {
   /** False while the window is hidden: no polling then. */
   setVisible(visible: boolean): void;
   setInCall(inCall: boolean): void;
+  /** Polling that exists only for call alerts (ADR-0029); both false by default. */
+  setAlerts(alerts: PollAlerts): void;
   /** The open conversation (faster polling); null for the list. */
   setActive(id: string | null): void;
   refresh(): Promise<void>;
@@ -106,6 +119,7 @@ export class DmStore implements DmStoreApi {
   private running = false;
   private visible = true;
   private inCall = false;
+  private alerts: PollAlerts = { ring: false, hidden: false };
   private active: string | null = null;
   private cursor = '0';
   private callCursor = '0';
@@ -165,15 +179,30 @@ export class DmStore implements DmStoreApi {
     if (this.visible === visible) return;
     this.visible = visible;
     if (!this.running) return;
-    // Shown: catch up at once. Hidden: fall back to one tiny request every POLL_HIDDEN_MS.
+    // Shown: catch up at once. Hidden: nothing, unless "Check for calls while hidden" is on.
     if (visible) this.schedule(0);
-    else if (!this.polling) this.schedule(this.baseInterval());
+    else if (!this.polling) this.reschedule();
+  }
+
+  setAlerts(alerts: PollAlerts): void {
+    if (this.alerts.ring === alerts.ring && this.alerts.hidden === alerts.hidden) return;
+    this.alerts = { ...alerts };
+    if (this.running && !this.polling) this.reschedule();
+  }
+
+  /** Arms the one timer for the current state, or none at all when this state needs no polling. */
+  private reschedule(): void {
+    const interval = this.baseInterval();
+    if (interval === null) {
+      if (this.timer) clearTimeout(this.timer);
+      this.timer = undefined;
+    } else this.schedule(interval);
   }
 
   setInCall(inCall: boolean): void {
     if (this.inCall === inCall) return;
     this.inCall = inCall;
-    if (this.running && !this.polling) this.schedule(this.baseInterval());
+    if (this.running && !this.polling) this.reschedule();
   }
 
   setActive(id: string | null): void {
@@ -182,10 +211,12 @@ export class DmStore implements DmStoreApi {
     if (changed && id && this.running && this.visible && !this.inCall) this.schedule(0);
   }
 
-  private baseInterval(): number {
+  /** Milliseconds to the next poll, or null for none (hidden window without the opt-in). */
+  private baseInterval(): number | null {
     if (this.inCall) return POLL_IN_CALL_MS;
-    if (!this.visible) return POLL_HIDDEN_MS;
-    return this.active ? POLL_CHAT_MS : POLL_RING_MS;
+    if (!this.visible) return this.alerts.hidden ? POLL_HIDDEN_MS : null;
+    if (this.active) return POLL_CHAT_MS;
+    return this.alerts.ring ? POLL_RING_MS : POLL_LIST_MS;
   }
 
   /** One timer at a time, and none while signed out. */
@@ -207,7 +238,8 @@ export class DmStore implements DmStoreApi {
       this.polling = false;
     }
     if (generation !== this.generation) return;
-    this.schedule(nextPollDelay(this.baseInterval(), this.failures));
+    const interval = this.baseInterval();
+    if (interval !== null) this.schedule(nextPollDelay(interval, this.failures));
   }
 
   /** A call with the token; on 401 refreshes once and retries, then signs out. */

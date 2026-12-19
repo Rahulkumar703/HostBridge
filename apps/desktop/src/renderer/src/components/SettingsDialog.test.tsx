@@ -1,11 +1,15 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SettingsDialog } from './SettingsDialog';
+import { SettingsDialog, type SettingsOpenTab } from './SettingsDialog';
+import { getAlerts, resetAlertsForTests } from '../messaging/alertPrefs';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  resetAlertsForTests();
+});
 
-function setup(initialTab: 'audio' | 'about' | 'subtitles' = 'audio', extra: object = {}) {
+function setup(initialTab: SettingsOpenTab = 'audio', extra: object = {}) {
   const onClose = vi.fn();
   Object.defineProperty(window, 'hostbridge', {
     configurable: true,
@@ -108,5 +112,53 @@ describe('SettingsDialog', () => {
     expect(
       screen.getByRole('switch', { name: 'Save subtitle and answer history on this PC' }),
     ).toBeTruthy();
+  });
+
+  describe('Alerts (opt-in, ADR-0029)', () => {
+    const sw = (name: string) => screen.getByRole('switch', { name });
+
+    it('starts with all three switches off, and the two dependent ones unavailable', async () => {
+      setup('window');
+      await act(async () => undefined);
+      for (const name of [
+        'Incoming call popup',
+        'Desktop notifications',
+        'Check for calls while hidden',
+      ]) {
+        expect(sw(name).getAttribute('aria-checked')).toBe('false');
+      }
+      expect((sw('Desktop notifications') as HTMLButtonElement).disabled).toBe(true);
+      expect((sw('Check for calls while hidden') as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.getAllByText('Turn on Incoming call popup first.')).toHaveLength(2);
+    });
+
+    it('turns on at once, saves through the bridge, and the hidden check hint warns about cost', async () => {
+      const set = vi.fn(async (prefs: object) => prefs);
+      setup('window', {
+        getAlertPrefs: vi.fn(async () => ({
+          popup: false,
+          notifications: false,
+          hiddenCheck: false,
+        })),
+        setAlertPrefs: set,
+      });
+      await act(async () => undefined);
+      fireEvent.click(sw('Incoming call popup'));
+      expect(getAlerts().popup).toBe(true);
+      expect((sw('Check for calls while hidden') as HTMLButtonElement).disabled).toBe(false);
+      expect(
+        screen.getByText('Uses a little network and CPU while the window is hidden.'),
+      ).toBeTruthy();
+      fireEvent.click(sw('Check for calls while hidden'));
+      await act(async () => undefined);
+      expect(set).toHaveBeenLastCalledWith({
+        popup: true,
+        notifications: false,
+        hiddenCheck: true,
+      });
+      // Turning the popup off turns the dependents off with it, at once.
+      fireEvent.click(sw('Incoming call popup'));
+      expect(getAlerts()).toEqual({ popup: false, notifications: false, hiddenCheck: false });
+    });
   });
 });

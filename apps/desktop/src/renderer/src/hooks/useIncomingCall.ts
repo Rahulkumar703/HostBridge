@@ -1,18 +1,22 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { DmStoreApi, DmState } from '../messaging/dmStore';
 import { pickIncomingCall, type IncomingCall } from '../messaging/incomingCall';
+import type { AlertPrefs } from '../messaging/alertPrefs';
 
 const NONE = () => () => undefined;
 const EMPTY: Pick<DmState, 'conversations' | 'messages'> = { conversations: [], messages: {} };
 
-/** Shows a native notice for a call (only works when the notification permission is granted). */
+/**
+ * A native notice for a call. Only the caller's name is shown (never message text) and there is no
+ * sound (ADR-0029). Only works when the notification permission is granted, which main allows only
+ * while the Settings switch is on.
+ */
 function notifyCall(call: IncomingCall): void {
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
   try {
     const n = new Notification(`${call.callerName} is calling`, {
-      body: `Incoming ${call.media} call. Open HostBridge to answer.`,
       tag: call.messageId,
-      silent: false,
+      silent: true,
     });
     n.onclick = () => {
       window.focus();
@@ -24,15 +28,19 @@ function notifyCall(call: IncomingCall): void {
 }
 
 /**
- * The call that rings now (or null), plus how to dismiss it. A call is announced once per message id;
- * when the window is hidden a notification is raised too.
+ * The call that rings now (or null), plus how to dismiss it. Everything here is opt-in (ADR-0029):
+ * with "Incoming call popup" off there is no call, no timer and no notification; the notification
+ * needs its own switch and is raised once per call while the window is hidden.
  */
 export function useIncomingCall(opts: {
   dm: DmStoreApi | null;
   myId: string | null;
   windowShown: boolean;
+  alerts: AlertPrefs;
 }): { call: IncomingCall | null; dismiss: (messageId: string) => void } {
-  const { dm, myId, windowShown } = opts;
+  const { dm, windowShown, alerts } = opts;
+  const myId = alerts.popup ? opts.myId : null;
+  const notificationsOn = alerts.popup && alerts.notifications;
   const state = useSyncExternalStore(dm ? dm.subscribe : NONE, dm ? dm.getState : () => EMPTY);
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => new Set());
   const [, setTick] = useState(0);
@@ -61,10 +69,12 @@ export function useIncomingCall(opts: {
   const notified = useRef(new Set<string>());
   useEffect(() => {
     const current = callRef.current;
-    if (!current || windowShown || notified.current.has(current.messageId)) return;
+    if (!notificationsOn || !current || windowShown || notified.current.has(current.messageId)) {
+      return;
+    }
     notified.current.add(current.messageId);
     notifyCall(current);
-  }, [callId, windowShown]);
+  }, [callId, windowShown, notificationsOn]);
 
   const dismiss = useCallback((messageId: string) => {
     setDismissed((prev) => new Set(prev).add(messageId));

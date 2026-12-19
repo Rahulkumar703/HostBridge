@@ -39,11 +39,27 @@ describe('DmStore', () => {
     expect(store.getState().discoverable).toBe(true);
   });
 
-  it('polls every 3 s while the window is shown (a ringing call shows within seconds)', async () => {
+  it('polls every 10 s while shown, with no 3 s ringing poll, by default (alerts off)', async () => {
     await started();
     api.sync.mockClear();
     await vi.advanceTimersByTimeAsync(9_000);
+    expect(api.sync).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(api.sync).toHaveBeenCalledTimes(1);
+  });
+
+  it('polls every 3 s while shown once the popup switch is on, and back to 10 s when off again', async () => {
+    await started();
+    store.setAlerts({ ring: true, hidden: false });
+    await flush();
+    api.sync.mockClear();
+    await vi.advanceTimersByTimeAsync(9_000);
     expect(api.sync.mock.calls.length).toBeGreaterThanOrEqual(3);
+    store.setAlerts({ ring: false, hidden: false });
+    await flush();
+    api.sync.mockClear();
+    await vi.advanceTimersByTimeAsync(9_000);
+    expect(api.sync).not.toHaveBeenCalled();
   });
 
   it('asks only for news after the highest message it has', async () => {
@@ -52,8 +68,22 @@ describe('DmStore', () => {
     expect(api.sync).toHaveBeenLastCalledWith('token', '5', '0');
   });
 
-  it('polls only every 15 s while the window is hidden and catches up when shown', async () => {
+  it('makes no request at all while hidden by default, and catches up when shown', async () => {
     await started();
+    store.setVisible(false);
+    await flush();
+    api.sync.mockClear();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(api.sync).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+    store.setVisible(true);
+    await flush();
+    expect(api.sync).toHaveBeenCalledTimes(1);
+  });
+
+  it('polls only every 15 s while hidden when "check while hidden" is on, and stops when off', async () => {
+    await started();
+    store.setAlerts({ ring: true, hidden: true });
     store.setVisible(false);
     await flush();
     api.sync.mockClear();
@@ -61,9 +91,12 @@ describe('DmStore', () => {
     expect(api.sync).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(2_000);
     expect(api.sync).toHaveBeenCalledTimes(1);
-    store.setVisible(true);
+    store.setAlerts({ ring: true, hidden: false }); // takes effect at once, no restart
     await flush();
-    expect(api.sync).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+    api.sync.mockClear();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(api.sync).not.toHaveBeenCalled();
   });
 
   it('polls slowly while in a call', async () => {
@@ -87,6 +120,8 @@ describe('DmStore', () => {
 
   it('backs off after an error', async () => {
     await started();
+    store.setAlerts({ ring: true, hidden: false });
+    await flush();
     api.sync.mockRejectedValue(new ApiError(0, null));
     await vi.advanceTimersByTimeAsync(3_000);
     expect(store.getState().error).toBe('unreachable');

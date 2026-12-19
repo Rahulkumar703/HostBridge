@@ -33,6 +33,7 @@ import { Toggle } from './ui/Toggle';
 import { DiscoverySwitch } from './messaging/DiscoverySwitch';
 import type { DmStoreApi } from '../messaging/dmStore';
 import { getGlass, setGlass } from '../hooks/useGlass';
+import { setAlerts, useAlerts } from '../messaging/alertPrefs';
 
 const KeyMapping = lazy(() =>
   import('./KeyMapping').then((module) => ({ default: module.KeyMapping })),
@@ -129,15 +130,23 @@ function Switch({
   hint,
   on,
   onChange,
+  disabled = false,
 }: {
   label: string;
   hint: string;
   on: boolean;
   onChange(): void;
+  disabled?: boolean;
 }) {
   return (
     <div className="glass rounded-field px-4">
-      <Toggle label={label} description={hint} checked={on} onChange={onChange} />
+      <Toggle
+        label={label}
+        description={hint}
+        checked={on}
+        onChange={onChange}
+        disabled={disabled}
+      />
     </div>
   );
 }
@@ -217,6 +226,7 @@ export function SettingsDialog({
     };
   }, []);
   const [reduced, setReduced] = useState(getGlass() === 'off');
+  const alerts = useAlerts();
 
   useEffect(() => {
     let cancelled = false;
@@ -418,6 +428,47 @@ export function SettingsDialog({
                     change it under Key mapping, and keep the window visible.
                   </p>
                 )}
+                <section aria-labelledby="settings-alerts-heading" className="grid gap-3 pt-2">
+                  <h3 id="settings-alerts-heading" className="eyebrow">
+                    Alerts
+                  </h3>
+                  <Switch
+                    label="Incoming call popup"
+                    hint="Show a popup when someone calls you from a chat. Off keeps HostBridge quiet."
+                    on={alerts.popup}
+                    onChange={() => setAlerts({ popup: !alerts.popup })}
+                  />
+                  <Switch
+                    label="Desktop notifications"
+                    hint={
+                      alerts.popup
+                        ? 'Show the caller name in a Windows notice while the window is hidden. No sound.'
+                        : 'Turn on Incoming call popup first.'
+                    }
+                    on={alerts.notifications}
+                    disabled={!alerts.popup}
+                    onChange={() => {
+                      const on = !alerts.notifications;
+                      setAlerts({ notifications: on });
+                      if (on && typeof Notification !== 'undefined') {
+                        void Promise.resolve(Notification.requestPermission()).catch(
+                          () => undefined,
+                        );
+                      }
+                    }}
+                  />
+                  <Switch
+                    label="Check for calls while hidden"
+                    hint={
+                      alerts.popup
+                        ? 'Uses a little network and CPU while the window is hidden.'
+                        : 'Turn on Incoming call popup first.'
+                    }
+                    on={alerts.hiddenCheck}
+                    disabled={!alerts.popup}
+                    onChange={() => setAlerts({ hiddenCheck: !alerts.hiddenCheck })}
+                  />
+                </section>
                 <section
                   aria-labelledby="settings-privacy-heading"
                   ref={privacyRef}

@@ -80,3 +80,13 @@ Source studied: github.com/mornyeapp/Mornye (Flutter, LGPL-3.0), read 2026-12-19
 
 Rules: at most about 3 BlurViews on screen; no blur in list rows, bubbles or Modals (translucent fill plus rim instead, the blobs still show through); text contrast at least 4.5:1; 44 dp targets.
 Not done: the real GLSL refraction shader. Option: `@shopify/react-native-skia` (runtime shader, new dependency, about 6 MB per ABI, needs approval and a Moto g34 frame check).
+
+## 9. Desktop liquid glass (Mornye-inspired, CSS only)
+
+Decision/recommendation, recreated from the section 8 values; no code copied. `index.css` only, no new dependency, no WebGL.
+
+- **Layers:** `backdrop-filter: blur(16px) saturate(160%)` (`--glass-filter`) only on big chrome (`glass`, `glass-strong`, popovers, title bar). List rows, bubbles, call cards, tiles and controls use translucent fills plus the lit rim and specular ring (no blur), so few layers are blurred at once.
+- **Backdrop:** static colour blobs (radial gradients on `body`, gold, teal, violet, blue, one warm). Not animated on purpose: moving a layer under blurred panels would re-blur every frame.
+- **Press:** `ctl-glass`, `btn-secondary-glass`, `pill-glass` swell to 1.04 with a spring curve (`--ease-spring`, `--dur-fast` 180 ms) and a soft white light (`--glass-press-light`, 0.20). Other buttons keep the small press-in. Only the element itself changes, never a whole row.
+- **Transparency switch:** `html[data-glass='off']` (Settings) or, before the app sets its own choice, `prefers-reduced-transparency: reduce` gives solid surfaces, no `backdrop-filter`, no blobs, no press light. `prefers-reduced-motion` removes all transitions and animations.
+- Not verified visually; check in the real app at 640 x 420 and normal size.
