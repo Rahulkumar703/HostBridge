@@ -1,25 +1,70 @@
-// Generates the app icon, adaptive icon layers and splash image into ../assets.
-// No dependencies: PNGs are written by hand with node:zlib. Run: node scripts/make-icons.mjs
-import { deflateSync } from 'node:zlib';
-import { mkdirSync, writeFileSync } from 'node:fs';
+// Builds the app icon, adaptive icon layers and splash image from the DESKTOP icon
+// (apps/desktop/assets/hostbridge_app_icon.png) so both apps share one look.
+// No dependencies: PNGs are read and written by hand with node:zlib. Run: node scripts/make-icons.mjs
+import { deflateSync, inflateSync } from 'node:zlib';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const out = join(dirname(fileURLToPath(import.meta.url)), '..', 'assets');
+const here = dirname(fileURLToPath(import.meta.url));
+const out = join(here, '..', 'assets');
+const source = join(here, '..', '..', 'desktop', 'assets', 'hostbridge_app_icon.png');
 mkdirSync(out, { recursive: true });
 
-const BG = [0x0b, 0x0b, 0x0d];
-const GOLD_TOP = [0xf6, 0xde, 0xa8];
-const GOLD_BOTTOM = [0xcd, 0xa0, 0x50];
+// ---- PNG read (8-bit RGBA, not interlaced) ----
+function readPng(file) {
+  const buf = readFileSync(file);
+  let pos = 8;
+  let width = 0;
+  let height = 0;
+  const idat = [];
+  while (pos < buf.length) {
+    const len = buf.readUInt32BE(pos);
+    const type = buf.toString('ascii', pos + 4, pos + 8);
+    const data = buf.subarray(pos + 8, pos + 8 + len);
+    if (type === 'IHDR') {
+      width = data.readUInt32BE(0);
+      height = data.readUInt32BE(4);
+      if (data[8] !== 8 || data[9] !== 6 || data[12] !== 0) throw new Error('need 8-bit RGBA PNG');
+    } else if (type === 'IDAT') idat.push(data);
+    pos += 12 + len;
+  }
+  const raw = inflateSync(Buffer.concat(idat));
+  const stride = width * 4;
+  const px = Buffer.alloc(stride * height);
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (stride + 1)];
+    const line = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+    for (let x = 0; x < stride; x++) {
+      const a = x >= 4 ? px[y * stride + x - 4] : 0;
+      const b = y > 0 ? px[(y - 1) * stride + x] : 0;
+      const c = x >= 4 && y > 0 ? px[(y - 1) * stride + x - 4] : 0;
+      let v = line[x];
+      if (filter === 1) v += a;
+      else if (filter === 2) v += b;
+      else if (filter === 3) v += (a + b) >> 1;
+      else if (filter === 4) {
+        const p = a + b - c;
+        const pa = Math.abs(p - a);
+        const pb = Math.abs(p - b);
+        const pc = Math.abs(p - c);
+        v += pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+      }
+      px[y * stride + x] = v & 255;
+    }
+  }
+  return { width, height, px };
+}
 
+// ---- PNG write ----
 const crcTable = Array.from({ length: 256 }, (_, n) => {
   let c = n;
   for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
   return c >>> 0;
 });
-function crc32(buf) {
+function crc32(b) {
   let c = 0xffffffff;
-  for (const b of buf) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8);
+  for (const x of b) c = crcTable[(c ^ x) & 0xff] ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;
 }
 function chunk(type, data) {
@@ -30,78 +75,70 @@ function chunk(type, data) {
   crc.writeUInt32BE(crc32(body));
   return Buffer.concat([len, body, crc]);
 }
-function png(size, rgba) {
+function writePng(file, size, px) {
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(size, 0);
   ihdr.writeUInt32BE(size, 4);
-  ihdr[8] = 8; // bit depth
-  ihdr[9] = 6; // RGBA
+  ihdr[8] = 8;
+  ihdr[9] = 6;
   const rows = Buffer.alloc((size * 4 + 1) * size);
+  for (let y = 0; y < size; y++)
+    px.copy(rows, y * (size * 4 + 1) + 1, y * size * 4, (y + 1) * size * 4);
+  writeFileSync(
+    join(out, file),
+    Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      chunk('IHDR', ihdr),
+      chunk('IDAT', deflateSync(rows, { level: 9 })),
+      chunk('IEND', Buffer.alloc(0)),
+    ]),
+  );
+}
+
+// ---- crop the square around the tile (it is centred at about x=764 of 1536), then box-resize ----
+const src = readPng(source);
+const side = src.height; // 1024: the tile is about 67% of it, inside Android's adaptive safe zone
+const left = Math.round(764 - side / 2);
+function squareAt(size) {
+  const px = Buffer.alloc(size * size * 4);
+  const k = side / size;
   for (let y = 0; y < size; y++) {
-    rows[y * (size * 4 + 1)] = 0;
-    rgba.copy(rows, y * (size * 4 + 1) + 1, y * size * 4, (y + 1) * size * 4);
-  }
-  return Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk('IHDR', ihdr),
-    chunk('IDAT', deflateSync(rows, { level: 9 })),
-    chunk('IEND', Buffer.alloc(0)),
-  ]);
-}
-
-// The bridge glyph in unit coordinates (0..1): an arch over a deck with two piers.
-function inGlyph(x, y) {
-  const cx = 0.5;
-  const cy = 0.56;
-  const d = Math.hypot(x - cx, y - cy);
-  if (y <= cy && d <= 0.3 && d >= 0.2) return true; // arch ring
-  if (y > cy && y <= 0.7 && ((x >= 0.2 && x <= 0.3) || (x >= 0.7 && x <= 0.8))) return true; // piers
-  // deck: rounded bar
-  const bx = Math.min(Math.max(x, 0.16 + 0.03), 0.84 - 0.03);
-  const by = Math.min(Math.max(y, 0.7 + 0.03), 0.76 - 0.03);
-  return Math.hypot(x - bx, y - by) <= 0.03;
-}
-
-/** mode: 'icon' (opaque bg), 'layer' (transparent bg), 'mono' (white glyph, transparent bg). */
-function render(size, scale, mode) {
-  const buf = Buffer.alloc(size * size * 4);
-  const SS = 3;
-  for (let py = 0; py < size; py++) {
-    for (let px = 0; px < size; px++) {
-      let hit = 0;
-      for (let sy = 0; sy < SS; sy++) {
-        for (let sx = 0; sx < SS; sx++) {
-          const u = (px + (sx + 0.5) / SS) / size;
-          const v = (py + (sy + 0.5) / SS) / size;
-          // Centre the glyph (its box is x 0.16..0.84, y 0.26..0.76) and scale it.
-          const gx = (u - 0.5) / scale + 0.5;
-          const gy = (v - 0.5) / scale + 0.5 + 0.0;
-          if (inGlyph(gx, gy + 0.01)) hit++;
+    for (let x = 0; x < size; x++) {
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let n = 0;
+      for (let sy = Math.floor(y * k); sy < Math.min(side, Math.ceil((y + 1) * k)); sy++) {
+        for (let sx = Math.floor(x * k); sx < Math.min(side, Math.ceil((x + 1) * k)); sx++) {
+          const i = (sy * src.width + left + sx) * 4;
+          r += src.px[i];
+          g += src.px[i + 1];
+          b += src.px[i + 2];
+          n++;
         }
       }
-      const cov = hit / (SS * SS);
-      const t = Math.min(Math.max((py / size - 0.25) / 0.55, 0), 1);
-      const gold = GOLD_TOP.map((c, i) => c + (GOLD_BOTTOM[i] - c) * t);
-      const fg = mode === 'mono' ? [255, 255, 255] : gold;
-      const o = (py * size + px) * 4;
-      if (mode === 'icon') {
-        for (let i = 0; i < 3; i++) buf[o + i] = Math.round(BG[i] + (fg[i] - BG[i]) * cov);
-        buf[o + 3] = 255;
-      } else {
-        for (let i = 0; i < 3; i++) buf[o + i] = Math.round(fg[i]);
-        buf[o + 3] = Math.round(cov * 255);
-      }
+      const o = (y * size + x) * 4;
+      px[o] = r / n;
+      px[o + 1] = g / n;
+      px[o + 2] = b / n;
+      px[o + 3] = 255;
     }
   }
-  return png(size, buf);
+  return px;
 }
 
-const files = {
-  'icon.png': render(1024, 1.15, 'icon'),
-  // Adaptive layers keep the glyph inside the central 66% safe zone.
-  'adaptive-foreground.png': render(1024, 0.8, 'layer'),
-  'adaptive-monochrome.png': render(1024, 0.8, 'mono'),
-  'splash-icon.png': render(512, 1.0, 'layer'),
-};
-for (const [name, data] of Object.entries(files)) writeFileSync(join(out, name), data);
-console.log('wrote', Object.keys(files).join(', '));
+const full = squareAt(1024);
+writePng('icon.png', 1024, full);
+writePng('adaptive-foreground.png', 1024, full); // dark edges match the adaptive background #0b0b0d
+writePng('splash-icon.png', 512, squareAt(512));
+
+// Monochrome layer (Android 13+ themed icons): the gold glyph as white, everything else clear.
+const mono = Buffer.alloc(full.length);
+for (let i = 0; i < full.length; i += 4) {
+  const lum = 0.3 * full[i] + 0.59 * full[i + 1] + 0.11 * full[i + 2];
+  const alpha = Math.max(0, Math.min(255, ((lum - 110) / 70) * 255));
+  mono[i] = mono[i + 1] = mono[i + 2] = 255;
+  mono[i + 3] = alpha;
+}
+writePng('adaptive-monochrome.png', 1024, mono);
+console.log('icons written to', out);

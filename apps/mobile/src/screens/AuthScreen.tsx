@@ -1,11 +1,10 @@
 import { useState } from 'react';
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ApiFailure } from '../lib/api';
 import { useStore } from '../state/store';
 import { colors } from '../theme';
-import { Backdrop, ErrorText, Field, Glass, GlassButton, GoldButton, Keyboard } from '../ui';
+import { Backdrop, ErrorText, Field, Glass, GlassButton, GoldButton, Keyboard, Logo } from '../ui';
 
 /** Sign in or create an account. Chat needs an account; a room code still works without one. */
 export function AuthScreen({
@@ -45,20 +44,7 @@ export function AuthScreen({
             keyboardShouldPersistTaps="handled"
           >
             <View style={{ alignItems: 'center', gap: 6, paddingTop: 16 }}>
-              <View
-                style={{
-                  width: 72,
-                  height: 72,
-                  borderRadius: 36,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  backgroundColor: 'rgba(232,201,135,0.14)',
-                  borderWidth: 1,
-                  borderColor: 'rgba(232,201,135,0.4)',
-                }}
-              >
-                <Ionicons name="chatbubbles" size={34} color={colors.accent} />
-              </View>
+              <Logo size={96} />
               <Text
                 accessibilityRole="header"
                 style={{ color: colors.fg, fontSize: 28, fontWeight: '700' }}

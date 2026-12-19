@@ -3,6 +3,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import type { ComponentProps, ReactNode } from 'react';
 import {
   ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Pressable,
   StyleSheet,
@@ -14,6 +15,20 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { colors, radius } from './theme';
+
+/** The HostBridge logo: the same picture as the desktop app icon (assets/splash-icon.png). */
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- Metro needs require() for images
+const LOGO = require('../assets/splash-icon.png') as number;
+
+export function Logo({ size = 96 }: { size?: number }) {
+  return (
+    <Image
+      accessibilityLabel="HostBridge logo"
+      source={LOGO}
+      style={{ width: size, height: size, borderRadius: size * 0.22 }}
+    />
+  );
+}
 
 /** Full-screen dark background with the soft gold glow of the desktop app. */
 export function Backdrop({ children }: { children: ReactNode }) {

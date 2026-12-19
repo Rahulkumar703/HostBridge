@@ -3,7 +3,7 @@ import { useRef, useState } from 'react';
 import { FlatList, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors } from '../theme';
-import { Backdrop, GoldButton, type IconName } from '../ui';
+import { Backdrop, GoldButton, Logo, type IconName } from '../ui';
 
 const SLIDES: { icon: IconName; title: string; text: string }[] = [
   {
@@ -38,7 +38,19 @@ export function OnboardingScreen({ onDone }: { onDone: () => void }) {
   return (
     <Backdrop>
       <SafeAreaView style={{ flex: 1 }}>
-        <View style={{ alignItems: 'flex-end', padding: 16, minHeight: 56 }}>
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            padding: 16,
+            minHeight: 64,
+          }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <Logo size={40} />
+            <Text style={{ color: colors.fg, fontSize: 18, fontWeight: '700' }}>HostBridge</Text>
+          </View>
           {last ? null : (
             <Text
               onPress={onDone}
