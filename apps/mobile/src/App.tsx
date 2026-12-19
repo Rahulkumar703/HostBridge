@@ -15,10 +15,10 @@ import { ChatsScreen } from './screens/ChatsScreen';
 import { JoinCodeScreen } from './screens/JoinCodeScreen';
 import { OnboardingScreen } from './screens/OnboardingScreen';
 import { HomeScreen } from './screens/HomeScreen';
-import { PeopleScreen } from './screens/PeopleScreen';
 import { ServersScreen } from './screens/ServersScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { TabBar, type Tab } from './screens/TabBar';
+import { IncomingCall } from './components/IncomingCall';
 import { DmProvider, useDm } from './state/dm';
 import { StoreProvider, useStore } from './state/store';
 import { colors } from './theme';
@@ -59,9 +59,7 @@ function Main({
         {tab === 'home' ? (
           <HomeScreen onJoin={onJoin} />
         ) : tab === 'chats' ? (
-          <ChatsScreen onOpen={setChat} onNew={() => setTab('people')} />
-        ) : tab === 'people' ? (
-          <PeopleScreen onOpen={setChat} />
+          <ChatsScreen onOpen={setChat} />
         ) : (
           <SettingsScreen onServers={onServers} />
         )}
@@ -73,10 +71,26 @@ function Main({
 
 function Screens() {
   const store = useStore();
+  const [call, setCall] = useState<JoinRequest | null>(null);
+  return (
+    <>
+      <ScreensInner call={call} setCall={setCall} />
+      {store.session ? <IncomingCall suppress={call !== null} onJoin={setCall} /> : null}
+    </>
+  );
+}
+
+function ScreensInner({
+  call,
+  setCall,
+}: {
+  call: JoinRequest | null;
+  setCall: (join: JoinRequest | null) => void;
+}) {
+  const store = useStore();
   const [page, setPage] = useState<Page>('main');
   const [tab, setTab] = useState<Tab>('home');
   const [chat, setChat] = useState<AnyConversation | null>(null);
-  const [call, setCall] = useState<JoinRequest | null>(null);
 
   // A different account or server must not keep an open chat.
   const userId = store.session?.user.id;

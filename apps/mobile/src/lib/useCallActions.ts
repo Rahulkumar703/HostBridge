@@ -2,6 +2,7 @@ import type { DmCallMedia, DmMessage } from '@hostbridge/shared';
 import { useCallback, useState } from 'react';
 import { ApiFailure } from './api';
 import { ensurePermissions, fetchJoin, JoinProblem, type JoinRequest } from './join';
+import { ringingInviteIn } from './incomingCall';
 import { useDm } from '../state/dm';
 import { useStore } from '../state/store';
 
@@ -36,9 +37,18 @@ export function useCallActions(onJoin: (join: JoinRequest) => void) {
   );
 
   const start = useCallback(
-    (conversationId: string, peerName: string, media: DmCallMedia) =>
-      run(media, peerName, () => dm.startCall(conversationId, media)),
-    [run, dm],
+    (conversationId: string, peerName: string, media: DmCallMedia) => {
+      // A call already ringing from this person: join it. Otherwise the server answers with the
+      // live room (or a new one); either way we only join the code it returns.
+      const myId = store.session?.user.id ?? '';
+      const ringing = ringingInviteIn(dm.messages[conversationId], Date.now(), myId);
+      if (ringing?.roomCode) {
+        const code = ringing.roomCode;
+        return run(ringing.callMedia ?? media, peerName, () => Promise.resolve(code));
+      }
+      return run(media, peerName, () => dm.startCall(conversationId, media));
+    },
+    [run, dm, store.session],
   );
 
   const joinInvite = useCallback(

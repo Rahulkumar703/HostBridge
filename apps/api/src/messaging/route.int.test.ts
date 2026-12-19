@@ -257,6 +257,89 @@ describe('messages', () => {
 });
 
 describe('calls', () => {
+  const startCall = (who: Session, id: string, media: 'voice' | 'video' = 'voice') =>
+    call('POST', `/m/conversations/${id}/calls`, who.headers, { media });
+
+  it('joins the live call when the other side calls at the same time', async () => {
+    const ab = await open(alice, bob);
+    const first = await startCall(alice, ab.id, 'video');
+    expect(first.status).toBe(201);
+    const a = startCallResponseSchema.parse(await first.json());
+    const second = await startCall(bob, ab.id, 'voice');
+    expect(second.status).toBe(200);
+    const b = startCallResponseSchema.parse(await second.json());
+    expect(b.roomCode).toBe(a.roomCode);
+    expect(b.joined).toBe(true);
+    expect(b.message.id).toBe(a.message.id);
+    expect(b.message.callMedia).toBe('video');
+    expect(await db.select().from(rooms)).toHaveLength(1);
+    expect(await db.select().from(dmMessages)).toHaveLength(1);
+    const token = await call('POST', `/rooms/${a.roomCode}/token`, bob.headers, {
+      displayName: 'Bob',
+    });
+    expect(token.status).toBe(200);
+  });
+
+  it('serializes parallel calls from both sides into one room', async () => {
+    const ab = await open(alice, bob);
+    const results = await Promise.all([
+      startCall(alice, ab.id),
+      startCall(bob, ab.id),
+      startCall(alice, ab.id),
+      startCall(bob, ab.id),
+    ]);
+    const bodies = await Promise.all(
+      results.map(async (r) => startCallResponseSchema.parse(await r.json())),
+    );
+    expect(new Set(bodies.map((x) => x.roomCode)).size).toBe(1);
+    expect(results.filter((r) => r.status === 201)).toHaveLength(1);
+    expect(await db.select().from(rooms)).toHaveLength(1);
+    expect(await db.select().from(dmMessages)).toHaveLength(1);
+  });
+
+  it('creates a new room after the ring window passed unanswered', async () => {
+    const ab = await open(alice, bob);
+    const a = startCallResponseSchema.parse(await (await startCall(alice, ab.id)).json());
+    await db
+      .update(dmMessages)
+      .set({ createdAt: new Date(Date.now() - 120 * 1000) })
+      .where(eq(dmMessages.roomCode, a.roomCode));
+    const res = await startCall(bob, ab.id);
+    expect(res.status).toBe(201);
+    expect(startCallResponseSchema.parse(await res.json()).roomCode).not.toBe(a.roomCode);
+  });
+
+  it('keeps joining an answered call past the ring window, and starts fresh after it ended', async () => {
+    const ab = await open(alice, bob);
+    const a = startCallResponseSchema.parse(await (await startCall(alice, ab.id)).json());
+    await db
+      .update(dmMessages)
+      .set({ createdAt: new Date(Date.now() - 600 * 1000) })
+      .where(eq(dmMessages.roomCode, a.roomCode));
+    await db
+      .update(rooms)
+      .set({ answeredAt: new Date(Date.now() - 500 * 1000) })
+      .where(eq(rooms.code, a.roomCode));
+    const joined = await startCall(bob, ab.id);
+    expect(joined.status).toBe(200);
+    expect(startCallResponseSchema.parse(await joined.json()).roomCode).toBe(a.roomCode);
+
+    await db.update(rooms).set({ callEndedAt: new Date() }).where(eq(rooms.code, a.roomCode));
+    const fresh = await startCall(bob, ab.id);
+    expect(fresh.status).toBe(201);
+    expect(startCallResponseSchema.parse(await fresh.json()).roomCode).not.toBe(a.roomCode);
+  });
+
+  it('wakes a waiting sync within about a second when a call invitation arrives', async () => {
+    const ab = await open(alice, bob);
+    const started = Date.now();
+    const waiting = call('GET', '/m/sync?after=0&wait=20', bob.headers);
+    setTimeout(() => void startCall(alice, ab.id), 200);
+    const body = syncResponseSchema.parse(await (await waiting).json());
+    expect(body.messages.some((m) => m.kind === 'call_invite')).toBe(true);
+    expect(Date.now() - started).toBeLessThan(1800);
+  });
+
   it('creates a room and an invitation, and reuses it on a quick second tap', async () => {
     const ab = await open(alice, bob);
     const res = await call('POST', `/m/conversations/${ab.id}/calls`, alice.headers, {

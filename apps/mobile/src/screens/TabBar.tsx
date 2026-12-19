@@ -4,12 +4,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, radius } from '../theme';
 import { CountBadge, GlassBar, MAX_WIDTH, type IconName } from '../ui';
 
-export type Tab = 'home' | 'chats' | 'people' | 'settings';
+export type Tab = 'home' | 'chats' | 'settings';
 
 const TABS: { id: Tab; label: string; icon: IconName; iconOn: IconName }[] = [
   { id: 'home', label: 'Home', icon: 'home-outline', iconOn: 'home' },
   { id: 'chats', label: 'Chats', icon: 'chatbubbles-outline', iconOn: 'chatbubbles' },
-  { id: 'people', label: 'People', icon: 'people-outline', iconOn: 'people' },
   { id: 'settings', label: 'Settings', icon: 'settings-outline', iconOn: 'settings' },
 ];
 

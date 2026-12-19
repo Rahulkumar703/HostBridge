@@ -407,11 +407,13 @@ export async function markRead(
     });
 }
 
-/** A call invitation sent in the last CALL_RING_SECONDS by this person here, if its room is open. */
-export async function findRecentCall(
+/**
+ * The conversation's live call, if any: its newest invitation whose room is open and is either
+ * still ringing (younger than CALL_RING_SECONDS, not answered) or answered and not ended.
+ */
+export async function findLiveCall(
   db: Database,
   conversationId: string,
-  senderId: string,
   now: Date = new Date(),
 ): Promise<DmMessage | null> {
   const since = new Date(now.getTime() - CALL_RING_SECONDS * 1000);
@@ -419,18 +421,15 @@ export async function findRecentCall(
     .select({ message: dmMessages, room: rooms })
     .from(dmMessages)
     .innerJoin(rooms, eq(rooms.code, dmMessages.roomCode))
-    .where(
-      and(
-        eq(dmMessages.conversationId, conversationId),
-        eq(dmMessages.senderId, senderId),
-        eq(dmMessages.kind, 'call_invite'),
-        gt(dmMessages.createdAt, since),
-      ),
-    )
+    .where(and(eq(dmMessages.conversationId, conversationId), eq(dmMessages.kind, 'call_invite')))
     .orderBy(desc(dmMessages.id))
     .limit(1);
   const row = rows[0];
-  return row && isOpen(row.room, now) ? toDmMessage(row.message) : null;
+  if (!row || !isOpen(row.room, now)) return null;
+  const { room, message } = row;
+  const ringing = room.answeredAt === null && message.createdAt.getTime() > since.getTime();
+  const ongoing = room.answeredAt !== null && room.callEndedAt === null;
+  return ringing || ongoing ? toDmMessage(message) : null;
 }
 
 /** Stores the invitation and bumps the conversation in one transaction. */

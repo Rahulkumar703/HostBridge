@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { View } from 'react-native';
-import { ShareDialog } from '../components/ShareDialog';
+import { Text, View } from 'react-native';
+import { shareMessage } from '../lib/screenShare';
 import type { useCall } from '../lib/useCall';
+import { colors } from '../theme';
 import { Glass, IconButton } from '../ui';
 
 type Call = ReturnType<typeof useCall>;
@@ -19,9 +20,21 @@ export function CallControls({
   onOpenChat: () => void;
   onLeave: () => void;
 }) {
-  const [shareOpen, setShareOpen] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const toggleShare = () => {
+    if (call.sharing) {
+      call.stopShare();
+      return;
+    }
+    setToast(null);
+    // Straight to Android's own screen-capture dialog; no sound option (ADR-0027).
+    void call.startShare({ audio: false }).then((r) => setToast(shareMessage(r)));
+  };
   return (
     <Glass strong style={{ margin: 8, padding: 8, borderRadius: 32 }}>
+      {toast ? (
+        <Text style={{ color: colors.danger, textAlign: 'center', paddingBottom: 6 }}>{toast}</Text>
+      ) : null}
       <View style={{ flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center' }}>
         <IconButton
           icon={call.micOn ? 'mic' : 'mic-off'}
@@ -57,7 +70,7 @@ export function CallControls({
           label={call.sharing ? 'Stop sharing your screen' : 'Share your screen'}
           size={44}
           active={call.sharing}
-          onPress={() => setShareOpen(true)}
+          onPress={toggleShare}
         />
         <IconButton
           icon="chatbubble"
@@ -75,16 +88,6 @@ export function CallControls({
           onPress={onLeave}
         />
       </View>
-      <ShareDialog
-        visible={shareOpen}
-        sharing={call.sharing}
-        onStart={call.startShare}
-        onStop={() => {
-          call.stopShare();
-          setShareOpen(false);
-        }}
-        onClose={() => setShareOpen(false)}
-      />
     </Glass>
   );
 }

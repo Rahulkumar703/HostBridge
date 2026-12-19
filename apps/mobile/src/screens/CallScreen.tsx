@@ -2,8 +2,10 @@ import { VideoTrack } from '@livekit/react-native';
 import { useKeepAwake } from 'expo-keep-awake';
 import { Track, type Participant } from 'livekit-client';
 import type { ComponentProps } from 'react';
-import { useMemo, useState } from 'react';
-import { Text, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { Clipboard, Pressable, Text, View } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { formatRoomCode } from '@hostbridge/shared';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { mergeCallChat, storedToItem } from '../lib/chat';
 import { dm as dmApi } from '../lib/messaging';
@@ -19,6 +21,11 @@ import { ChatPanel } from './ChatPanel';
 import type { JoinRequest } from '../lib/join';
 
 type TrackRef = ComponentProps<typeof VideoTrack>['trackRef'];
+
+function formatElapsed(s: number): string {
+  const m = Math.floor(s / 60);
+  return `${m}:${String(s % 60).padStart(2, '0')}`;
+}
 
 function Tile({ p, source }: { p: Participant; source: Track.Source }) {
   const pub = p.getTrackPublication(source);
@@ -91,6 +98,13 @@ export function CallScreen({ join, onLeave }: { join: JoinRequest; onLeave: () =
   }, [call.messages, roomChat, stored, myId]);
   const notice = chatNotice(signedIn);
   const [chatOpen, setChatOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    const started = Date.now();
+    const t = setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 1000);
+    return () => clearInterval(t);
+  }, []);
 
   // One tile per camera/avatar, plus one per screen share (shown first, large).
   const tiles: { p: Participant; source: Track.Source }[] = [];
@@ -135,10 +149,29 @@ export function CallScreen({ join, onLeave }: { join: JoinRequest; onLeave: () =
         ) : (
           <>
             <View style={{ padding: 14, flexDirection: 'row', alignItems: 'center' }}>
-              <Text style={{ color: colors.fg, fontWeight: '700', fontSize: 16, flex: 1 }}>
-                {call.phase === 'connecting' ? 'Connecting...' : (join.title ?? join.code)}
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: colors.fg, fontWeight: '700', fontSize: 16 }}>
+                  {call.phase === 'connecting' ? 'Connecting...' : (join.title ?? 'Call')}
+                </Text>
+                <Pressable
+                  accessibilityLabel="Copy room code"
+                  onPress={() => {
+                    Clipboard.setString(formatRoomCode(code));
+                    setCopied(true);
+                  }}
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}
+                >
+                  <Text style={{ color: colors.muted, fontSize: 13 }}>{formatRoomCode(code)}</Text>
+                  <Ionicons
+                    name={copied ? 'checkmark' : 'copy-outline'}
+                    size={14}
+                    color={colors.muted}
+                  />
+                </Pressable>
+              </View>
+              <Text style={{ color: colors.muted }}>
+                {formatElapsed(elapsed)} � {call.participants.length} in call
               </Text>
-              <Text style={{ color: colors.muted }}>{call.participants.length} in call</Text>
             </View>
             <View style={{ flex: 1, padding: 10, gap: 10 }}>
               {rows.map((row, i) => (

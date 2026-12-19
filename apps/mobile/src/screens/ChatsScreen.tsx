@@ -1,23 +1,27 @@
 import type { AnyConversation } from '@hostbridge/shared';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { memo, useMemo, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
+import type { DmPeer } from '@hostbridge/shared';
+import { memo, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
+import { ApiFailure } from '../lib/api';
+import { dm as dmApi } from '../lib/messaging';
 import { callCardView } from '../lib/callCard';
-import { filterConversations } from '../lib/chatSearch';
+import { filterConversations, knownPeerIds, newPeople } from '../lib/chatSearch';
 import { conversationTitle, roomAvatarInitials, senderName } from '../lib/conversations';
-import { listTime, unreadLabel } from '../lib/dm';
+import { SEARCH_DEBOUNCE_MS, listTime, searchQuery, unreadLabel } from '../lib/dm';
 import { GroupAvatar } from '../components/GroupAvatar';
 import { useDm } from '../state/dm';
 import { useStore } from '../state/store';
-import { colors, nameColor } from '../theme';
+import { colors } from '../theme';
 import {
   Avatar,
   CountBadge,
   EmptyState,
+  ErrorText,
   GoldButton,
   Header,
+  Keyboard,
   Page,
-  IconButton,
   SearchBox,
 } from '../ui';
 
@@ -26,7 +30,7 @@ function preview(
   myId: string,
 ): { icon?: 'call' | 'videocam' | 'call-outline'; text: string } {
   const m = c.lastMessage;
-  if (!m) return { text: 'Say hello' };
+  if (!m) return { text: 'No messages yet' };
   const mine = m.senderId === myId;
   if (m.kind === 'call_invite') {
     const video = m.callMedia === 'video';
@@ -71,7 +75,7 @@ const Row = memo(function Row({
       {c.kind === 'room' ? (
         <GroupAvatar initials={roomAvatarInitials(c)} size={46} />
       ) : (
-        <Avatar name={c.peer.displayName} size={46} color={nameColor(c.peer.id)} />
+        <Avatar name={c.peer.displayName} size={46} />
       )}
       <View style={{ flex: 1, gap: 3 }}>
         <Text numberOfLines={1} style={{ color: colors.fg, fontSize: 16, fontWeight: '600' }}>
@@ -101,24 +105,126 @@ const Row = memo(function Row({
   );
 });
 
-/** The conversation list with a search box over names and message previews. */
-export function ChatsScreen({
-  onOpen,
-  onNew,
+type PeopleState = { kind: 'loading' } | { kind: 'done'; users: DmPeer[] } | { kind: 'error' };
+
+/** The "People" section under the conversations: server results for 2+ characters (debounced). */
+function PeopleResults({
+  query,
+  known,
+  myId,
+  onMessage,
+  opening,
 }: {
-  onOpen: (c: AnyConversation) => void;
-  onNew: () => void;
+  query: string;
+  known: ReadonlySet<string>;
+  myId: string;
+  onMessage: (p: DmPeer) => void;
+  opening: string | null;
 }) {
+  const { withAuth } = useStore();
+  const [state, setState] = useState<PeopleState>({ kind: 'loading' });
+
+  useEffect(() => {
+    let cancelled = false;
+    setState({ kind: 'loading' });
+    const timer = setTimeout(() => {
+      withAuth((u, t) => dmApi.searchUsers(u, t, query)).then(
+        (users) => !cancelled && setState({ kind: 'done', users }),
+        () => !cancelled && setState({ kind: 'error' }),
+      );
+    }, SEARCH_DEBOUNCE_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [query, withAuth]);
+
+  const users = state.kind === 'done' ? newPeople(state.users, known, myId) : [];
+  return (
+    <View accessibilityLabel="People" style={{ marginTop: 8 }}>
+      <Text
+        accessibilityRole="header"
+        style={{
+          color: colors.muted,
+          fontSize: 12,
+          fontWeight: '600',
+          letterSpacing: 0.6,
+          textTransform: 'uppercase',
+          paddingHorizontal: 20,
+          paddingBottom: 4,
+        }}
+      >
+        People
+      </Text>
+      {state.kind === 'loading' ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20 }}>
+          <ActivityIndicator size="small" color={colors.accent} />
+          <Text style={{ color: colors.muted, fontSize: 14 }}>Searching…</Text>
+        </View>
+      ) : null}
+      {state.kind === 'error' ? (
+        <ErrorText>Could not search right now. Check your connection, then try again.</ErrorText>
+      ) : null}
+      {state.kind === 'done' && users.length === 0 ? (
+        <Text style={{ color: colors.muted, fontSize: 14, paddingHorizontal: 20 }}>
+          No people found
+        </Text>
+      ) : null}
+      {users.map((u) => (
+        <Pressable
+          key={u.id}
+          onPress={() => onMessage(u)}
+          accessibilityRole="button"
+          accessibilityLabel={`Message ${u.displayName}`}
+          style={({ pressed }) => ({
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 12,
+            marginHorizontal: 10,
+            marginVertical: 2,
+            paddingHorizontal: 10,
+            paddingVertical: 9,
+            borderRadius: 18,
+            backgroundColor: pressed ? 'rgba(255,255,255,0.10)' : 'rgba(34,34,42,0.30)',
+            borderWidth: 1,
+            borderColor: 'rgba(255,255,255,0.05)',
+          })}
+        >
+          <Avatar name={u.displayName} size={46} />
+          <Text
+            numberOfLines={1}
+            style={{ color: colors.fg, fontSize: 16, fontWeight: '600', flex: 1 }}
+          >
+            {u.displayName}
+          </Text>
+          {opening === u.id ? (
+            <ActivityIndicator color={colors.accent} />
+          ) : (
+            <Ionicons name="chatbubble-ellipses-outline" size={20} color={colors.accent} />
+          )}
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+/** Conversations with one search field: filters them, and from 2+ characters also finds people. */
+export function ChatsScreen({ onOpen }: { onOpen: (c: AnyConversation) => void }) {
   const dm = useDm();
   const store = useStore();
   const [query, setQuery] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+  const [opening, setOpening] = useState<string | null>(null);
+  const [openError, setOpenError] = useState<string | null>(null);
   const myId = store.session?.user.id ?? '';
+  const needle = query.trim();
+  const people = searchQuery(query);
 
   const rows = useMemo(
     () => filterConversations(dm.conversations, query),
     [dm.conversations, query],
   );
+  const known = useMemo(() => knownPeerIds(dm.conversations), [dm.conversations]);
 
   async function refresh() {
     setRefreshing(true);
@@ -126,46 +232,86 @@ export function ChatsScreen({
     setRefreshing(false);
   }
 
+  async function message(p: DmPeer) {
+    setOpening(p.id);
+    try {
+      const c = await dm.open(p);
+      setOpenError(null);
+      setQuery('');
+      onOpen(c);
+    } catch (e) {
+      setOpenError(e instanceof ApiFailure ? e.message : 'Could not open the conversation.');
+    } finally {
+      setOpening(null);
+    }
+  }
+
   return (
     <Page edges={['top']}>
-      <Header title="Chats" />
-      <View style={{ paddingHorizontal: 10, paddingBottom: 6 }}>
-        <SearchBox value={query} onChangeText={setQuery} placeholder="Search chats" />
-      </View>
-      {dm.error && dm.conversations.length === 0 ? (
-        <EmptyState icon="cloud-offline" title="Cannot load chats" hint={dm.error}>
-          <GoldButton label="Try again" icon="refresh" onPress={() => void dm.refresh()} />
-        </EmptyState>
-      ) : (
-        <FlatList
-          data={rows}
-          keyExtractor={(c) => c.id}
-          renderItem={({ item }) => <Row c={item} myId={myId} onOpen={onOpen} />}
-          keyboardShouldPersistTaps="handled"
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={() => void refresh()}
-              tintColor={colors.accent}
-              colors={[colors.accent]}
-              progressBackgroundColor={colors.surface2}
-            />
-          }
-          contentContainerStyle={{ paddingBottom: 84, flexGrow: 1 }}
-          ListEmptyComponent={
-            dm.loaded ? (
-              <EmptyState
-                icon="chatbubbles-outline"
-                title={query ? 'No chats match' : 'No chats yet'}
-                hint={query ? undefined : 'Tap the pencil to find someone and start a chat.'}
+      <Keyboard>
+        <Header title="Chats" />
+        <View style={{ paddingHorizontal: 10, paddingBottom: 6 }}>
+          <SearchBox
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Find or start a conversation"
+          />
+        </View>
+        {dm.error && dm.conversations.length === 0 ? (
+          <EmptyState icon="cloud-offline" title="Cannot load chats" hint={dm.error}>
+            <GoldButton label="Try again" icon="refresh" onPress={() => void dm.refresh()} />
+          </EmptyState>
+        ) : (
+          <FlatList
+            data={rows}
+            keyExtractor={(c) => c.id}
+            renderItem={({ item }) => <Row c={item} myId={myId} onOpen={onOpen} />}
+            keyboardShouldPersistTaps="handled"
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={() => void refresh()}
+                tintColor={colors.accent}
+                colors={[colors.accent]}
+                progressBackgroundColor={colors.surface2}
               />
-            ) : undefined
-          }
-        />
-      )}
-      <View style={{ position: 'absolute', right: 14, bottom: 12 }}>
-        <IconButton icon="create" label="New chat" tone="gold" size={56} onPress={onNew} />
-      </View>
+            }
+            contentContainerStyle={{ paddingBottom: 16, flexGrow: 1 }}
+            ListHeaderComponent={<ErrorText>{openError}</ErrorText>}
+            ListEmptyComponent={
+              dm.loaded && !needle ? (
+                <EmptyState
+                  icon="chatbubbles-outline"
+                  title="No conversations yet"
+                  hint="Search for a name above to start one."
+                />
+              ) : dm.loaded && !people ? (
+                <Text style={{ color: colors.muted, fontSize: 14, paddingHorizontal: 20 }}>
+                  No conversations match
+                </Text>
+              ) : undefined
+            }
+            ListFooterComponent={
+              people ? (
+                <>
+                  {rows.length === 0 && dm.loaded ? (
+                    <Text style={{ color: colors.muted, fontSize: 14, paddingHorizontal: 20 }}>
+                      No conversations match
+                    </Text>
+                  ) : null}
+                  <PeopleResults
+                    query={people}
+                    known={known}
+                    myId={myId}
+                    opening={opening}
+                    onMessage={(p) => void message(p)}
+                  />
+                </>
+              ) : undefined
+            }
+          />
+        )}
+      </Keyboard>
     </Page>
   );
 }

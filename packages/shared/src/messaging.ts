@@ -198,6 +198,8 @@ export type StartCallRequest = z.infer<typeof startCallRequestSchema>;
 export const startCallResponseSchema = z.object({
   roomCode: roomCodeSchema,
   message: dmMessageSchema,
+  /** True when the conversation already had a live call and this request joined it. */
+  joined: z.boolean().optional(),
 });
 export type StartCallResponse = z.infer<typeof startCallResponseSchema>;
 

@@ -1,6 +1,5 @@
 import {
   POLL_CHAT_MS,
-  POLL_LIST_MS,
   compareIds,
   confirmMessage,
   markFailed,
@@ -24,6 +23,13 @@ import type { MessagingApi } from '../api/messagingClient';
 
 /** While a call is on, nobody looks at the messages: poll slowly. */
 export const POLL_IN_CALL_MS = 30_000;
+/** The list is polled this often while the window is shown, so a ringing call shows within ~3 s. */
+export const POLL_RING_MS = 3000;
+/**
+ * Hidden window: one tiny GET /m/sync?wait=0 (a few hundred bytes when nothing is new) so a call can
+ * still raise a notification. The 60 s ring window leaves 45 s or more to notice it.
+ */
+export const POLL_HIDDEN_MS = 15_000;
 
 export interface DmState {
   conversations: AnyConversation[];
@@ -158,18 +164,16 @@ export class DmStore implements DmStoreApi {
   setVisible(visible: boolean): void {
     if (this.visible === visible) return;
     this.visible = visible;
-    if (!visible) {
-      if (this.timer) clearTimeout(this.timer);
-      this.timer = undefined;
-    } else if (this.running) {
-      this.schedule(0); // catch up at once
-    }
+    if (!this.running) return;
+    // Shown: catch up at once. Hidden: fall back to one tiny request every POLL_HIDDEN_MS.
+    if (visible) this.schedule(0);
+    else if (!this.polling) this.schedule(this.baseInterval());
   }
 
   setInCall(inCall: boolean): void {
     if (this.inCall === inCall) return;
     this.inCall = inCall;
-    if (this.running && this.visible && !this.polling) this.schedule(this.baseInterval());
+    if (this.running && !this.polling) this.schedule(this.baseInterval());
   }
 
   setActive(id: string | null): void {
@@ -180,20 +184,21 @@ export class DmStore implements DmStoreApi {
 
   private baseInterval(): number {
     if (this.inCall) return POLL_IN_CALL_MS;
-    return this.active ? POLL_CHAT_MS : POLL_LIST_MS;
+    if (!this.visible) return POLL_HIDDEN_MS;
+    return this.active ? POLL_CHAT_MS : POLL_RING_MS;
   }
 
-  /** One timer at a time, and none while hidden or signed out. */
+  /** One timer at a time, and none while signed out. */
   private schedule(delay: number): void {
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
-    if (!this.running || !this.visible) return;
+    if (!this.running) return;
     this.timer = setTimeout(() => void this.tick(), delay);
   }
 
   private async tick(): Promise<void> {
     this.timer = undefined;
-    if (!this.running || !this.visible || this.polling) return;
+    if (!this.running || this.polling) return;
     this.polling = true;
     const generation = this.generation;
     try {

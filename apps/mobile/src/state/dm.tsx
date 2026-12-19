@@ -76,6 +76,9 @@ export function useDmOptional(): Dm | null {
   return useContext(Ctx);
 }
 
+/** Foreground list poll: short so an incoming call rings within a few seconds (POLL_LIST_MS stays for desktop). */
+const RING_POLL_MS = Math.min(POLL_LIST_MS, 3000);
+
 function describe(e: unknown): string {
   return e instanceof ApiFailure ? e.message : 'Something went wrong.';
 }
@@ -182,7 +185,7 @@ export function DmProvider({ children }: { children: ReactNode }) {
       if (stopped) return;
       if (appActive.current) await syncOnce();
       if (stopped) return;
-      const base = active.current ? POLL_CHAT_MS : POLL_LIST_MS;
+      const base = active.current ? POLL_CHAT_MS : RING_POLL_MS;
       timer = setTimeout(() => void tick(), nextPollDelay(base, failures.current));
     };
     wake.current = () => {

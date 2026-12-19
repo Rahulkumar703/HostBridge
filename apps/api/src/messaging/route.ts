@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import {
@@ -42,7 +42,7 @@ import {
   conversationSummaries,
   currentCallCursor,
   findMembership,
-  findRecentCall,
+  findLiveCall,
   getDiscoverable,
   insertCallInvite,
   listMessages,
@@ -57,7 +57,7 @@ import {
 
 const MAX_BODY_BYTES = 4096;
 /** Long-poll check interval (ms). The database is not held between checks. */
-const SYNC_CHECK_MS = 2000;
+const SYNC_CHECK_MS = 700;
 
 const limitBody = bodyLimit({
   maxSize: MAX_BODY_BYTES,
@@ -213,45 +213,51 @@ export function messagingRoute(
       if (!request.success) return c.json(invalid(), 400);
       const userId = c.get('userId');
 
-      const recent = await findRecentCall(db, conversation.id, userId);
-      if (recent?.roomCode) {
-        const [withCall] = await withCalls(db, [recent]);
-        return c.json(
-          startCallResponseSchema.parse({ roomCode: recent.roomCode, message: withCall }),
-        );
-      }
+      // One live call room per conversation: serialize per conversation, then join or create.
+      return db.transaction(async (tx) => {
+        const txDb = tx as unknown as typeof db;
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${conversation.id}))`);
+        const live = await findLiveCall(txDb, conversation.id);
+        if (live?.roomCode) {
+          const [withCall] = await withCalls(txDb, [live]);
+          return c.json(
+            startCallResponseSchema.parse({
+              roomCode: live.roomCode,
+              message: withCall,
+              joined: true,
+            }),
+          );
+        }
 
-      const created = await createRoom(db, userId, config.limits);
-      if (created.kind !== 'ok') {
-        return c.json(errorBody('forbidden', 'Room limit reached. End a room and try again.'), 403);
-      }
-      const { room } = created;
-      try {
+        const created = await createRoom(txDb, userId, config.limits);
+        if (created.kind !== 'ok') {
+          return c.json(
+            errorBody('forbidden', 'Room limit reached. End a room and try again.'),
+            403,
+          );
+        }
+        const { room } = created;
         await livekit.createRoom(room.code);
         // Remember where the call came from: its in-call messages go to this conversation.
-        await db
+        await txDb
           .update(rooms)
           .set({ originConversationId: conversation.id })
           .where(eq(rooms.id, room.id));
         const message = await insertCallInvite(
-          db,
+          txDb,
           conversation.id,
           userId,
           room.code,
           request.data.media,
         );
-        await audit(db, logger, {
+        await audit(txDb, logger, {
           event: 'room_create',
           actorIdentity: `user:${userId}`,
           roomId: room.id,
           address: clientAddress(c, proxy),
         });
         return c.json(startCallResponseSchema.parse({ roomCode: room.code, message }), 201);
-      } catch (error) {
-        // Do not leave a room nobody was told about.
-        await db.update(rooms).set({ endedAt: new Date() }).where(eq(rooms.id, room.id));
-        throw error;
-      }
+      });
     },
   );
 

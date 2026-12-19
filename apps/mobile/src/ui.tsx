@@ -620,7 +620,7 @@ export function Avatar({
         justifyContent: 'center',
         backgroundColor: 'rgba(232,201,135,0.16)',
         borderWidth: 1,
-        borderColor: color ?? 'rgba(232,201,135,0.4)',
+        borderColor: color ?? colors.line,
       }}
     >
       <Text style={{ color: color ?? colors.accent, fontSize: size * 0.42, fontWeight: '700' }}>

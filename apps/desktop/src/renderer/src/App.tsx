@@ -37,6 +37,8 @@ import type { AuthSessionApi } from './auth/authSession';
 import { AuthForm } from './components/AuthForm';
 import { MessagingHome } from './components/messaging/MessagingHome';
 import type { DmStoreApi } from './messaging/dmStore';
+import { useIncomingCall } from './hooks/useIncomingCall';
+import { IncomingCallPrompt } from './components/messaging/IncomingCallPrompt';
 import { StoredChatBridge } from './components/StoredChatBridge';
 import { useWindowShown } from './hooks/useWindowShown';
 import { CallView } from './components/CallView';
@@ -217,6 +219,7 @@ export default function App({ session, auth, rooms, dm }: AppProps) {
   }, [dm, signedInId]);
   useEffect(() => dm?.setVisible(windowShown), [dm, windowShown]);
   useEffect(() => dm?.setInCall(inCall || connecting), [dm, inCall, connecting]);
+  const incoming = useIncomingCall({ dm: dm ?? null, myId: signedInId, windowShown });
   const staged = isStaged(state, pinnedIds);
   const participantsOpen = sidebarChoice ?? staged;
   // The room's host: created here or opened from My rooms (ownedCode), or any signed-in owner who
@@ -983,6 +986,19 @@ export default function App({ session, auth, rooms, dm }: AppProps) {
                 joinPanel
               )}
             </div>
+          )}
+
+          {incoming.call && (
+            <IncomingCallPrompt
+              call={incoming.call}
+              inCall={inCall || connecting}
+              onDecline={(c) => incoming.dismiss(c.messageId)}
+              onAccept={(c) => {
+                incoming.dismiss(c.messageId);
+                setSettingsOpen(false);
+                joinInvite(c.roomCode, c.media);
+              }}
+            />
           )}
 
           {settingsOpen && (

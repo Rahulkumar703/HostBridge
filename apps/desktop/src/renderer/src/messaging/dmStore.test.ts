@@ -39,13 +39,8 @@ describe('DmStore', () => {
     expect(store.getState().discoverable).toBe(true);
   });
 
-  it('polls the list every 10 s and an open conversation every 3 s', async () => {
+  it('polls every 3 s while the window is shown (a ringing call shows within seconds)', async () => {
     await started();
-    api.sync.mockClear();
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(api.sync).toHaveBeenCalledTimes(1);
-    store.setActive(CONV);
-    await flush();
     api.sync.mockClear();
     await vi.advanceTimersByTimeAsync(9_000);
     expect(api.sync.mock.calls.length).toBeGreaterThanOrEqual(3);
@@ -53,19 +48,22 @@ describe('DmStore', () => {
 
   it('asks only for news after the highest message it has', async () => {
     await started();
-    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(3_000);
     expect(api.sync).toHaveBeenLastCalledWith('token', '5', '0');
   });
 
-  it('stops polling while the window is hidden and catches up when shown', async () => {
+  it('polls only every 15 s while the window is hidden and catches up when shown', async () => {
     await started();
     store.setVisible(false);
+    await flush();
     api.sync.mockClear();
-    await vi.advanceTimersByTimeAsync(120_000);
+    await vi.advanceTimersByTimeAsync(14_000);
     expect(api.sync).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(api.sync).toHaveBeenCalledTimes(1);
     store.setVisible(true);
     await flush();
-    expect(api.sync).toHaveBeenCalledTimes(1);
+    expect(api.sync).toHaveBeenCalledTimes(2);
   });
 
   it('polls slowly while in a call', async () => {
@@ -90,10 +88,10 @@ describe('DmStore', () => {
   it('backs off after an error', async () => {
     await started();
     api.sync.mockRejectedValue(new ApiError(0, null));
-    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(3_000);
     expect(store.getState().error).toBe('unreachable');
     api.sync.mockClear();
-    await vi.advanceTimersByTimeAsync(19_000); // the next try is 20 s later
+    await vi.advanceTimersByTimeAsync(5_000); // the next try is 6 s later
     expect(api.sync).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(2_000);
     expect(api.sync).toHaveBeenCalledTimes(1);

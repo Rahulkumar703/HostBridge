@@ -41,7 +41,7 @@ Flow: onboarding (first run) -> server tiles -> sign in or create account -> tab
 
 ## Screen share (phone to call)
 
-Implemented in `src/lib/useCall.ts` (`sharing`, `startShare`, `stopShare`), pure logic in `src/lib/screenShare.ts`, UI in `src/components/ShareDialog.tsx` and the shared `Checkbox`. Android's system dialog picks the entire screen or a single app (Android 14+). Sound cannot be captured on this stack, so the checkbox is disabled. Details: ADR-0027. Not yet tested on a device.
+Implemented in `src/lib/useCall.ts` (`sharing`, `startShare`, `stopShare`), pure logic in `src/lib/screenShare.ts`, UI is the Share button in `CallControls` (no popup): one press opens Android's system dialog (entire screen or a single app on Android 14+), pressing again stops. There is no sound option; sound cannot be captured on this stack. Details: ADR-0027. Not yet tested on a device.
 
 ## Glass UI and layout (0.3.0)
 - (decision) **Real blur with `expo-blur` 58.0.7 (exact pin).** `Backdrop` paints soft gold and cool glow blobs inside a `BlurTargetView`; `Glass`, `GlassBar`, `GlassButton`, headers, tab bar, cards and composers put a `BlurView` (`blurMethod="dimezisBlurViewSdk31Plus"`) over it, plus tint, lit rim, sheen, specular line and drop shadow, like the desktop `.glass`. On Android 11 and older, and in Modals (sheets open in their own window), a stronger translucent fill is used instead. List rows use the cheap fill. Only the backdrop blobs are blurred, not scrolled content.
@@ -52,3 +52,5 @@ Implemented in `src/lib/useCall.ts` (`sharing`, `startShare`, `stopShare`), pure
 - Emoji: data in `packages/shared/src/emoji.ts` (the desktop picker's 28 plus more categories); the phone picker has recents, categories and name search, and inserts at the cursor in both chat composers.
 - Confirmations use a glass sheet (`ConfirmSheet`), not `Alert`. Every on/off control is `components/Checkbox.tsx`, a copy of the desktop Toggle.
 - Not checked on a device: blur look and speed (Moto g34), emoji panel with the keyboard, safe areas.
+
+- Incoming calls: `components/IncomingCall.tsx` shows a full-screen ringing screen (Accept / Decline, vibration, 60 s) for a `call_invite` from the other person that is still ringing (`lib/incomingCall.ts`). It works only while the app is open and the message sync runs. Ringing while the app is in the background or closed needs a push service (FCM) and a notification library, which this stack does not have; it is not faked. Declining is local only. The call screen header always shows the room code (with dashes) and a copy icon.
