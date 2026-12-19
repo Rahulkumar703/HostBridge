@@ -1,0 +1,41 @@
+{
+  "expo": {
+    "name": "HostBridge",
+    "slug": "hostbridge",
+    "scheme": "hostbridge",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "backgroundColor": "#0b0b0d",
+    "newArchEnabled": true,
+    "android": {
+      "package": "com.hostbridge.app",
+      "versionCode": 100,
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.BLUETOOTH",
+        "android.permission.BLUETOOTH_CONNECT",
+        "android.permission.REQUEST_INSTALL_PACKAGES"
+      ]
+    },
+    "plugins": [
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true,
+            "buildArchs": ["arm64-v8a"]
+          }
+        }
+      ],
+      "expo-secure-store",
+      "expo-status-bar",
+      "@livekit/react-native-expo-plugin",
+      "@config-plugins/react-native-webrtc",
+      "./plugins/with-release-signing"
+    ]
+  }
+}

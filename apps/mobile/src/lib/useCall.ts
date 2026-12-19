@@ -1,0 +1,277 @@
+import {
+  CHAT_TOPIC,
+  cleanChatText,
+  encodeChatMessage,
+  parseMeetingMetadata,
+} from '@hostbridge/shared';
+import { AudioSession } from '@livekit/react-native';
+import {
+  ConnectionState,
+  type Participant,
+  Room,
+  RoomEvent,
+  Track,
+  type RemoteParticipant,
+} from 'livekit-client';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { appendCapped, ChatInbox, type ChatItem } from './chat';
+
+export type CallPhase = 'connecting' | 'live' | 'ended' | 'failed';
+
+export interface CallApi {
+  room: Room;
+  phase: CallPhase;
+  error: string | null;
+  participants: Participant[];
+  messages: ChatItem[];
+  unread: number;
+  micOn: boolean;
+  camOn: boolean;
+  speakerOn: boolean;
+  /** Re-render marker: changes whenever tracks or participants change. */
+  tick: number;
+  toggleMic(): void;
+  toggleCam(): void;
+  flipCamera(): void;
+  toggleSpeaker(): void;
+  sendChat(text: string): boolean;
+  markRead(): void;
+  leave(): void;
+}
+
+/** One LiveKit room for one call. Media goes straight to LiveKit; the API only issued the token. */
+export function useCall(url: string, token: string, selfName: string, withVideo: boolean): CallApi {
+  const roomRef = useRef<Room | null>(null);
+  if (!roomRef.current) roomRef.current = new Room({ adaptiveStream: true, dynacast: true });
+  const room = roomRef.current;
+  const inbox = useRef(new ChatInbox()).current;
+
+  const [phase, setPhase] = useState<CallPhase>('connecting');
+  const [error, setError] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
+  const [messages, setMessages] = useState<ChatItem[]>([]);
+  const [unread, setUnread] = useState(0);
+  const [speakerOn, setSpeakerOn] = useState(true);
+  const chatOpen = useRef(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    const bump = () => setTick((n) => n + 1);
+    const addSystem = (text: string) =>
+      setMessages((list) =>
+        appendCapped(list, inbox.item('', '', text, Date.now(), false, 'system')),
+      );
+
+    const onData = (
+      payload: Uint8Array,
+      participant?: RemoteParticipant,
+      _kind?: unknown,
+      topic?: string,
+    ) => {
+      if (topic !== CHAT_TOPIC || !participant) return;
+      const item = inbox.accept(
+        payload,
+        { identity: participant.identity, name: participant.name ?? '' },
+        Date.now(),
+      );
+      if (!item) return;
+      setMessages((list) => appendCapped(list, item));
+      setUnread((n) => n + 1);
+    };
+    const onMeta = (metadata: string) => {
+      const meta = parseMeetingMetadata(metadata);
+      if (meta?.startedBy && meta.startedAt) {
+        // One line at the top, never duplicated.
+        setMessages((list) =>
+          list.some((m) => m.id === 'started')
+            ? list
+            : [
+                {
+                  id: 'started',
+                  identity: '',
+                  name: '',
+                  text: `Meeting started by ${meta.startedBy}`,
+                  at: meta.startedAt ?? Date.now(),
+                  mine: false,
+                  kind: 'system',
+                },
+                ...list,
+              ],
+        );
+      }
+    };
+
+    room
+      .on(RoomEvent.ParticipantConnected, (p) => {
+        addSystem(`${p.name || 'Someone'} joined`);
+        bump();
+      })
+      .on(RoomEvent.ParticipantDisconnected, (p) => {
+        addSystem(`${p.name || 'Someone'} left`);
+        bump();
+      })
+      .on(RoomEvent.TrackSubscribed, bump)
+      .on(RoomEvent.TrackUnsubscribed, bump)
+      .on(RoomEvent.TrackMuted, bump)
+      .on(RoomEvent.TrackUnmuted, bump)
+      .on(RoomEvent.LocalTrackPublished, bump)
+      .on(RoomEvent.LocalTrackUnpublished, bump)
+      .on(RoomEvent.ActiveSpeakersChanged, bump)
+      .on(RoomEvent.DataReceived, onData)
+      .on(RoomEvent.RoomMetadataChanged, onMeta)
+      .on(RoomEvent.ConnectionStateChanged, (state) => {
+        if (state === ConnectionState.Connected) setPhase('live');
+        if (state === ConnectionState.Reconnecting) setPhase('connecting');
+      })
+      .on(RoomEvent.Disconnected, () => setPhase((p) => (p === 'failed' ? p : 'ended')));
+
+    void (async () => {
+      try {
+        await AudioSession.configureAudio({
+          android: {
+            preferredOutputList: ['speaker', 'earpiece'],
+            audioTypeOptions: {
+              manageAudioFocus: true,
+              audioMode: 'inCommunication',
+              audioFocusMode: 'gain',
+              audioStreamType: 'voiceCall',
+              audioAttributesUsageType: 'voiceCommunication',
+              audioAttributesContentType: 'speech',
+            },
+          },
+        });
+        await AudioSession.startAudioSession();
+        await room.connect(url, token);
+        if (cancelled) return;
+        onMeta(room.metadata ?? '');
+        await room.localParticipant.setMicrophoneEnabled(true);
+        if (withVideo) await room.localParticipant.setCameraEnabled(true);
+        setPhase('live');
+        bump();
+      } catch {
+        if (!cancelled) {
+          setError('Could not join the call. Check the connection and try again.');
+          setPhase('failed');
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      room.removeAllListeners();
+      void room.disconnect();
+      void AudioSession.stopAudioSession();
+    };
+  }, [room, url, token, withVideo, inbox]);
+
+  const participants: Participant[] = [
+    room.localParticipant,
+    ...Array.from(room.remoteParticipants.values()),
+  ];
+
+  const toggleMic = useCallback(() => {
+    void room.localParticipant
+      .setMicrophoneEnabled(!room.localParticipant.isMicrophoneEnabled)
+      .then(() => setTick((n) => n + 1))
+      .catch(() => undefined);
+  }, [room]);
+
+  const toggleCam = useCallback(() => {
+    void room.localParticipant
+      .setCameraEnabled(!room.localParticipant.isCameraEnabled)
+      .then(() => setTick((n) => n + 1))
+      .catch(() => undefined);
+  }, [room]);
+
+  const flipCamera = useCallback(() => {
+    const pub = room.localParticipant.getTrackPublication(Track.Source.Camera);
+    const track = pub?.videoTrack as { restartTrack?: (o: object) => Promise<void> } | undefined;
+    const current = (pub?.track?.mediaStreamTrack?.getSettings?.() as { facingMode?: string })
+      ?.facingMode;
+    void track
+      ?.restartTrack?.({ facingMode: current === 'environment' ? 'user' : 'environment' })
+      .catch(() => undefined);
+  }, [room]);
+
+  const toggleSpeaker = useCallback(() => {
+    const next = !speakerOn;
+    setSpeakerOn(next);
+    void (async () => {
+      try {
+        await AudioSession.selectAudioOutput(next ? 'speaker' : 'earpiece');
+      } catch {
+        setSpeakerOn(!next);
+      }
+    })();
+  }, [speakerOn]);
+
+  const sendChat = useCallback(
+    (text: string) => {
+      const bytes = encodeChatMessage(text);
+      if (!bytes) return false;
+      const cleaned = cleanChatText(text);
+      void room.localParticipant
+        .publishData(new Uint8Array(bytes), { reliable: true, topic: CHAT_TOPIC })
+        .then(() =>
+          setMessages((list) =>
+            appendCapped(
+              list,
+              inbox.item(
+                room.localParticipant.identity,
+                selfName,
+                cleaned,
+                Date.now(),
+                true,
+                'message',
+              ),
+            ),
+          ),
+        )
+        .catch(() =>
+          setMessages((list) =>
+            appendCapped(
+              list,
+              inbox.item(
+                '',
+                '',
+                'Message not sent (chat may be closed)',
+                Date.now(),
+                false,
+                'system',
+              ),
+            ),
+          ),
+        );
+      return true;
+    },
+    [room, inbox, selfName],
+  );
+
+  const markRead = useCallback(() => {
+    chatOpen.current = true;
+    setUnread(0);
+  }, []);
+
+  return {
+    room,
+    phase,
+    error,
+    participants,
+    messages,
+    unread,
+    micOn: room.localParticipant.isMicrophoneEnabled,
+    camOn: room.localParticipant.isCameraEnabled,
+    speakerOn,
+    tick,
+    toggleMic,
+    toggleCam,
+    flipCamera,
+    toggleSpeaker,
+    sendChat,
+    markRead,
+    leave: () => {
+      void room.disconnect();
+      setPhase('ended');
+    },
+  };
+}
