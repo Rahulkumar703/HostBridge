@@ -44,6 +44,14 @@ export function Segmented<T extends string>({
   );
 }
 
+function SectionLabel({ children }: { children: ReactNode }) {
+  return (
+    <p className="-mb-2 border-t border-line pt-3 text-xs font-medium uppercase tracking-wide text-muted">
+      {children}
+    </p>
+  );
+}
+
 function Group({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   const id = useId();
   return (
@@ -71,8 +79,14 @@ export function QualityDialog({
 }) {
   const snap = useSyncExternalStore(quality.subscribe, quality.getSnapshot);
   return (
-    <Dialog title="Video quality" size="sm" backdropClose onClose={onClose}>
+    <Dialog title="Video quality: sending and viewing" size="sm" backdropClose onClose={onClose}>
       <div className="grid gap-5">
+        <p className="text-sm text-muted">
+          <strong className="font-medium text-fg">Sending</strong> is how sharp others see you and
+          your screen. <strong className="font-medium text-fg">Viewing</strong> is how sharp you see
+          everyone else.
+        </p>
+        <SectionLabel>Sending (what others see)</SectionLabel>
         <Group
           title="Your camera"
           hint={
@@ -107,9 +121,10 @@ export function QualityDialog({
             onChange={(value) => void quality.setScreen(value)}
           />
         </Group>
+        <SectionLabel>Viewing (what you see)</SectionLabel>
         <Group
-          title="What you receive"
-          hint="Auto follows the tile size and your network. Hover a video to choose for that one."
+          title="View quality of other people's video"
+          hint="Applies to everyone's cameras and shared screens that you watch. Auto follows the tile size and your network. Lower saves bandwidth and CPU. To pick it for one video only, hover that video and use its quality button."
         >
           <Segmented
             label="Quality you receive"

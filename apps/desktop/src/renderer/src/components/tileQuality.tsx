@@ -119,7 +119,7 @@ export function TileQualityMenu({
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         aria-label={`Video quality for ${name}`}
-        title="Video quality for this video"
+        title="How sharp you see this video"
         className={`!h-9 !w-9 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 ${own ? 'ctl-glass-on opacity-100' : 'ctl-glass opacity-0'} ${open ? '!opacity-100' : ''}`}
       >
         <SlidersIcon />

@@ -601,7 +601,7 @@ export function CallView({
                 </button>
               </Tooltip>
               {quality && (
-                <Tooltip id="tip-quality" label="Quality">
+                <Tooltip id="tip-quality" label="Video quality: send and view">
                   <button
                     type="button"
                     onClick={() => setQualityOpen(true)}

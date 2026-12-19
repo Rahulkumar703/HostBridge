@@ -1,8 +1,9 @@
 import { displayNameSchema, roomCodeSchema } from '@hostbridge/shared';
 import { useState } from 'react';
 import { View } from 'react-native';
-import { api, ApiFailure } from '../lib/api';
-import { ensurePermissions, JoinProblem, type JoinRequest } from '../lib/join';
+import { api } from '../lib/api';
+import { describeStartError } from '../lib/useCallActions';
+import { ensurePermissions, type JoinRequest } from '../lib/join';
 import { codeForApi, codeInputText } from '../lib/roomCodeInput';
 import { useStore } from '../state/store';
 import { ErrorText, Field, Glass, GoldButton, IconButton } from '../ui';
@@ -41,7 +42,7 @@ export function JoinRoomCard({
         : await api.roomToken(apiUrl, parsedCode.data, parsedName.data);
       onJoin({ url: result.url, token: result.token, code: parsedCode.data, video });
     } catch (e) {
-      setError(e instanceof ApiFailure || e instanceof JoinProblem ? e.message : 'Could not join.');
+      setError(describeStartError(e, 'Could not join.').message);
     } finally {
       setBusy(false);
     }

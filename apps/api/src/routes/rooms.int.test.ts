@@ -109,7 +109,11 @@ describe('POST /rooms', () => {
   it('limits open rooms per account, and ending one frees a place', async () => {
     const owner = await signUp('o@example.com');
     const codes = [await newRoom(owner), await newRoom(owner), await newRoom(owner)];
-    expect((await call('POST', '/rooms', undefined, owner.headers)).status).toBe(403);
+    const refused = await call('POST', '/rooms', undefined, owner.headers);
+    expect(refused.status).toBe(403);
+    expect(((await refused.json()) as { error: { code: string } }).error.code).toBe(
+      'too_many_open',
+    );
     expect((await call('POST', `/rooms/${codes[0]}/end`, undefined, owner.headers)).status).toBe(
       204,
     );
@@ -125,7 +129,11 @@ describe('POST /rooms', () => {
     const make = () => capped.request('/rooms', { method: 'POST', headers: owner.headers });
     expect((await make()).status).toBe(201);
     expect((await make()).status).toBe(201);
-    expect((await make()).status).toBe(403);
+    const refused = await make();
+    expect(refused.status).toBe(403);
+    expect(((await refused.json()) as { error: { code: string } }).error.code).toBe(
+      'too_many_today',
+    );
   });
 
   it('writes an audit event', async () => {

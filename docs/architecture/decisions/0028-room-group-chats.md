@@ -37,3 +37,11 @@ Users want Teams-like behaviour: rooms joined by code are remembered, in-call te
 
 - Behaviour when LiveKit webhooks are late or missing (fallbacks designed, not tested).
 - Real-device behaviour of both apps with a mix of versions.
+
+## Amendment (2026-12-20): one room per chat, per-call cards
+
+- Decision: a call from a 1:1 chat reuses the chat's newest open room even when empty (not ended, not locked, more than 5 minutes left; `findReusableRoom`). Each call still adds a new `call_invite` card. Expired, ended or locked rooms get a new room.
+- Rooms with `origin_conversation_id` do not count toward the open-room or per-day limits and are never refused by them. Manual rooms still count.
+- Per-call state without a migration: the room row holds only the newest call (reset on each new call: `answered_at` and `call_ended_at` cleared, `call_rev` bumped). Earlier cards of the same room are computed from participant rows clipped to their window (own invite time up to the next invite), `computeWindowOutcome` in `call-outcome.ts`.
+- Error codes of POST /rooms (403, additive): `too_many_open`, `too_many_today`; `room_locked` for tokens.
+- Not verified: window outcomes for calls with participant rows lost by webhook gaps; real LiveKit.

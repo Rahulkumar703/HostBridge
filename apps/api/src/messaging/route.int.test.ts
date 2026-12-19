@@ -11,7 +11,7 @@ import {
 } from '@hostbridge/shared';
 import { createApp } from '../app';
 import { createDatabase } from '../db/client';
-import { auditEvents, dmMessages, rooms, users } from '../db/schema';
+import { auditEvents, dmMessages, roomParticipants, rooms, users } from '../db/schema';
 import { createLogger } from '../logger';
 import { testDatabaseUrl } from '../test-db-setup';
 import { FakeLiveKit, testConfig } from '../test-support';
@@ -297,7 +297,7 @@ describe('calls', () => {
     expect(await db.select().from(dmMessages)).toHaveLength(1);
   });
 
-  it('creates a new room after the ring window passed unanswered', async () => {
+  it('reuses the empty room after the ring window passed unanswered, with a new card', async () => {
     const ab = await open(alice, bob);
     const a = startCallResponseSchema.parse(await (await startCall(alice, ab.id)).json());
     await db
@@ -306,7 +306,11 @@ describe('calls', () => {
       .where(eq(dmMessages.roomCode, a.roomCode));
     const res = await startCall(bob, ab.id);
     expect(res.status).toBe(201);
-    expect(startCallResponseSchema.parse(await res.json()).roomCode).not.toBe(a.roomCode);
+    const b = startCallResponseSchema.parse(await res.json());
+    expect(b.roomCode).toBe(a.roomCode);
+    expect(b.message.id).not.toBe(a.message.id);
+    expect(await db.select().from(rooms)).toHaveLength(1);
+    expect(await db.select().from(dmMessages)).toHaveLength(2);
   });
 
   it('keeps joining an answered call past the ring window, and starts fresh after it ended', async () => {
@@ -327,7 +331,8 @@ describe('calls', () => {
     await db.update(rooms).set({ callEndedAt: new Date() }).where(eq(rooms.code, a.roomCode));
     const fresh = await startCall(bob, ab.id);
     expect(fresh.status).toBe(201);
-    expect(startCallResponseSchema.parse(await fresh.json()).roomCode).not.toBe(a.roomCode);
+    expect(startCallResponseSchema.parse(await fresh.json()).roomCode).toBe(a.roomCode);
+    expect(await db.select().from(rooms)).toHaveLength(1);
   });
 
   it('wakes a waiting sync within about a second when a call invitation arrives', async () => {
@@ -371,19 +376,132 @@ describe('calls', () => {
     expect(list.conversations[0]?.unread).toBe(1);
   });
 
-  it('respects the open-room limit of the account', async () => {
+  it('does not count chat rooms toward the limit, and manual rooms still do', async () => {
     const ab = await open(alice, bob);
     const ac = await open(alice, carol);
-    // Use up the limit with ended-looking-open rooms made by hand.
+    const bc = await open(bob, carol);
+    // Three chat rooms (one per conversation) for alice, then three manual rooms: all allowed.
+    for (const id of [ab.id, ac.id]) expect((await startCall(alice, id)).status).toBe(201);
+    expect((await startCall(alice, bc.id)).status).toBe(404);
     for (let i = 0; i < config.limits.maxOpenRoomsPerAccount; i += 1) {
-      await call('POST', '/rooms', alice.headers);
+      expect((await call('POST', '/rooms', alice.headers)).status).toBe(201);
     }
-    const res = await call('POST', `/m/conversations/${ab.id}/calls`, alice.headers, {
-      media: 'voice',
-    });
-    expect(res.status).toBe(403);
-    expect(ac.id).not.toBe(ab.id);
-    expect(await db.select().from(dmMessages)).toHaveLength(0);
+    const refused = await call('POST', '/rooms', alice.headers);
+    expect(refused.status).toBe(403);
+    expect(((await refused.json()) as { error: { code: string } }).error.code).toBe(
+      'too_many_open',
+    );
+    // A chat call is never refused by the manual limit, new conversation included.
+    const ad = await signUp('dave@example.com', 'Dave Dunn');
+    const aD = await open(alice, ad);
+    expect((await startCall(alice, aD.id)).status).toBe(201);
+    expect(await db.select().from(rooms)).toHaveLength(6);
+  });
+
+  it('three consecutive calls share one room, with three cards keeping their own duration', async () => {
+    const ab = await open(alice, bob);
+    const codes = new Set<string>();
+    const ids: string[] = [];
+    const base = Date.now() - 3600 * 1000;
+    for (let i = 0; i < 3; i += 1) {
+      const res = await startCall(i % 2 ? bob : alice, ab.id);
+      expect(res.status).toBe(201);
+      const body = startCallResponseSchema.parse(await res.json());
+      codes.add(body.roomCode);
+      ids.push(body.message.id);
+      const [room] = await db.select().from(rooms).where(eq(rooms.code, body.roomCode));
+      const start = new Date(base + i * 1200 * 1000);
+      await db
+        .update(dmMessages)
+        .set({ createdAt: start })
+        .where(eq(dmMessages.id, BigInt(body.message.id)));
+      if (i < 2 && room) {
+        // Call i: alice and bob connected for (i + 1) minutes, then everyone left.
+        for (const [n, who] of [alice, bob].entries()) {
+          await db.insert(roomParticipants).values({
+            roomId: room.id,
+            userId: who.userId,
+            identity: `user:${who.userId}`,
+            displayName: `p${n}`,
+            joinedAt: new Date(start.getTime() + 5000),
+            connectedAt: new Date(start.getTime() + 5000),
+            leftAt: new Date(start.getTime() + (i + 1) * 60000 + 5000),
+          });
+        }
+        await db
+          .update(rooms)
+          .set({
+            answeredAt: new Date(start.getTime() + 5000),
+            callEndedAt: new Date(start.getTime() + (i + 1) * 60000 + 5000),
+          })
+          .where(eq(rooms.id, room.id));
+      }
+    }
+    expect(codes.size).toBe(1);
+    expect(await db.select().from(rooms)).toHaveLength(1);
+    // The next call's reset cleared the room state: the newest card is not answered.
+    const page = messagePageResponseSchema.parse(
+      await (await call('GET', `/m/conversations/${ab.id}/messages`, alice.headers)).json(),
+    );
+    const byId = new Map(page.messages.map((m) => [m.id, m]));
+    expect(byId.get(ids[0] ?? '')?.call?.durationSeconds).toBe(60);
+    expect(byId.get(ids[1] ?? '')?.call?.durationSeconds).toBe(120);
+  });
+
+  it('shows the live state of the newest call only on the latest card', async () => {
+    const ab = await open(alice, bob);
+    const a = startCallResponseSchema.parse(await (await startCall(alice, ab.id)).json());
+    await db
+      .update(rooms)
+      .set({ answeredAt: new Date(Date.now() - 9000), callEndedAt: new Date() });
+    const b = startCallResponseSchema.parse(await (await startCall(bob, ab.id)).json());
+    expect(b.roomCode).toBe(a.roomCode);
+    expect(b.message.call?.answeredAt).toBeNull();
+    const [room] = await db.select().from(rooms);
+    expect(room?.answeredAt).toBeNull();
+    expect(room?.callEndedAt).toBeNull();
+  });
+
+  it('does not reuse a locked room or one about to expire; ended rooms get a new room', async () => {
+    const ab = await open(alice, bob);
+    const ageInvites = () =>
+      db.update(dmMessages).set({ createdAt: new Date(Date.now() - 120 * 1000) });
+    const a = startCallResponseSchema.parse(await (await startCall(alice, ab.id)).json());
+    await ageInvites();
+    await db.update(rooms).set({ locked: true });
+    const afterLock = startCallResponseSchema.parse(await (await startCall(bob, ab.id)).json());
+    expect(afterLock.roomCode).not.toBe(a.roomCode);
+
+    await ageInvites();
+    await db.update(rooms).set({ locked: false });
+    await db
+      .update(rooms)
+      .set({ expiresAt: new Date(Date.now() + 2 * 60 * 1000) })
+      .where(eq(rooms.code, afterLock.roomCode));
+    const afterMargin = startCallResponseSchema.parse(await (await startCall(bob, ab.id)).json());
+    expect(afterMargin.roomCode).not.toBe(afterLock.roomCode);
+
+    await ageInvites();
+    await db.update(rooms).set({ endedAt: new Date() });
+    const afterEnd = startCallResponseSchema.parse(await (await startCall(alice, ab.id)).json());
+    expect(afterEnd.roomCode).not.toBe(afterMargin.roomCode);
+    expect(await db.select().from(rooms)).toHaveLength(4);
+  });
+
+  it('keeps one room for parallel calls after the first call ended', async () => {
+    const ab = await open(alice, bob);
+    const a = startCallResponseSchema.parse(await (await startCall(alice, ab.id)).json());
+    await db
+      .update(dmMessages)
+      .set({ createdAt: new Date(Date.now() - 120 * 1000) })
+      .where(eq(dmMessages.roomCode, a.roomCode));
+    const results = await Promise.all([startCall(alice, ab.id), startCall(bob, ab.id)]);
+    const bodies = await Promise.all(
+      results.map(async (r) => startCallResponseSchema.parse(await r.json())),
+    );
+    expect(new Set(bodies.map((x) => x.roomCode))).toEqual(new Set([a.roomCode]));
+    expect(await db.select().from(rooms)).toHaveLength(1);
+    expect(await db.select().from(dmMessages)).toHaveLength(2);
   });
 });
 

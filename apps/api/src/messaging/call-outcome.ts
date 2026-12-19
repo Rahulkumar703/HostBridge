@@ -1,7 +1,7 @@
-import { and, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { CallOutcome, DmMessage } from '@hostbridge/shared';
 import type { Database } from '../db/client';
-import { roomParticipants, rooms } from '../db/schema';
+import { dmMessages, roomParticipants, rooms } from '../db/schema';
 
 export interface OutcomeRoom {
   id: string;
@@ -80,6 +80,26 @@ export function computeCallOutcome(
   };
 }
 
+/**
+ * The outcome of an earlier call in a room that hosted later calls too (a chat reuses its room).
+ * The room row only holds the newest call, so this one is derived from participant rows inside
+ * its own window [start, end): each participant's stay is clipped to the window.
+ */
+export function computeWindowOutcome(
+  participants: readonly OutcomeParticipant[],
+  start: Date,
+  end: Date,
+): CallOutcome {
+  const clipped: OutcomeParticipant[] = [];
+  for (const p of participants) {
+    const from = p.joinedAt > start ? p.joinedAt : start;
+    const to = p.leftAt && p.leftAt < end ? p.leftAt : end;
+    if (from < to) clipped.push({ identity: p.identity, joinedAt: from, leftAt: to });
+  }
+  const closed = { id: '', answeredAt: null, callEndedAt: null, endedAt: end, expiresAt: end };
+  return computeCallOutcome(closed, clipped, end);
+}
+
 /** Adds `call` to call-invite messages (reads their rooms; participants only for lost events). */
 export async function withCalls<T extends DmMessage>(
   db: Database,
@@ -93,8 +113,25 @@ export async function withCalls<T extends DmMessage>(
   ];
   if (codes.length === 0) return [...messages];
   const roomRows = await db.select().from(rooms).where(inArray(rooms.code, codes));
+  // Invitations per room, oldest first: every one but the newest is an earlier call in that room.
+  const invites = await db
+    .select({ id: dmMessages.id, roomCode: dmMessages.roomCode, createdAt: dmMessages.createdAt })
+    .from(dmMessages)
+    .where(and(eq(dmMessages.kind, 'call_invite'), inArray(dmMessages.roomCode, codes)))
+    .orderBy(asc(dmMessages.id));
+  const windowEnd = new Map<string, Date>();
+  for (let i = 0; i + 1 < invites.length; i += 1) {
+    const cur = invites[i];
+    const next = invites[i + 1];
+    if (cur && next && cur.roomCode === next.roomCode)
+      windowEnd.set(cur.id.toString(), next.createdAt);
+  }
+  const earlier = new Set(
+    messages.filter((m) => windowEnd.has(m.id)).flatMap((m) => (m.roomCode ? [m.roomCode] : [])),
+  );
   const byCode = new Map(roomRows.map((room) => [room.code, room]));
   const needFallback = roomRows.filter((room) => {
+    if (earlier.has(room.code)) return true;
     const closed = roomClosedAt(room, now);
     return closed !== null && (room.answeredAt === null || room.callEndedAt === null);
   });
@@ -127,6 +164,17 @@ export async function withCalls<T extends DmMessage>(
     const room = byCode.get(message.roomCode);
     if (!room)
       return { ...message, call: { answeredAt: null, endedAt: null, durationSeconds: null } };
+    const end = windowEnd.get(message.id);
+    if (end) {
+      return {
+        ...message,
+        call: computeWindowOutcome(
+          participantsByRoom.get(room.id) ?? [],
+          new Date(message.createdAt),
+          end,
+        ),
+      };
+    }
     return {
       ...message,
       call: computeCallOutcome(room, participantsByRoom.get(room.id) ?? [], now),

@@ -47,6 +47,10 @@ export const apiErrorSchema = z.object({
       'conflict',
       /** The owner locked the room: only the owner can still get a token (ADR-0009). */
       'room_locked',
+      /** POST /rooms: the account has the maximum of open manual rooms (D-17). */
+      'too_many_open',
+      /** POST /rooms: the account made the maximum of manual rooms in 24 hours (D-17). */
+      'too_many_today',
     ]),
     message: z.string(),
   }),

@@ -1601,7 +1601,10 @@ describe('accounts', () => {
     renderApp();
     await settle();
     fireEvent.click(screen.getByRole('button', { name: 'Create room' }));
-    expect((await screen.findByRole('alert')).textContent).toContain('room limit');
+    expect((await screen.findByRole('alert')).textContent).toContain('limit of 3 open rooms');
+    expect(screen.getByRole('button', { name: 'Manage rooms' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(session.join).not.toHaveBeenCalled();
   });
 

@@ -23,19 +23,38 @@ export async function createRoom(
   ownerId: string,
   limits: { maxOpenRoomsPerAccount: number; maxRoomsPerAccountPerDay: number },
   now: Date = new Date(),
+  options: { originConversationId?: string } = {},
 ): Promise<CreateRoomResult> {
-  const [open] = await db
-    .select({ value: count() })
-    .from(rooms)
-    .where(and(eq(rooms.ownerId, ownerId), isNull(rooms.endedAt), gt(rooms.expiresAt, now)));
-  if ((open?.value ?? 0) >= limits.maxOpenRoomsPerAccount) return { kind: 'too_many_open' };
+  const { originConversationId } = options;
+  // Rooms made for a chat call are exempt: they neither count toward the limits nor are refused by
+  // them (the calls route has its own per-account rate limit). Only manual rooms count.
+  if (!originConversationId) {
+    const [open] = await db
+      .select({ value: count() })
+      .from(rooms)
+      .where(
+        and(
+          eq(rooms.ownerId, ownerId),
+          isNull(rooms.originConversationId),
+          isNull(rooms.endedAt),
+          gt(rooms.expiresAt, now),
+        ),
+      );
+    if ((open?.value ?? 0) >= limits.maxOpenRoomsPerAccount) return { kind: 'too_many_open' };
 
-  const dayAgo = new Date(now.getTime() - 24 * 3600 * 1000);
-  const [today] = await db
-    .select({ value: count() })
-    .from(rooms)
-    .where(and(eq(rooms.ownerId, ownerId), gt(rooms.createdAt, dayAgo)));
-  if ((today?.value ?? 0) >= limits.maxRoomsPerAccountPerDay) return { kind: 'too_many_today' };
+    const dayAgo = new Date(now.getTime() - 24 * 3600 * 1000);
+    const [today] = await db
+      .select({ value: count() })
+      .from(rooms)
+      .where(
+        and(
+          eq(rooms.ownerId, ownerId),
+          isNull(rooms.originConversationId),
+          gt(rooms.createdAt, dayAgo),
+        ),
+      );
+    if ((today?.value ?? 0) >= limits.maxRoomsPerAccountPerDay) return { kind: 'too_many_today' };
+  }
 
   // A collision on the unique code is astronomically unlikely, but retrying is cheap.
   for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -44,6 +63,7 @@ export async function createRoom(
       .values({
         code: generateRoomCode(),
         ownerId,
+        originConversationId: originConversationId ?? null,
         expiresAt: new Date(now.getTime() + ROOM_LIFETIME_SECONDS * 1000),
       })
       .onConflictDoNothing({ target: rooms.code })

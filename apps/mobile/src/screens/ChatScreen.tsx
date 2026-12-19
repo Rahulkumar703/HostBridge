@@ -10,6 +10,7 @@ import { conversationTitle, roomAvatarInitials, senderName } from '../lib/conver
 import { GroupAvatar } from '../components/GroupAvatar';
 import { groupPlaces, type GroupPlace } from '../lib/bubbleGroups';
 import type { JoinRequest } from '../lib/join';
+import { StartFailureNotice } from '../components/StartFailureNotice';
 import { useCallActions } from '../lib/useCallActions';
 import { useDm } from '../state/dm';
 import { useStore } from '../state/store';
@@ -17,7 +18,7 @@ import { BUBBLE_MAX, colors, nameColor, radius, space } from '../theme';
 import { Composer } from '../components/Composer';
 import { bigEmojiStyle } from '../lib/emojiMessage';
 import { SubtitleCardView } from '../components/SubtitleCardView';
-import { Avatar, ErrorText, Glass, Header, IconButton, Keyboard, Page } from '../ui';
+import { Avatar, Glass, Header, IconButton, Keyboard, Page } from '../ui';
 
 const clock = (iso: string) =>
   new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -227,10 +228,13 @@ export function ChatScreen({
   conversation: opened,
   onBack,
   onJoin,
+  onManageRooms,
 }: {
   conversation: AnyConversation;
   onBack: () => void;
   onJoin: (join: JoinRequest) => void;
+  /** Leaves the chat for Home, where the open rooms can be ended. */
+  onManageRooms: () => void;
 }) {
   const dm = useDm();
   const store = useStore();
@@ -362,7 +366,13 @@ export function ChatScreen({
         />
         {calls.error ? (
           <View style={{ paddingHorizontal: space.gutter + 4 }}>
-            <ErrorText>{calls.error}</ErrorText>
+            <StartFailureNotice
+              failure={calls.failure}
+              onManageRooms={() => {
+                calls.clearError();
+                onManageRooms();
+              }}
+            />
           </View>
         ) : null}
         <FlatList

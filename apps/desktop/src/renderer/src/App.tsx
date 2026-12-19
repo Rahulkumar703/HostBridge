@@ -34,8 +34,8 @@ import {
   type Keymap,
   type KeymapAction,
 } from '@hostbridge/shared';
-import { ApiError } from './api/apiClient';
 import type { RoomsApi } from './api/roomsClient';
+import { describeStartError } from './api/startErrors';
 import type { AuthSessionApi } from './auth/authSession';
 import { AuthForm } from './components/AuthForm';
 import { MessagingHome } from './components/messaging/MessagingHome';
@@ -87,16 +87,6 @@ interface AppProps {
   dm?: DmStoreApi;
   /** Sends subtitles into the room chat (ADR-0030). Offered to signed-in people only. */
   subtitleSender?: SubtitleSender;
-}
-
-function describeCreateError(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.status === 403)
-      return 'You have reached your room limit. End one in Settings, My rooms, then try again.';
-    if (error.status === 429) return 'Too many attempts. Wait a few minutes, then try again.';
-    if (error.status === 401) return 'Your sign-in has ended. Sign in again to continue.';
-  }
-  return 'Could not create a room. Check that the HostBridge service is running, then try again.';
 }
 
 export default function App({ session, auth, rooms, dm, subtitleSender }: AppProps) {
@@ -509,11 +499,14 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
   async function callFromConversation(conversation: Conversation, media: DmCallMedia) {
     if (!dm || inCall || connecting) return;
     setHomeError(null);
+    setRoomLimit(false);
     try {
       const code = await dm.startCall(conversation.id, media);
       await joinRoom(code, '', media === 'video');
-    } catch {
-      setHomeError('Could not start the call. Check your connection, then try again.');
+    } catch (error) {
+      const failure = describeStartError(error);
+      setHomeError(failure.message);
+      setRoomLimit(failure.action === 'manage_rooms');
     }
   }
 
@@ -535,8 +528,9 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
       setOwnedCode(room.code);
       await joinRoom(room.code, '');
     } catch (error) {
-      setHomeError(describeCreateError(error));
-      setRoomLimit(error instanceof ApiError && error.status === 403);
+      const failure = describeStartError(error);
+      setHomeError(failure.message);
+      setRoomLimit(failure.action === 'manage_rooms');
     } finally {
       setCreating(false);
     }
@@ -874,9 +868,19 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
                   }}
                   className="btn-secondary-glass px-4 py-2"
                 >
-                  Open My rooms
+                  Manage rooms
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => {
+                  setHomeError(null);
+                  setRoomLimit(false);
+                }}
+                className="btn-secondary-glass ml-auto px-4 py-2"
+              >
+                Dismiss
+              </button>
             </div>
           )}
 

@@ -53,7 +53,17 @@ function Main({
     if (gone) setChat(null);
   }, [gone, setChat]);
   if (chat && !gone)
-    return <ChatScreen conversation={chat} onBack={() => setChat(null)} onJoin={onJoin} />;
+    return (
+      <ChatScreen
+        conversation={chat}
+        onBack={() => setChat(null)}
+        onJoin={onJoin}
+        onManageRooms={() => {
+          setChat(null);
+          setTab('home');
+        }}
+      />
+    );
   return (
     <Backdrop>
       <View style={{ flex: 1 }}>
@@ -73,10 +83,28 @@ function Main({
 function Screens() {
   const store = useStore();
   const [call, setCall] = useState<JoinRequest | null>(null);
+  const [tab, setTab] = useState<Tab>('home');
+  const [chat, setChat] = useState<AnyConversation | null>(null);
   return (
     <>
-      <ScreensInner call={call} setCall={setCall} />
-      {store.session ? <IncomingCall suppress={call !== null} onJoin={setCall} /> : null}
+      <ScreensInner
+        call={call}
+        setCall={setCall}
+        tab={tab}
+        setTab={setTab}
+        chat={chat}
+        setChat={setChat}
+      />
+      {store.session ? (
+        <IncomingCall
+          suppress={call !== null}
+          onJoin={setCall}
+          onManageRooms={() => {
+            setChat(null);
+            setTab('home');
+          }}
+        />
+      ) : null}
     </>
   );
 }
@@ -84,14 +112,20 @@ function Screens() {
 function ScreensInner({
   call,
   setCall,
+  tab,
+  setTab,
+  chat,
+  setChat,
 }: {
   call: JoinRequest | null;
   setCall: (join: JoinRequest | null) => void;
+  tab: Tab;
+  setTab: (tab: Tab) => void;
+  chat: AnyConversation | null;
+  setChat: (c: AnyConversation | null) => void;
 }) {
   const store = useStore();
   const [page, setPage] = useState<Page>('main');
-  const [tab, setTab] = useState<Tab>('home');
-  const [chat, setChat] = useState<AnyConversation | null>(null);
 
   // A different account or server must not keep an open chat.
   const userId = store.session?.user.id;

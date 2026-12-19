@@ -1,4 +1,4 @@
-import { eq, sql } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import {
@@ -29,7 +29,6 @@ import { requireAuth, type AuthVariables } from '../auth/middleware';
 import { clientAddress } from '../client-address';
 import type { AppConfig } from '../config';
 import type { Database } from '../db/client';
-import { rooms } from '../db/schema';
 import type { LiveKitGateway } from '../livekit-gateway';
 import type { Logger } from '../logger';
 import { errorBody } from '../routes/errors';
@@ -44,6 +43,7 @@ import {
   currentCallCursor,
   findMembership,
   findLiveCall,
+  findReusableRoom,
   getDiscoverable,
   insertCallInvite,
   listMessages,
@@ -54,6 +54,7 @@ import {
   searchUsers,
   sendMessage,
   setDiscoverable,
+  resetCallState,
 } from './service';
 
 const MAX_BODY_BYTES = 4096;
@@ -236,20 +237,41 @@ export function messagingRoute(
           );
         }
 
-        const created = await createRoom(txDb, userId, config.limits);
+        // Reuse the conversation's newest open room, even when empty: no new room, no limit check.
+        // A locked room is never reused (the owner's lock must not be bypassed, and the other
+        // person could not join it); neither is one about to expire.
+        const reuse = await findReusableRoom(txDb, conversation.id);
+        if (reuse) {
+          await livekit.createRoom(reuse.code);
+          const invite = await insertCallInvite(
+            txDb,
+            conversation.id,
+            userId,
+            reuse.code,
+            request.data.media,
+          );
+          // A new call starts: clear the previous call's state (earlier cards keep their own
+          // outcome, computed from participant rows, see withCalls).
+          await resetCallState(txDb, reuse.id);
+          const [withCall] = await withCalls(txDb, [invite]);
+          return c.json(
+            startCallResponseSchema.parse({ roomCode: reuse.code, message: withCall }),
+            201,
+          );
+        }
+
+        // Chat rooms are exempt from the open-room limits (createRoom with an origin).
+        const created = await createRoom(txDb, userId, config.limits, new Date(), {
+          originConversationId: conversation.id,
+        });
         if (created.kind !== 'ok') {
           return c.json(
-            errorBody('forbidden', 'Room limit reached. End a room and try again.'),
+            errorBody(created.kind, 'Room limit reached. End a room and try again.'),
             403,
           );
         }
         const { room } = created;
         await livekit.createRoom(room.code);
-        // Remember where the call came from: its in-call messages go to this conversation.
-        await txDb
-          .update(rooms)
-          .set({ originConversationId: conversation.id })
-          .where(eq(rooms.id, room.id));
         const message = await insertCallInvite(
           txDb,
           conversation.id,

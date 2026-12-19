@@ -1,5 +1,18 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, desc, eq, getTableColumns, gt, inArray, lt, ne, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  gt,
+  inArray,
+  isNull,
+  lt,
+  ne,
+  or,
+  sql,
+} from 'drizzle-orm';
 import {
   CALL_RING_SECONDS,
   DM_CONVERSATIONS_MAX,
@@ -487,6 +500,37 @@ export async function findLiveCall(
   const ringing = room.answeredAt === null && message.createdAt.getTime() > since.getTime();
   const ongoing = room.answeredAt !== null && room.callEndedAt === null;
   return ringing || ongoing ? toDmMessage(message) : null;
+}
+
+/** A room must have at least this long left to be reused for a new call. */
+export const ROOM_REUSE_MARGIN_MS = 5 * 60 * 1000;
+
+/**
+ * The newest room started from this conversation that can host another call: open, not locked,
+ * with more than ROOM_REUSE_MARGIN_MS left. Only the newest room is considered.
+ */
+export async function findReusableRoom(
+  db: Database,
+  conversationId: string,
+  now: Date = new Date(),
+): Promise<typeof rooms.$inferSelect | null> {
+  const [room] = await db
+    .select()
+    .from(rooms)
+    .where(and(eq(rooms.originConversationId, conversationId), isNull(rooms.endedAt)))
+    .orderBy(desc(rooms.createdAt), desc(rooms.id))
+    .limit(1);
+  if (!room || room.locked) return null;
+  if (room.expiresAt.getTime() <= now.getTime() + ROOM_REUSE_MARGIN_MS) return null;
+  return room;
+}
+
+/** A new call starts in an existing room: no answer, no end yet; syncing apps refresh cards. */
+export async function resetCallState(db: Database, roomId: string): Promise<void> {
+  await db
+    .update(rooms)
+    .set({ answeredAt: null, callEndedAt: null, callRev: sql`nextval('rooms_call_rev_seq')` })
+    .where(eq(rooms.id, roomId));
 }
 
 /** Stores the invitation and bumps the conversation in one transaction. */

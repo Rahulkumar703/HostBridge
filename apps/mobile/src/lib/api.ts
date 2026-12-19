@@ -24,6 +24,8 @@ export class ApiFailure extends Error {
     readonly code: string,
     message: string,
     readonly status = 0,
+    /** The server's own sentence (not shown as is; used to tell failures apart). */
+    readonly detail = '',
   ) {
     super(message);
   }
@@ -57,13 +59,15 @@ export async function call<T>(
   }
   if (!response.ok) {
     let code = 'server_error';
+    let detail = '';
     try {
-      const body = (await response.json()) as { error?: { code?: string } };
+      const body = (await response.json()) as { error?: { code?: string; message?: string } };
       code = body.error?.code ?? code;
+      detail = body.error?.message ?? '';
     } catch {
       /* keep the generic code */
     }
-    throw new ApiFailure(code, messageFor(code, response.status), response.status);
+    throw new ApiFailure(code, messageFor(code, response.status), response.status, detail);
   }
   if (schema === null) return undefined as T;
   return schema.parse(await response.json());

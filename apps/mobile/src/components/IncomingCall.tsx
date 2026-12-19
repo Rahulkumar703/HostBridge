@@ -4,6 +4,7 @@ import { Text, Vibration, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { pickIncomingCall, RING_VIBRATION } from '../lib/incomingCall';
 import type { JoinRequest } from '../lib/join';
+import { StartFailureNotice } from './StartFailureNotice';
 import { useCallActions } from '../lib/useCallActions';
 import { useDmOptional } from '../state/dm';
 import { useStore } from '../state/store';
@@ -17,9 +18,12 @@ import { Avatar, Backdrop, GlassButton } from '../ui';
  */
 export function IncomingCall({
   onJoin,
+  onManageRooms,
   suppress,
 }: {
   onJoin: (join: JoinRequest) => void;
+  /** Opens Home (open rooms with End buttons). */
+  onManageRooms: () => void;
   suppress?: boolean;
 }) {
   const store = useStore();
@@ -79,9 +83,14 @@ export function IncomingCall({
             <Text style={{ color: colors.muted, fontSize: 16 }}>
               {`Incoming ${callTitle(message.callMedia, 'ringing').toLowerCase()}`}
             </Text>
-            {actions.error ? (
-              <Text style={{ color: colors.danger, textAlign: 'center' }}>{actions.error}</Text>
-            ) : null}
+            <StartFailureNotice
+              failure={actions.failure}
+              onManageRooms={() => {
+                actions.clearError();
+                done();
+                onManageRooms();
+              }}
+            />
           </View>
           <View style={{ flexDirection: 'row', gap: 16, width: '100%' }}>
             <GlassButton

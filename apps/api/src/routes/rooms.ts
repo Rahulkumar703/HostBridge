@@ -118,7 +118,7 @@ export function roomsRoute(
       const userId = c.get('userId');
       const result = await createRoom(db, userId, config.limits);
       if (result.kind !== 'ok') {
-        return c.json(errorBody('forbidden', 'Room limit reached. End a room and try again.'), 403);
+        return c.json(errorBody(result.kind, 'Room limit reached. End a room and try again.'), 403);
       }
       const { room } = result;
       try {

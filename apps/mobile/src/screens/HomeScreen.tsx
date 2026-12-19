@@ -5,6 +5,9 @@ import { OpenRoomTile } from '../components/OpenRoomTile';
 import { hostActionMessage, patchExtra, roomTileView, type RoomExtra } from '../lib/roomControls';
 import { JoinRoomCard } from '../components/JoinRoomCard';
 import { api, ApiFailure } from '../lib/api';
+import { StartFailureNotice } from '../components/StartFailureNotice';
+import { describeStartError } from '../lib/useCallActions';
+import type { StartFailure } from '../lib/startFailure';
 import { dm } from '../lib/messaging';
 import { recentRoomView, removeRecentRoom, sortRecentRooms } from '../lib/recentRooms';
 import { useCallActions } from '../lib/useCallActions';
@@ -30,6 +33,7 @@ export function HomeScreen({ onJoin }: { onJoin: (join: JoinRequest) => void }) 
   const [rooms, setRooms] = useState<MyRoom[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [createFailure, setCreateFailure] = useState<StartFailure | null>(null);
   const [extras, setExtras] = useState<Record<string, RoomExtra>>({});
   const [ending, setEnding] = useState<string | null>(null);
   const [recent, setRecent] = useState<RecentRoom[]>([]);
@@ -116,6 +120,7 @@ export function HomeScreen({ onJoin }: { onJoin: (join: JoinRequest) => void }) 
   async function createRoom() {
     setBusy(true);
     setError(null);
+    setCreateFailure(null);
     try {
       const room = await withAuth((u, t) => api.createRoom(u, t));
       setRooms((list) => [
@@ -124,7 +129,7 @@ export function HomeScreen({ onJoin }: { onJoin: (join: JoinRequest) => void }) 
       ]);
       setCode(formatRoomCode(room.code));
     } catch (e) {
-      setError(e instanceof ApiFailure ? e.message : 'Could not create a room.');
+      setCreateFailure(describeStartError(e, 'Could not create a room.'));
     } finally {
       setBusy(false);
     }
@@ -145,6 +150,10 @@ export function HomeScreen({ onJoin }: { onJoin: (join: JoinRequest) => void }) 
             onPress={() => void createRoom()}
           />
           <ErrorText>{error}</ErrorText>
+          <StartFailureNotice
+            failure={createFailure}
+            onManageRooms={() => setCreateFailure(null)}
+          />
           <JoinRoomCard code={code} onCode={setCode} onJoin={onJoin} />
           <Text style={{ color: colors.muted, fontSize: 13, marginLeft: 6 }}>Your open rooms</Text>
           {rooms.length === 0 ? (
@@ -227,7 +236,7 @@ export function HomeScreen({ onJoin }: { onJoin: (join: JoinRequest) => void }) 
               </View>
             </Glass>
           )}
-          <ErrorText>{calls.error}</ErrorText>
+          <StartFailureNotice failure={calls.failure} onManageRooms={calls.clearError} />
           <ConfirmSheet
             visible={ending !== null}
             danger
