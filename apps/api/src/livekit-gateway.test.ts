@@ -2,12 +2,15 @@ import type * as LiveKitServer from 'livekit-server-sdk';
 import { describe, expect, it, vi } from 'vitest';
 import { loadConfig } from './config';
 
-let current: { permission?: Record<string, unknown> } = {};
+let current: { permission?: Record<string, unknown>; tracks?: Record<string, unknown>[] } = {};
+const mutePublishedTrack = vi.fn<(...args: unknown[]) => Promise<void>>(() => Promise.resolve());
 const updateParticipant = vi.fn<(...args: unknown[]) => Promise<void>>(() => Promise.resolve());
 vi.mock('livekit-server-sdk', async (importOriginal) => {
   const original = await importOriginal<typeof LiveKitServer>();
   class FakeClient {
-    getParticipant = () => Promise.resolve({ permission: current.permission });
+    getParticipant = () =>
+      Promise.resolve({ permission: current.permission, tracks: current.tracks ?? [] });
+    mutePublishedTrack = mutePublishedTrack;
     updateParticipant = updateParticipant;
   }
   return { ...original, RoomServiceClient: FakeClient };
@@ -41,9 +44,68 @@ describe('LiveKit gateway permission updates', () => {
     expect(lastPermission()['canPublishData']).toBe(false);
   });
 
+  it('keeps the camera off when the share permission changes', async () => {
+    current = { permission: { canPublishData: true, canPublishSources: [2, 3] } };
+    await createLiveKitGateway(config()).setScreenSharePermission('room', 'user:1', true);
+    expect(lastPermission()['canPublishSources']).not.toContain(1);
+  });
+
+  it('removes only the camera from an all-sources permission', async () => {
+    current = { permission: { canPublishData: true, canPublishSources: [] } };
+    await createLiveKitGateway(config()).setCameraPermission('room', 'user:1', false);
+    const sources = lastPermission()['canPublishSources'] as number[];
+    expect(sources).not.toContain(1);
+    expect(sources).toContain(2);
+  });
+
   it('changes only data publishing and keeps the share sources', async () => {
     current = { permission: { canPublishData: true, canPublishSources: [1, 2] } };
     await createLiveKitGateway(config()).setDataPublishPermission('room', 'guest:1', false);
     expect(lastPermission()).toMatchObject({ canPublishData: false, canPublishSources: [1, 2] });
+  });
+});
+
+describe('LiveKit gateway microphone permission', () => {
+  it('removes only the microphone from an all-sources permission', async () => {
+    current = { permission: { canPublishData: true, canPublishSources: [] } };
+    await createLiveKitGateway(config()).setMicrophonePermission('room', 'user:1', false);
+    const sources = lastPermission()['canPublishSources'] as number[];
+    expect(sources).not.toContain(2);
+    expect(sources).toEqual(expect.arrayContaining([1, 3]));
+    expect(lastPermission()['canPublishData']).toBe(true);
+  });
+
+  it('gives the microphone back and keeps the camera off', async () => {
+    current = { permission: { canPublishData: true, canPublishSources: [3] } };
+    await createLiveKitGateway(config()).setMicrophonePermission('room', 'user:1', true);
+    const sources = lastPermission()['canPublishSources'] as number[];
+    expect(sources).toContain(2);
+    expect(sources).toContain(3);
+    expect(sources).not.toContain(1);
+  });
+
+  it('keeps the microphone off when the camera or share permission changes', async () => {
+    current = { permission: { canPublishData: true, canPublishSources: [1, 3] } };
+    await createLiveKitGateway(config()).setCameraPermission('room', 'user:1', true);
+    expect(lastPermission()['canPublishSources']).not.toContain(2);
+    await createLiveKitGateway(config()).setScreenSharePermission('room', 'user:1', true);
+    expect(lastPermission()['canPublishSources']).not.toContain(2);
+  });
+
+  it('mutes a running microphone when the permission is taken away, never unmutes', async () => {
+    mutePublishedTrack.mockClear();
+    current = {
+      permission: { canPublishData: true, canPublishSources: [] },
+      tracks: [
+        { sid: 'm1', source: 2, muted: false },
+        { sid: 'm2', source: 2, muted: true },
+        { sid: 'c1', source: 1, muted: false },
+      ],
+    };
+    await createLiveKitGateway(config()).setMicrophonePermission('room', 'guest:1', false);
+    expect(mutePublishedTrack.mock.calls.map((call) => [call[2], call[3]])).toEqual([['m1', true]]);
+    mutePublishedTrack.mockClear();
+    await createLiveKitGateway(config()).setMicrophonePermission('room', 'guest:1', true);
+    expect(mutePublishedTrack).not.toHaveBeenCalled();
   });
 });

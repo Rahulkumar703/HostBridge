@@ -1,4 +1,4 @@
-import { Skeleton } from './components/ui/Skeleton';
+import { HomeSkeleton } from './components/HomeSkeleton';
 import {
   lazy,
   Suspense,
@@ -47,11 +47,12 @@ import {
   MicIcon,
   ScreenIcon,
   ShieldIcon,
+  SlidersIcon,
   UsersIcon,
   LogInIcon,
   VideoPlusIcon,
 } from './components/Icons';
-import { isStaged } from './components/layout';
+import { dropGone, isStaged, togglePin } from './components/layout';
 import { useUpdateStatus } from './components/useUpdateStatus';
 import type { SettingsOpenTab } from './components/SettingsDialog';
 import { describeError } from './realtime/errorMessages';
@@ -109,8 +110,8 @@ export default function App({ session, auth, rooms }: AppProps) {
   /** The participants sidebar: null follows the layout (open while something is pinned or shared). */
   const [sidebarChoice, setSidebarChoice] = useState<boolean | null>(null);
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('people');
-  /** The person pinned to the big tile (video), or null. */
-  const [pinnedId, setPinnedId] = useState<string | null>(null);
+  /** People pinned to the main area (at most MAX_PINNED, with watched screens). */
+  const [pinnedIds, setPinnedIds] = useState<readonly string[]>([]);
   const [locked, setLocked] = useState(false);
   // Escape is a safe way out of the locked view (the call buttons are hidden while it is on).
   useEffect(() => {
@@ -191,17 +192,30 @@ export default function App({ session, auth, rooms }: AppProps) {
   );
 
   const inCall = state.status === 'connected' || state.status === 'reconnecting';
-  /** Locked in a call: the header is hidden and a small pill stays (title bar always stays). */
-  const lockedView = locked && inCall;
   /** A tile fills the window: the header is covered, so the same pill shows the live states. */
   const [tileFull, setTileFull] = useState(false);
   const showPill =
     inCall &&
-    (lockedView ||
-      (tileFull && (state.micEnabled || state.cameraEnabled || state.sharing || info !== null)));
+    (tileFull || locked) &&
+    (state.micEnabled || state.cameraEnabled || state.sharing || info !== null);
   const connecting = state.status === 'connecting';
-  const staged = isStaged(state, pinnedId);
+  const staged = isStaged(state, pinnedIds);
   const participantsOpen = sidebarChoice ?? staged;
+  // The room's host: created here or opened from My rooms (ownedCode), or any signed-in owner who
+  // joined by typing the code: the room data names its owner (the server enforces every host action).
+  const roomOwner = useSyncExternalStore(
+    session.chat.subscribe,
+    session.chat.getSnapshot,
+  ).ownerIdentity;
+  const hostCode: string | null =
+    roomCode && account.user
+      ? ownedCode === roomCode || roomOwner === `user:${account.user.id}`
+        ? roomCode
+        : null
+      : null;
+  /** Only the room host has the Admin tab; for anyone else the sidebar falls back to People. */
+  const isHost = hostCode !== null;
+  const shownTab: SidebarTab = sidebarTab === 'admin' && !isHost ? 'people' : sidebarTab;
 
   // Subtitles: names come only from the call's participant list, never from the engine's data.
   const subtitleAdapter = useBridgeAdapter();
@@ -286,12 +300,12 @@ export default function App({ session, auth, rooms }: AppProps) {
     [copyAnswer],
   );
   // Room history: only for a room you own, only when saving is on in the settings.
-  const ownsRoom = ownedCode !== null && ownedCode === roomCode;
+  const ownsRoom = hostCode !== null;
   const recordHistory = inCall && ownsRoom && subtitlePrefs.saveHistory;
   useHistoryRecorder({
     api: window.hostbridge?.history ?? null,
     record: recordHistory && subtitles.enabled,
-    code: ownsRoom ? ownedCode : null,
+    code: hostCode,
     lines: subtitles.lines,
     answers: answers.answers,
     nameOf: subtitleNameOf,
@@ -310,7 +324,7 @@ export default function App({ session, auth, rooms }: AppProps) {
   }, [session, inCall, subtitlesEnabled, answersEnabled, recordHistory]);
   /** An icon opens the sidebar on its tab, or closes it when that tab is already showing. */
   function toggleSidebarTab(tab: SidebarTab) {
-    if (participantsOpen && sidebarTab === tab) {
+    if (participantsOpen && shownTab === tab) {
       setSidebarChoice(false);
     } else {
       setSidebarTab(tab);
@@ -368,13 +382,13 @@ export default function App({ session, auth, rooms }: AppProps) {
   // A pin ends with the call, or when that person leaves.
   useEffect(() => {
     if (!inCall) {
-      setPinnedId(null);
+      setPinnedIds([]);
       setSidebarChoice(null);
       setSidebarTab('people');
-    } else if (pinnedId !== null && !state.participants.some((p) => p.id === pinnedId)) {
-      setPinnedId(null);
+    } else {
+      setPinnedIds((current) => dropGone(current, state.participants));
     }
-  }, [inCall, pinnedId, state.participants]);
+  }, [inCall, state.participants]);
 
   // The answer shortcut: answers the newest finished line from others (not your own voice, not an
   // AI line) and shows it. It does nothing while an answer is still being written or answers are off.
@@ -533,7 +547,7 @@ export default function App({ session, auth, rooms }: AppProps) {
             // privacy and live mic / camera / share indicators visible. Only the pill takes clicks.
             <div
               data-testid="locked-pill"
-              className={`pill-glass fixed top-11 z-50 gap-1.5 px-1.5 py-1 text-xs ${lockedView ? 'right-2' : 'left-2'}`}
+              className={`pill-glass fixed top-11 z-50 gap-1.5 px-1.5 py-1 text-xs left-2`}
             >
               {state.micEnabled && (
                 <span role="img" aria-label="Microphone is on" className="text-accent">
@@ -564,22 +578,23 @@ export default function App({ session, auth, rooms }: AppProps) {
                   <ShieldIcon off={!info.contentProtection} />
                 </span>
               )}
-              {lockedView && (
-                <button
-                  type="button"
-                  onClick={() => setLocked(false)}
-                  aria-label="Unlock view"
-                  title="Unlock view (Esc)"
-                  className="ctl-glass-on h-8 w-8"
-                >
-                  <LockIcon />
-                </button>
-              )}
             </div>
           )}
+          {inCall && locked && (
+            // Locked: the header is hidden, so this subtle button is the always-reachable way out.
+            <button
+              type="button"
+              onClick={() => setLocked(false)}
+              aria-label="Unlock view"
+              title="Unlock view"
+              className="ctl-glass fixed top-11 right-2 z-50 !h-8 !w-8 opacity-40 transition-opacity hover:opacity-100 focus-visible:opacity-100"
+            >
+              <LockIcon />
+            </button>
+          )}
           <header
-            hidden={lockedView}
-            className={`${lockedView ? 'hidden' : 'flex'} shrink-0 items-center justify-between gap-4`}
+            hidden={inCall && locked}
+            className={`shrink-0 items-center justify-between gap-4 ${inCall && locked ? 'hidden' : 'flex'}`}
           >
             <div className="flex shrink-0 items-center gap-3">
               <LogoMark />
@@ -623,8 +638,8 @@ export default function App({ session, auth, rooms }: AppProps) {
                   aria-label={locked ? 'Unlock view' : 'Lock view'}
                   title={
                     locked
-                      ? 'Unlock view (show buttons on hover again)'
-                      : 'Lock view (hide buttons)'
+                      ? 'Unlock view (show names and icons on hover again)'
+                      : 'Lock view (no names or icons on hover)'
                   }
                   className={`h-11 w-11 ${locked ? 'ctl-glass-on' : 'ctl-glass'}`}
                 >
@@ -636,18 +651,18 @@ export default function App({ session, auth, rooms }: AppProps) {
                 <button
                   type="button"
                   onClick={() => toggleSidebarTab('people')}
-                  aria-pressed={participantsOpen && sidebarTab === 'people'}
+                  aria-pressed={participantsOpen && shownTab === 'people'}
                   aria-label={
-                    participantsOpen && sidebarTab === 'people'
+                    participantsOpen && shownTab === 'people'
                       ? 'Hide participants'
                       : `Show participants (${state.participants.length})`
                   }
                   title={
-                    participantsOpen && sidebarTab === 'people'
+                    participantsOpen && shownTab === 'people'
                       ? 'Hide participants'
                       : 'Show participants'
                   }
-                  className={`h-11 w-11 ${participantsOpen && sidebarTab === 'people' ? 'ctl-glass-on' : 'ctl-glass'}`}
+                  className={`h-11 w-11 ${participantsOpen && shownTab === 'people' ? 'ctl-glass-on' : 'ctl-glass'}`}
                 >
                   <UsersIcon />
                 </button>
@@ -655,9 +670,29 @@ export default function App({ session, auth, rooms }: AppProps) {
               {inCall && (
                 <ChatToggle
                   chat={session.chat}
-                  showing={participantsOpen && sidebarTab === 'chat'}
+                  showing={participantsOpen && shownTab === 'chat'}
                   onClick={() => toggleSidebarTab('chat')}
                 />
+              )}
+              {inCall && isHost && (
+                <button
+                  type="button"
+                  onClick={() => toggleSidebarTab('admin')}
+                  aria-pressed={participantsOpen && shownTab === 'admin'}
+                  aria-label={
+                    participantsOpen && shownTab === 'admin'
+                      ? 'Hide admin controls'
+                      : 'Show admin controls'
+                  }
+                  title={
+                    participantsOpen && shownTab === 'admin'
+                      ? 'Hide admin controls'
+                      : 'Show admin controls'
+                  }
+                  className={`h-11 w-11 ${participantsOpen && shownTab === 'admin' ? 'ctl-glass-on' : 'ctl-glass'}`}
+                >
+                  <SlidersIcon />
+                </button>
               )}
               {account.status === 'signedIn' && account.user ? (
                 <button
@@ -732,18 +767,16 @@ export default function App({ session, auth, rooms }: AppProps) {
           )}
 
           {account.status === 'loading' ? (
-            <div className="mt-8 max-w-xl">
-              <Skeleton label="Checking your sign-in…" rows={2} rowClass="h-16" />
-            </div>
+            <HomeSkeleton label="Checking your sign-in…" />
           ) : inCall ? (
             <CallView
               state={state}
               roomCode={roomCode}
               participantsOpen={participantsOpen}
-              sidebarTab={sidebarTab}
+              sidebarTab={shownTab}
               chat={session.chat}
-              pinnedId={pinnedId}
-              onPin={setPinnedId}
+              pinnedIds={pinnedIds}
+              onTogglePin={(id) => setPinnedIds((current) => togglePin(current, id))}
               locked={locked}
               onFullWindowChange={setTileFull}
               subtitlesShown={subtitles.enabled}
@@ -772,8 +805,13 @@ export default function App({ session, auth, rooms }: AppProps) {
                 </>
               )}
               owner={
-                ownedCode !== null && ownedCode === roomCode && account.user
-                  ? { code: ownedCode, rooms, getAccessToken: auth.getAccessToken }
+                hostCode !== null && account.user
+                  ? {
+                      code: hostCode,
+                      selfIdentity: `user:${account.user.id}`,
+                      rooms,
+                      getAccessToken: auth.getAccessToken,
+                    }
                   : null
               }
               onToggleMicrophone={() => void session.toggleMicrophone()}
@@ -785,7 +823,7 @@ export default function App({ session, auth, rooms }: AppProps) {
               onLeave={() => void session.leave()}
             />
           ) : (
-            <div className="-m-2 flex min-h-0 flex-1 flex-col overflow-y-auto p-2 [scrollbar-width:none]">
+            <div className="-m-2 flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto p-2 [scrollbar-width:none]">
               {account.status !== 'signedIn' && showAuth && (
                 <button
                   type="button"
@@ -899,9 +937,9 @@ export default function App({ session, auth, rooms }: AppProps) {
                     : null
                 }
                 owner={
-                  inCall && ownedCode !== null && ownedCode === roomCode && account.user
+                  inCall && hostCode !== null && account.user
                     ? {
-                        code: ownedCode,
+                        code: hostCode,
                         selfIdentity: `user:${account.user.id}`,
                         rooms,
                         getAccessToken: auth.getAccessToken,

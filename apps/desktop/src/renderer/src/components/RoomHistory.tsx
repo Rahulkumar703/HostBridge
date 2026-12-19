@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { HistoryApi, HistorySessionSummary } from '@hostbridge/shared';
-import { Skeleton } from './ui/Skeleton';
-import { CheckIcon, CloseIcon, TrashIcon } from './Icons';
+import { MeetingListSkeleton } from './skeletons/RoomSkeletons';
+import { TrashIcon } from './Icons';
+import { ConfirmDialog } from './ui/ConfirmDialog';
 import { HistoryDialog, meetingLabel } from './HistoryDialog';
 
 export type RoomHistoryApi = Pick<
@@ -66,7 +67,7 @@ export default function RoomHistory({ code, api }: { code: string; api: RoomHist
           {failed}
         </p>
       )}
-      {meetings === null && !failed && <Skeleton label="Loading history" rows={3} rowClass="h-8" />}
+      {meetings === null && !failed && <MeetingListSkeleton label="Loading history" />}
       {empty && (
         <p className="text-sm text-muted">
           {savingOn
@@ -76,7 +77,10 @@ export default function RoomHistory({ code, api }: { code: string; api: RoomHist
       )}
       {meetings && meetings.length > 0 && (
         <>
-          <ul aria-label="Saved meetings" className="grid max-h-64 gap-1.5 overflow-y-auto">
+          <ul
+            aria-label="Saved meetings"
+            className="grid max-h-64 gap-1.5 overflow-x-hidden overflow-y-auto"
+          >
             {meetings.map((m) => (
               <li key={m.session}>
                 <button
@@ -90,39 +94,27 @@ export default function RoomHistory({ code, api }: { code: string; api: RoomHist
               </li>
             ))}
           </ul>
-          {confirming ? (
-            <div role="alertdialog" aria-label="Delete all history?" className="alert-glass p-3">
-              <p className="mb-2 text-sm">Delete all saved history of this room?</p>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  disabled={busy}
-                  className="btn btn-danger btn-sm"
-                  onClick={() => void deleteAll()}
-                >
-                  <CheckIcon />
-                  Yes, delete
-                </button>
-                <button
-                  type="button"
-                  className="btn-secondary-glass btn-sm"
-                  onClick={() => setConfirming(false)}
-                >
-                  <CloseIcon />
-                  Keep it
-                </button>
-              </div>
-            </div>
-          ) : (
-            <button
-              type="button"
-              disabled={busy}
-              className="btn-secondary-glass btn-sm justify-self-start text-danger"
-              onClick={() => setConfirming(true)}
+          <button
+            type="button"
+            disabled={busy}
+            className="btn-secondary-glass btn-sm justify-self-start text-danger"
+            onClick={() => setConfirming(true)}
+          >
+            <TrashIcon />
+            Delete all history
+          </button>
+          {confirming && (
+            <ConfirmDialog
+              title="Delete all history?"
+              tone="danger"
+              busy={busy}
+              confirmLabel="Yes, delete"
+              cancelLabel="Keep it"
+              onCancel={() => setConfirming(false)}
+              onConfirm={() => void deleteAll()}
             >
-              <TrashIcon />
-              Delete all history
-            </button>
+              Delete all saved history of this room?
+            </ConfirmDialog>
           )}
         </>
       )}

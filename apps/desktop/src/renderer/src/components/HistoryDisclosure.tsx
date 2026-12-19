@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState } from 'react';
-import { Skeleton } from './ui/Skeleton';
+import { MeetingListSkeleton } from './skeletons/RoomSkeletons';
 
 const RoomHistory = lazy(() => import('./RoomHistory'));
 
@@ -17,7 +17,7 @@ export function HistoryDisclosure({ code }: { code: string }) {
         {open ? 'Hide history' : 'History'}
       </button>
       {open && (
-        <Suspense fallback={<Skeleton label="Loading history" rows={3} rowClass="h-8" />}>
+        <Suspense fallback={<MeetingListSkeleton label="Loading history" />}>
           <RoomHistory code={code} api={window.hostbridge.history} />
         </Suspense>
       )}

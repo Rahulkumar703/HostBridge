@@ -18,7 +18,7 @@ Your own voice is never transcribed by the app, so only other people's speech (a
 | 2 | Shared-screen sound | **[decision]** counts as a source (a setting, on by default) |
 | 3 | Other participants | **[decision]** the existing "subtitles are on" notice also says that answers are on |
 | 4 | Gemini free tier | **[decision]** accepted, with a clear notice that Google may use free-tier data to improve its products; a paid key can be used instead |
-| 5 | Context size | **[decision]** Introduction 2,000, Resume 8,000, Project 6,000, Custom instructions 2,000 characters |
+| 5 | Context size | **[decision, changed by ADR-0022]** Introduction 4,000, Resume 20,000, Project 20,000, Instructions 16,000 characters (`ANSWER_CONTEXT_LIMITS` in `packages/shared/src/answers.ts`). Was 2,000 / 8,000 / 6,000 / 2,000. |
 | 6 | Screen capture | **[decision]** answers are rows in the subtitle list, inside the app window, so they are excluded from capture (ADR-0006) like the rest of the window |
 | 7 | Models | **[recommendation]** main: Gemini 3.5 Flash-Lite with minimal thinking; fallback: Groq `openai/gpt-oss-20b`. **[decision]** OpenRouter is not included. Ids live in one editable catalog |
 
@@ -27,7 +27,7 @@ Your own voice is never transcribed by the app, so only other people's speech (a
 | ID | Requirement |
 |---|---|
 | RA-01 | Off by default. Turning it on needs a confirmation that names the provider and says that transcript text and the four context fields are sent to it. Audio is never sent. |
-| RA-02 | Runs in the main process. Keys and the four context fields never reach the renderer; the renderer receives only status and answer text. |
+| RA-02 | Runs in the main process. Keys never reach the renderer. **[decision, changed by ADR-0022]** The four context fields are returned to the settings page only through `answers.getContext()` so the user can see and edit them; elsewhere the renderer receives only status and answer text. |
 | RA-03 | Only final subtitle lines are used. The worker sends main a copy of each final line only while answering is on. |
 | RA-04 | A line becomes a question to answer after its speaker pauses (about 0.6 s with no new line from that source). Lines from the same source in that window are merged first. |
 | RA-05 | "Questions only" uses a pure function: ends with `?`, starts with a question word or helping verb (English, plus common Hindi markers such as kya, kaise, kyun), or asks "tell me about…". "Every line" skips the check. |
@@ -91,3 +91,14 @@ Providers: **Gemini** (its own API), **Groq** (OpenAI-style, `chat/completions` 
 - Whether other providers (a paid Grok key, for example) should be added in v1 or later.
 - Final default order of providers (decided: Gemini, then Groq).
 - Whether Custom instructions need presets (for example "short", "detailed") or stay free text.
+
+
+## Context visibility, default prompt and size budget (ADR-0022)
+
+**[decision]**
+- **Stored where:** the four fields (introduction, resume, project, instructions) are in `answer-context.bin` in the user data folder, encrypted with `safeStorage`. Old files with smaller texts still load; texts above the new limits are rejected.
+- **Visible:** `window.hostbridge.answers.getContext()` returns the saved fields (empty strings when none) to the settings page only. `getContextLengths()` stays for counters. Updates use `setContext` (omitted field = unchanged, empty string = clear). The text is never logged and is sent only to the chosen AI provider.
+- **Limits:** introduction 4,000, resume 20,000, project 20,000, instructions 16,000 characters.
+- **Default prompt:** `DEFAULT_ANSWER_INSTRUCTIONS` (shared, `answerPrompt.ts`) is a generic master prompt used when the stored instructions are empty. A non-empty value replaces it exactly. The settings page shows the default text and lets the user edit or reset it.
+- **Introduction rule:** a short fixed line outside the editable text tells the model to return the saved introduction word for word for any "tell me about yourself" question, or to say it is not set up when empty.
+- **Size budget:** resume plus project are limited to 14,000 characters per request (about 3,500 tokens) because the Groq free tier has a small tokens-per-minute limit. Above that, both are cut in proportion to their size and a marker is added. The introduction and instructions are never cut. Only sizes are logged (`answers.context.trimmed`).

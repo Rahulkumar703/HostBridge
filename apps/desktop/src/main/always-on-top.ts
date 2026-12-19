@@ -1,10 +1,13 @@
 interface TopWindow {
   isDestroyed(): boolean;
   isVisible(): boolean;
-  setAlwaysOnTop(flag: boolean): void;
+  setAlwaysOnTop(flag: boolean, level?: 'screen-saver'): void;
   isAlwaysOnTop(): boolean;
   moveTop(): void;
 }
+
+/** Above full-screen windows and the taskbar on Windows; the default `floating` is not (Electron docs). */
+const TOP_LEVEL = 'screen-saver' as const;
 
 export interface AlwaysOnTop {
   /** True while the user wants the window above other windows (the choice, not what Windows did last). */
@@ -20,9 +23,9 @@ export interface AlwaysOnTop {
 }
 
 /**
- * Keeps the window above other windows (a product choice, on by default). Electron's default level
- * for a window set this way is `floating` (above normal windows, below the taskbar on Windows), which
- * fits the tool window. Click-through does not change it.
+ * Keeps the window above other windows (a product choice, on by default) at the `screen-saver` level,
+ * so it also stays above full-screen windows (the default `floating` level does not). Click-through
+ * does not change it.
  *
  * The choice is kept here, so Windows dropping the window out of the top band never turns the setting
  * off by itself: `get()` still answers "on", and `reassert()` puts the window back.
@@ -38,14 +41,16 @@ export function createAlwaysOnTop(
     set(on) {
       if (win.isDestroyed()) return false;
       wanted = on;
-      win.setAlwaysOnTop(on);
+      if (on) win.setAlwaysOnTop(true, TOP_LEVEL);
+      else win.setAlwaysOnTop(false);
       if (on && win.isVisible()) win.moveTop();
       save(on);
       return wanted;
     },
     reassert() {
       if (!wanted || win.isDestroyed() || !win.isVisible()) return;
-      if (!win.isAlwaysOnTop()) win.setAlwaysOnTop(true); // dropped by the system: switch it on again
+      // Always re-apply the level (the flag can still read "on" while the level was lowered).
+      win.setAlwaysOnTop(true, TOP_LEVEL);
       win.moveTop(); // and above windows that took the top band after it
     },
   };

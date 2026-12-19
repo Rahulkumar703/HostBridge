@@ -1,6 +1,10 @@
-import { Skeleton } from './ui/Skeleton';
+import {
+  AiSettingsSkeleton,
+  ContextSettingsSkeleton,
+  SettingsTabSkeleton,
+  SubtitleModelsSkeleton,
+} from './skeletons/SettingsSkeletons';
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
-import { useDialog } from '../hooks/useDialog';
 import { useTabKeys } from '../hooks/useTabKeys';
 import { useScrollFade } from '../hooks/useScrollFade';
 import type { AppInfo } from '@hostbridge/shared';
@@ -9,20 +13,22 @@ import type { CallState, DeviceKind, DeviceLists, VideoResolution } from '../rea
 import type { KeyEnabled, Keymap, KeymapAction, SetShortcutResult } from '@hostbridge/shared';
 import {
   CaptionsIcon,
-  CloseIcon,
   ExternalLinkIcon,
   InfoIcon,
   KeyIcon,
   KeyboardIcon,
   LogOutIcon,
   MicIcon,
+  PencilIcon,
   PersonIcon,
+  SparkIcon,
   UsersIcon,
   WindowIcon,
 } from './Icons';
 import { Dropdown, type DropdownOption } from './Dropdown';
 import { MyRooms } from './MyRooms';
 import { UpdateSettings } from './UpdateSettings';
+import { Dialog, DialogClose } from './ui/Dialog';
 import { Toggle } from './ui/Toggle';
 import { getGlass, setGlass } from '../hooks/useGlass';
 
@@ -32,6 +38,12 @@ const KeyMapping = lazy(() =>
 const ApiSettings = lazy(() =>
   import('./ApiSettings').then((module) => ({ default: module.ApiSettings })),
 );
+const AiSettings = lazy(() =>
+  import('./AiSettings').then((module) => ({ default: module.AiSettings })),
+);
+const ContextSettings = lazy(() =>
+  import('./ContextSettings').then((module) => ({ default: module.ContextSettings })),
+);
 const SubtitleModelSettings = lazy(() =>
   import('./SubtitleModelSettings').then((module) => ({ default: module.SubtitleModelSettings })),
 );
@@ -40,10 +52,20 @@ const OwnerPanel = lazy(() =>
 );
 
 /** Privacy now lives inside the Window tab; opening it there also jumps to the Privacy group. */
-export type SettingsOpenTab = SettingsTab | 'privacy';
+export type SettingsOpenTab = SettingsTab | 'privacy' | 'answers';
 
 export type SettingsTab =
-  'audio' | 'video' | 'window' | 'subtitles' | 'apis' | 'profile' | 'myrooms' | 'keys' | 'about';
+  | 'audio'
+  | 'video'
+  | 'window'
+  | 'subtitles'
+  | 'apis'
+  | 'ai'
+  | 'context'
+  | 'profile'
+  | 'myrooms'
+  | 'keys'
+  | 'about';
 
 interface SettingsDialogProps {
   state: CallState;
@@ -161,7 +183,13 @@ export function SettingsDialog({
   onClose,
 }: SettingsDialogProps) {
   const [tab, setTab] = useState<SettingsTab>(
-    initialTab === 'video' ? 'audio' : initialTab === 'privacy' ? 'window' : initialTab,
+    initialTab === 'video'
+      ? 'audio'
+      : initialTab === 'privacy'
+        ? 'window'
+        : initialTab === 'answers'
+          ? 'ai'
+          : initialTab,
   );
   const privacyRef = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -184,7 +212,6 @@ export function SettingsDialog({
     };
   }, []);
   const [reduced, setReduced] = useState(getGlass() === 'off');
-  const dialog = useDialog<HTMLDivElement>(onClose);
 
   useEffect(() => {
     let cancelled = false;
@@ -206,6 +233,8 @@ export function SettingsDialog({
     { id: 'window', label: 'Window', icon: <WindowIcon /> },
     { id: 'subtitles', label: 'Subtitles', icon: <CaptionsIcon /> },
     { id: 'apis', label: 'APIs & keys', icon: <KeyIcon /> },
+    { id: 'ai', label: 'AI', icon: <SparkIcon /> },
+    { id: 'context', label: 'Context', icon: <PencilIcon /> },
     ...(user ? [{ id: 'profile' as const, label: 'Profile', icon: <PersonIcon /> }] : []),
     ...(myRooms ? [{ id: 'myrooms' as const, label: 'My rooms', icon: <UsersIcon /> }] : []),
     { id: 'keys', label: 'Key mapping', icon: <KeyboardIcon /> },
@@ -226,19 +255,9 @@ export function SettingsDialog({
   const onTabKeys = useTabKeys(tabIds, tab, setTab, settingsTabDomId, false);
 
   return (
-    <div
-      ref={dialog.ref}
-      {...dialog.props}
-      role="dialog"
-      aria-modal="true"
-      aria-label="Settings"
-      // A click on the dimmed area outside the card closes Settings, like Escape.
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-      className="fixed inset-x-0 top-9 bottom-0 z-50 grid place-items-center bg-scrim/45 p-3 sm:p-6"
-    >
-      <div className="glass-strong grid rounded-card h-[min(34rem,100%)] w-full max-w-4xl animate-rise grid-cols-1 grid-rows-[auto_minmax(0,1fr)] overflow-hidden md:grid-cols-[13rem_1fr] md:grid-rows-1">
+    // A click on the dimmed area outside the card closes Settings, like Escape.
+    <Dialog bare size="xl" title="Settings" backdropClose onClose={onClose}>
+      <div className="grid h-[min(34rem,calc(100dvh-4.5rem))] w-full grid-cols-1 grid-rows-[auto_minmax(0,1fr)] overflow-hidden md:grid-cols-[13rem_1fr] md:grid-rows-1">
         <nav
           aria-label="Settings sections"
           className="glass-nav grid content-start gap-1 border-b border-line p-2 md:border-r md:border-b-0 md:p-4"
@@ -283,7 +302,7 @@ export function SettingsDialog({
             </h2>
           </div>
 
-          <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-y-auto px-4 pt-2 pb-5 short:gap-2 short:pt-1.5 [scrollbar-width:none] md:gap-5 md:px-8 md:pb-8">
+          <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-x-hidden overflow-y-auto px-4 pt-2 pb-5 short:gap-2 short:pt-1.5 [scrollbar-width:none] md:gap-5 md:px-8 md:pb-8">
             {tab === 'audio' && (
               <>
                 <Switch
@@ -435,7 +454,7 @@ export function SettingsDialog({
             )}
 
             {tab === 'myrooms' && myRooms && (
-              <Suspense fallback={<Skeleton label="Loading" />}>
+              <Suspense fallback={<SettingsTabSkeleton label="Loading" />}>
                 <MyRooms
                   {...myRooms}
                   renderLive={
@@ -458,7 +477,19 @@ export function SettingsDialog({
               </Suspense>
             )}
 
-            <Suspense fallback={<Skeleton label="Loading" />}>
+            <Suspense
+              fallback={
+                tab === 'subtitles' ? (
+                  <SubtitleModelsSkeleton label="Loading" />
+                ) : tab === 'ai' ? (
+                  <AiSettingsSkeleton label="Loading" />
+                ) : tab === 'context' ? (
+                  <ContextSettingsSkeleton label="Loading" />
+                ) : (
+                  <SettingsTabSkeleton label="Loading" />
+                )
+              }
+            >
               {tab === 'subtitles' && (
                 <SubtitleModelSettings
                   api={window.hostbridge.subtitles}
@@ -468,6 +499,10 @@ export function SettingsDialog({
               )}
 
               {tab === 'apis' && <ApiSettings subtitlesRunning={subtitlesRunning} />}
+
+              {tab === 'ai' && <AiSettings api={window.hostbridge.answers} />}
+
+              {tab === 'context' && <ContextSettings api={window.hostbridge.answers} />}
 
               {tab === 'keys' && (
                 <>
@@ -524,17 +559,12 @@ export function SettingsDialog({
           </div>
 
           {/* Last in the DOM so Tab goes tabs, then page, then Close; drawn top right. */}
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            title="Close"
-            className="ctl-glass absolute top-4 right-4 h-10 w-10 shrink-0 short:top-2 md:top-8 md:right-8 short:md:top-3"
-          >
-            <CloseIcon />
-          </button>
+          <DialogClose
+            onClose={onClose}
+            className="absolute top-4 right-4 short:top-2 md:top-8 md:right-8 short:md:top-3"
+          />
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

@@ -10,13 +10,15 @@ import {
   CloseIcon,
   CloudIcon,
   ComputerIcon,
-  KeyIcon,
   PencilIcon,
   PlusIcon,
   RefreshIcon,
   TrashIcon,
 } from './Icons';
-import { IconButton, PillButton } from './IconButton';
+import { IconButton } from './IconButton';
+import { SubtitleCloudSkeleton } from './skeletons/SettingsSkeletons';
+import { ConfirmDialog } from './ui/ConfirmDialog';
+import { Dialog } from './ui/Dialog';
 import { GetKeyHelp, KEY_HELP } from './GetKeyHelp';
 
 /** The part of the subtitles bridge this section uses (tests pass a fake). */
@@ -98,21 +100,23 @@ function KeyRow({
     <li
       data-key={entry.id}
       aria-label={`Key ${entry.label}`}
-      className="grid gap-3 row-glass rounded-card p-3"
+      className="grid min-w-0 content-start gap-2 row-glass rounded-card p-3 short:gap-1.5 short:p-2"
     >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <div className="flex min-w-0 items-start gap-2">
         <span
           aria-hidden
-          className="grid size-9 shrink-0 place-items-center rounded-full bg-white/10 text-accent [&_svg]:size-5"
+          className="grid size-9 shrink-0 place-items-center rounded-full bg-white/10 text-accent short:size-7 [&_svg]:size-5"
         >
-          <KeyIcon />
+          <CloudIcon />
         </span>
-        <div className="min-w-48 flex-1">
+        <div className="min-w-0 flex-1">
           {editing === null ? (
-            <p className="text-sm font-semibold break-words">{entry.label}</p>
+            <p className="truncate text-sm font-semibold" title={entry.label}>
+              {entry.label}
+            </p>
           ) : (
             <form
-              className="flex min-w-0 items-center gap-2"
+              className="flex min-w-0 items-center gap-1"
               onSubmit={(e) => {
                 e.preventDefault();
                 const label = editing.trim();
@@ -124,7 +128,7 @@ function KeyRow({
             >
               <input
                 aria-label={`Name for ${entry.label}`}
-                className="field-glass min-w-0 flex-1 py-1.5"
+                className="field-glass min-w-0 flex-1 py-1"
                 maxLength={40}
                 value={editing}
                 onChange={(e) => setEditing(e.target.value)}
@@ -138,76 +142,136 @@ function KeyRow({
               </IconButton>
             </form>
           )}
-          <p className="text-xs text-muted">
-            <span className="font-mono tracking-wider">•••• {entry.tail}</span>
-            {active && <span className="ml-2 text-accent">in use now</span>}
+          <p className="truncate font-mono text-xs tracking-wider text-muted">
+            <span className="sr-only">Ends with </span>•••• {entry.tail}
           </p>
         </div>
+      </div>
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         <span
-          className={`pill-glass shrink-0 whitespace-nowrap ${ready ? 'text-accent' : 'border-warn text-warn'}`}
+          className={`pill-glass max-w-full min-w-0 ${ready ? 'text-accent' : 'border-warn text-warn'}`}
         >
           <span aria-hidden className="dot bg-current" />
-          {STATE_TEXT[entry.state]}
+          <span className="truncate">{STATE_TEXT[entry.state]}</span>
         </span>
-        {editing === null && !confirming && (
-          <div className="flex shrink-0 gap-1.5">
-            <IconButton label={`Rename ${entry.label}`} onClick={() => setEditing(entry.label)}>
-              <PencilIcon />
-            </IconButton>
-            <IconButton
-              label={`Remove ${entry.label}`}
-              tone="danger"
-              onClick={() => setConfirming(true)}
-            >
-              <TrashIcon />
-            </IconButton>
-          </div>
-        )}
-        {confirming && (
-          <div
-            role="alertdialog"
-            aria-label={`Remove ${entry.label}?`}
-            className="flex shrink-0 items-center gap-1.5"
-          >
-            <span className="text-xs text-muted">Remove?</span>
-            <IconButton
-              label="Yes, remove"
-              tone="danger"
-              onClick={() => {
-                setConfirming(false);
-                void run(() => api.removeKey(entry.id), 'Could not remove the key.');
-              }}
-            >
-              <CheckIcon />
-            </IconButton>
-            <IconButton label="Keep it" onClick={() => setConfirming(false)}>
-              <CloseIcon />
-            </IconButton>
-          </div>
-        )}
+        {active && <span className="pill-glass text-accent">In use now</span>}
       </div>
+      {entry.reason && <p className="text-xs break-words text-warn">{entry.reason}</p>}
 
-      {entry.reason && <p className="text-xs text-warn">{entry.reason}</p>}
-
-      <div className="grid gap-2">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-2">
-          <p className="text-xs font-medium">Used this month ({usage.month})</p>
-          <p className="text-xs text-muted tabular-nums">
-            ≈ ${usage.estimatedUsd.toFixed(2)} of ${SUBTITLE_CLOUD_FREE_CREDIT_USD} free credit
-          </p>
-        </div>
+      <div className="grid gap-1.5">
+        <p className="text-xs font-medium">Used this month ({usage.month})</p>
         <CreditMeter usd={usage.estimatedUsd} />
+        <p className="truncate text-xs text-muted tabular-nums">
+          ≈ ${usage.estimatedUsd.toFixed(2)} of ${SUBTITLE_CLOUD_FREE_CREDIT_USD} free credit
+        </p>
         {unused ? (
           <p className="text-xs text-muted">No use yet this month.</p>
         ) : (
-          <dl className="grid grid-cols-3 gap-2">
+          <dl className="grid grid-cols-3 gap-1.5">
             <Stat label="Speech" value={formatSeconds(usage.audioSeconds)} />
             <Stat label="Billed" value={formatSeconds(usage.billedSeconds)} />
             <Stat label="Cost" value={`≈ $${usage.estimatedUsd.toFixed(2)}`} />
           </dl>
         )}
       </div>
+      {editing === null && (
+        <div className="flex gap-1.5">
+          <IconButton label={`Rename ${entry.label}`} onClick={() => setEditing(entry.label)}>
+            <PencilIcon />
+          </IconButton>
+          <IconButton
+            label={`Remove ${entry.label}`}
+            tone="danger"
+            onClick={() => setConfirming(true)}
+          >
+            <TrashIcon />
+          </IconButton>
+        </div>
+      )}
+      {confirming && (
+        <ConfirmDialog
+          title={`Remove ${entry.label}?`}
+          tone="danger"
+          confirmLabel="Yes, remove"
+          cancelLabel="Keep it"
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => {
+            setConfirming(false);
+            void run(() => api.removeKey(entry.id), 'Could not remove the key.');
+          }}
+        >
+          This key is deleted from this PC.
+        </ConfirmDialog>
+      )}
     </li>
+  );
+}
+
+/** The shared Dialog that adds one AssemblyAI key. The page keeps nothing after sending. */
+function AddKeyDialog({
+  onClose,
+  onAdd,
+}: {
+  onClose: () => void;
+  onAdd: (name: string, key: string) => void;
+}) {
+  const [label, setLabel] = useState('');
+  const [secret, setSecret] = useState('');
+  const canAdd = label.trim() !== '' && secret.trim().length >= 16;
+  const submit = () => {
+    if (!canAdd) return;
+    const name = label.trim();
+    const key = secret.trim();
+    setSecret('');
+    setLabel('');
+    onAdd(name, key);
+  };
+  return (
+    <Dialog
+      title="Add an AssemblyAI key"
+      size="sm"
+      onClose={onClose}
+      footer={
+        <button
+          type="button"
+          className="btn btn-primary btn-sm"
+          disabled={!canAdd}
+          onClick={submit}
+        >
+          <PlusIcon />
+          Add key
+        </button>
+      }
+    >
+      <form
+        className="grid gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        <input
+          aria-label="Name"
+          className="field-glass py-2"
+          maxLength={40}
+          value={label}
+          onChange={(e) => setLabel(e.target.value)}
+          placeholder="Name, e.g. Account 3"
+          data-autofocus
+        />
+        <input
+          aria-label="API key"
+          className="field-glass py-2"
+          type="password"
+          autoComplete="off"
+          spellCheck={false}
+          maxLength={80}
+          value={secret}
+          onChange={(e) => setSecret(e.target.value)}
+          placeholder="API key"
+        />
+      </form>
+    </Dialog>
   );
 }
 
@@ -284,8 +348,7 @@ export function SubtitleCloudSettings({
   const [state, setState] = useState<SubtitleCloudState | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
-  const [label, setLabel] = useState('');
-  const [secret, setSecret] = useState('');
+  const [addingKey, setAddingKey] = useState(false);
 
   useEffect(() => {
     let current = true;
@@ -318,11 +381,12 @@ export function SubtitleCloudSettings({
       <p role="alert" className="alert-glass alert-glass-warn p-3 text-sm">
         {failed}
       </p>
-    ) : null;
+    ) : (
+      <SubtitleCloudSkeleton label="Loading speech settings" />
+    );
   }
 
   const cloud = state.engine === 'cloud';
-  const canAdd = state.encryptionAvailable && label.trim() !== '' && secret.trim().length >= 16;
   const needsRecheck = state.keys.some((k) => k.state !== 'ready');
 
   return (
@@ -357,28 +421,19 @@ export function SubtitleCloudSettings({
         </EngineCard>
       </div>
       {asking && !cloud && (
-        <div
-          role="alertdialog"
-          aria-label="Send audio to AssemblyAI?"
-          className="grid gap-3 rounded-card border border-warn p-3"
+        <ConfirmDialog
+          title="Send audio to AssemblyAI?"
+          confirmLabel="Yes, use cloud"
+          cancelLabel="Not now"
+          onCancel={() => setAsking(false)}
+          onConfirm={() => {
+            setAsking(false);
+            void run(() => api.setEngine('cloud', true), 'Could not switch to cloud.');
+          }}
         >
-          <p className="text-sm">
-            While subtitles are on, the audio of the call will be sent to AssemblyAI, a company
-            outside this app. Do not use it for private calls. Continue?
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <PillButton
-              tone="primary"
-              onClick={() => {
-                setAsking(false);
-                void run(() => api.setEngine('cloud', true), 'Could not switch to cloud.');
-              }}
-            >
-              Yes, use cloud
-            </PillButton>
-            <PillButton onClick={() => setAsking(false)}>Not now</PillButton>
-          </div>
-        </div>
+          While subtitles are on, the audio of the call will be sent to AssemblyAI, a company
+          outside this app. Do not use it for private calls. Continue?
+        </ConfirmDialog>
       )}
       <p className="text-xs text-muted">
         {subtitlesRunning
@@ -408,54 +463,43 @@ export function SubtitleCloudSettings({
           This PC cannot store secrets safely, so keys cannot be saved.
         </p>
       )}
-      {state.keys.length > 0 && (
-        <ul className="grid gap-2" aria-label="Saved keys">
-          {state.keys.map((entry) => (
-            <KeyRow
-              key={entry.id}
-              entry={entry}
-              active={state.activeKeyId === entry.id}
-              run={run}
-              api={api}
-            />
-          ))}
-        </ul>
-      )}
-      <form
-        className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_auto] sm:items-center"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!canAdd) return;
-          const name = label.trim();
-          const key = secret.trim();
-          setSecret(''); // the page never keeps a key after sending it
-          setLabel('');
-          void run(() => api.addKey(name, key), 'Could not save the key. Check it and try again.');
-        }}
+      <ul
+        className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-2"
+        aria-label="Saved keys"
       >
-        <input
-          aria-label="Name"
-          className="field-glass py-2"
-          maxLength={40}
-          value={label}
-          onChange={(e) => setLabel(e.target.value)}
-          placeholder="Name, e.g. Account 3"
+        {state.keys.map((entry) => (
+          <KeyRow
+            key={entry.id}
+            entry={entry}
+            active={state.activeKeyId === entry.id}
+            run={run}
+            api={api}
+          />
+        ))}
+        <li className="grid min-w-0">
+          <button
+            type="button"
+            disabled={!state.encryptionAvailable}
+            onClick={() => setAddingKey(true)}
+            className="grid min-h-24 place-items-center content-center gap-1 rounded-card border border-dashed border-line p-3 text-sm font-semibold text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40 [&_svg]:size-6"
+          >
+            <PlusIcon />
+            <span>Add a key</span>
+          </button>
+        </li>
+      </ul>
+      {addingKey && (
+        <AddKeyDialog
+          onClose={() => setAddingKey(false)}
+          onAdd={(name, key) => {
+            setAddingKey(false);
+            void run(
+              () => api.addKey(name, key),
+              'Could not save the key. Check it and try again.',
+            );
+          }}
         />
-        <input
-          aria-label="API key"
-          className="field-glass py-2"
-          type="password"
-          autoComplete="off"
-          spellCheck={false}
-          maxLength={80}
-          value={secret}
-          onChange={(e) => setSecret(e.target.value)}
-          placeholder="API key"
-        />
-        <IconButton type="submit" label="Add key" tone="primary" disabled={!canAdd}>
-          <PlusIcon />
-        </IconButton>
-      </form>
+      )}
       <p className="text-xs text-muted">
         Keys are tried from the top; one that runs out of credit is skipped. AssemblyAI does not
         report remaining credit to apps, so these numbers are counted by HostBridge on this PC only

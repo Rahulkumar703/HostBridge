@@ -1,25 +1,49 @@
-import { useEffect, useState } from 'react';
-import { CheckIcon, RefreshIcon, CloseIcon } from './Icons';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
-  ENVIRONMENT_LABELS,
-  type EnvironmentChoice,
-  type EnvironmentSelection,
+  BUILTIN_SERVER_ID,
+  MAX_SAVED_SERVERS,
+  serverAddressSchema,
   type EnvironmentState,
   type HostBridgeApi,
+  type SavedServer,
 } from '@hostbridge/shared';
-import { Dropdown, type DropdownOption } from './Dropdown';
-import { Skeleton } from './ui/Skeleton';
+import {
+  CheckCircleIcon,
+  CheckIcon,
+  CloudIcon,
+  ComputerIcon,
+  PlusIcon,
+  RefreshIcon,
+  TrashIcon,
+} from './Icons';
+import { IconButton } from './IconButton';
+import { ServerSettingsSkeleton } from './skeletons/SettingsSkeletons';
+import { ConfirmDialog } from './ui/ConfirmDialog';
+import { Dialog } from './ui/Dialog';
 
 export type ServerApi = Pick<
   HostBridgeApi,
   | 'getEnvironmentState'
   | 'setEnvironmentSelection'
   | 'checkServerAddress'
-  | 'setServerAddress'
+  | 'checkServer'
+  | 'addServer'
+  | 'removeServer'
   | 'restartApp'
 >;
 
-type Check = 'idle' | 'checking' | 'ok' | 'failed';
+type Health = 'checking' | 'online' | 'offline';
+
+const HEALTH_TEXT: Record<Health, string> = {
+  checking: 'Checking',
+  online: 'Online',
+  offline: 'Offline',
+};
+const HEALTH_TONE: Record<Health, string> = {
+  checking: 'text-muted',
+  online: 'text-accent',
+  offline: 'text-warn',
+};
 
 function host(url: string): string {
   try {
@@ -29,229 +53,376 @@ function host(url: string): string {
   }
 }
 
-function options(choices: EnvironmentChoice[], pick: 'apiUrl' | 'livekitUrl'): DropdownOption[] {
-  return choices.map((choice) => {
-    const url = choice[pick];
-    return {
-      id: choice.id,
-      label: url ? `${choice.label} - ${host(url)}` : `${choice.label} - Not set`,
-      disabled: url === null,
-    };
-  });
+/** One server: a radio-style button (choose it) and, for saved ones, a remove button beside it. */
+function ServerTile({
+  name,
+  address,
+  selected,
+  running,
+  health,
+  icon,
+  onSelect,
+  removeLabel,
+  onRemove,
+}: {
+  name: string;
+  address: string;
+  selected: boolean;
+  running: boolean;
+  health: Health;
+  icon: React.ReactNode;
+  onSelect: () => void;
+  removeLabel?: string;
+  onRemove?: () => void;
+}) {
+  const statusId = useId();
+  return (
+    <div
+      className={`relative min-w-0 rounded-card row-glass transition focus-within:outline-2 focus-within:outline-accent ${selected ? '!border-accent' : 'hover:border-accent/60'}`}
+    >
+      <button
+        type="button"
+        role="radio"
+        aria-checked={selected}
+        aria-label={`${name}, ${address}`}
+        aria-describedby={statusId}
+        onClick={onSelect}
+        className={`grid w-full min-w-0 content-start gap-2 rounded-card p-3 text-left focus-visible:outline-2 focus-visible:outline-accent short:gap-1.5 short:p-2 ${onRemove ? 'pr-11' : ''}`}
+      >
+        <span className="flex min-w-0 items-start gap-2">
+          <span
+            aria-hidden
+            className={`grid size-9 shrink-0 place-items-center rounded-full short:size-7 [&_svg]:size-5 ${selected ? 'gold-glass text-accent-ink' : 'bg-white/10 text-muted'}`}
+          >
+            {icon}
+          </span>
+          <span className="grid min-w-0 flex-1 gap-0.5">
+            <span className="truncate text-sm font-semibold">{name}</span>
+            <span className="truncate font-mono text-xs text-muted" title={address}>
+              {address}
+            </span>
+          </span>
+        </span>
+        <span id={statusId} className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <span className={`pill-glass min-w-0 ${HEALTH_TONE[health]}`}>
+            <span
+              aria-hidden
+              className={`dot bg-current ${health === 'checking' ? 'opacity-50' : ''}`}
+            />
+            <span className="truncate">{HEALTH_TEXT[health]}</span>
+          </span>
+          {selected ? (
+            <span className="pill-glass text-accent [&_svg]:size-4 [&_svg]:shrink-0">
+              <CheckCircleIcon />
+              In use
+            </span>
+          ) : running ? (
+            <span className="pill-glass text-muted">Running now</span>
+          ) : null}
+        </span>
+      </button>
+      {onRemove && removeLabel && (
+        <div className="absolute top-2 right-2">
+          <IconButton label={removeLabel} tone="danger" onClick={onRemove}>
+            <TrashIcon />
+          </IconButton>
+        </div>
+      )}
+    </div>
+  );
 }
 
-/** Settings > APIs & keys > Servers: which API and LiveKit address to use from the next start (ADR-0020). */
+/** The shared Dialog that adds one server: checks it first, offers "Add anyway" if it is silent. */
+function AddServerDialog({
+  servers,
+  api,
+  onClose,
+  onAdded,
+}: {
+  servers: SavedServer[];
+  api: ServerApi;
+  onClose: () => void;
+  onAdded: (servers: SavedServer[], addedAddress: string) => void;
+}) {
+  const [address, setAddress] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [silent, setSilent] = useState(false);
+
+  async function add(force: boolean) {
+    const parsed = serverAddressSchema.safeParse(address);
+    if (!parsed.success) {
+      setError('Enter an IP address or a name, like 100.64.0.5 or host:8787.');
+      return;
+    }
+    if (servers.some((s) => s.address.toLowerCase() === parsed.data.toLowerCase())) {
+      setError('That server is already in the list.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      if (!force) {
+        const { reachable } = await api.checkServerAddress(parsed.data);
+        if (!reachable) {
+          setSilent(true);
+          setError('No answer from that address. Check it, and that the host PC is on.');
+          return;
+        }
+      }
+      const result = await api.addServer(parsed.data, force);
+      onAdded(result.servers, parsed.data);
+    } catch {
+      setError('Could not add the server. Check the address and try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog
+      title="Add a server"
+      size="sm"
+      onClose={onClose}
+      footer={
+        <>
+          {silent && (
+            <button
+              type="button"
+              className="btn btn-secondary-glass btn-sm"
+              disabled={busy}
+              onClick={() => void add(true)}
+            >
+              Add anyway
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={busy || address.trim() === ''}
+            onClick={() => void add(false)}
+          >
+            <CheckIcon />
+            {busy ? 'Checking' : 'Check and add'}
+          </button>
+        </>
+      }
+    >
+      <form
+        className="grid gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!busy && address.trim() !== '') void add(false);
+        }}
+      >
+        <label className="grid gap-1 text-sm">
+          <span className="font-semibold">Server address</span>
+          <span className="text-muted">
+            The host PC&apos;s address, for example 100.64.0.5. It is used for calls and for the
+            sign-in server.
+          </span>
+          <input
+            className="field"
+            value={address}
+            inputMode="url"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="100.x.y.z"
+            data-autofocus
+            onChange={(event) => {
+              setAddress(event.target.value);
+              setSilent(false);
+              setError(null);
+            }}
+          />
+        </label>
+        {error && (
+          <p role="alert" className="alert-glass alert-glass-warn p-3 text-sm">
+            {error}
+          </p>
+        )}
+      </form>
+    </Dialog>
+  );
+}
+
+/** Settings > APIs & keys > Servers: tiles for the built-in and added servers (ADR-0021). */
 export function ServerSettings({ api }: { api: ServerApi }) {
   const [state, setState] = useState<EnvironmentState | null>(null);
-  const [saved, setSaved] = useState<EnvironmentSelection | null>(null);
-  const [apiId, setApiId] = useState<string>('');
-  const [livekitId, setLivekitId] = useState<string>('');
+  const [health, setHealth] = useState<Record<string, Health>>({});
   const [error, setError] = useState<string | null>(null);
   const [needsRestart, setNeedsRestart] = useState(false);
-  const [address, setAddress] = useState('');
-  const [savedAddress, setSavedAddress] = useState<string | null>(null);
-  const [check, setCheck] = useState<Check>('idle');
+  const [adding, setAdding] = useState(false);
+  const [removing, setRemoving] = useState<SavedServer | null>(null);
+  const alive = useRef(true);
+
+  const checkAll = useCallback(
+    (ids: string[]) => {
+      setHealth((prev) => ({ ...prev, ...Object.fromEntries(ids.map((id) => [id, 'checking'])) }));
+      for (const id of ids) {
+        api
+          .checkServer(id)
+          .then(({ reachable }) => reachable)
+          .catch(() => false)
+          .then((reachable) => {
+            if (alive.current) {
+              setHealth((prev) => ({ ...prev, [id]: reachable ? 'online' : 'offline' }));
+            }
+          });
+      }
+    },
+    [api],
+  );
 
   useEffect(() => {
-    let current = true;
+    alive.current = true;
     api
       .getEnvironmentState()
       .then((next) => {
-        if (!current) return;
+        if (!alive.current) return;
         setState(next);
-        setSavedAddress(next.customAddress);
-        setAddress(next.customAddress ?? '');
-        setSaved(next.selection);
-        setApiId(next.selection.apiId);
-        setLivekitId(next.selection.livekitId);
+        checkAll([BUILTIN_SERVER_ID, ...next.servers.map((s) => s.id)]);
       })
-      .catch(() => current && setError('Could not read the server list. Try again.'));
+      .catch(() => alive.current && setError('Could not read the server list. Try again.'));
     return () => {
-      current = false;
+      alive.current = false;
     };
-  }, [api]);
+  }, [api, checkAll]);
 
-  if (!state || !saved) {
+  if (!state) {
     return error ? (
       <p role="alert" className="alert-glass alert-glass-warn p-3 text-sm">
         {error}
       </p>
     ) : (
-      <Skeleton label="Loading servers" rows={2} />
+      <ServerSettingsSkeleton label="Loading servers" />
     );
   }
 
-  const label = (id: string) => ENVIRONMENT_LABELS[id as keyof typeof ENVIRONMENT_LABELS] ?? id;
-  const dirty = apiId !== saved.apiId || livekitId !== saved.livekitId;
-  const mismatch = apiId !== livekitId;
+  const selectedId = state.selection.serverId;
+  const activeId = state.active.serverId;
+  const full = state.servers.length >= MAX_SAVED_SERVERS;
 
-  async function save() {
+  async function choose(serverId: string) {
+    if (!state || serverId === selectedId) return;
     setError(null);
     try {
-      const next = { apiId, livekitId } as EnvironmentSelection;
-      await api.setEnvironmentSelection(next);
-      setSaved(next);
+      await api.setEnvironmentSelection({ serverId });
+      setState({ ...state, selection: { serverId } });
       setNeedsRestart(true);
     } catch {
       setError('Could not save the choice. Try again.');
     }
   }
 
-  const typed = address.trim();
-
-  async function runCheck() {
-    setError(null);
-    setCheck('checking');
-    try {
-      const { reachable } = await api.checkServerAddress(typed);
-      setCheck(reachable ? 'ok' : 'failed');
-    } catch {
-      setCheck('failed'); // also an address with a wrong shape
-    }
-  }
-
-  async function saveAddress(next: string | null) {
+  async function remove(server: SavedServer) {
+    setRemoving(null);
     setError(null);
     try {
-      await api.setServerAddress(next);
-      setSavedAddress(next);
-      if (next === null) setAddress('');
-      setCheck('idle');
-      setNeedsRestart(true);
-    } catch {
-      setError(
-        next === null
-          ? 'Could not clear the address. Try again.'
-          : 'Could not save the address. Check it again.',
+      const result = await api.removeServer(server.id);
+      setState((prev) =>
+        prev ? { ...prev, servers: result.servers, selection: result.selection } : prev,
       );
+      if (result.selection.serverId !== activeId) setNeedsRestart(true);
+    } catch {
+      setError('Could not remove the server. Try again.');
     }
   }
 
   return (
-    <section aria-label="Servers" className="grid gap-4">
+    <section aria-label="Servers" className="grid gap-3">
+      <div className="flex items-center justify-between gap-3">
+        <p className="min-w-0 text-sm text-muted">
+          One server is used for calls and sign-in. Pick it here; it applies after a restart.
+        </p>
+        <IconButton
+          label="Check servers again"
+          onClick={() => checkAll([BUILTIN_SERVER_ID, ...state.servers.map((s) => s.id)])}
+        >
+          <RefreshIcon />
+        </IconButton>
+      </div>
       {error && (
         <p role="alert" className="alert-glass p-3 text-sm">
           {error}
         </p>
       )}
-      {state.customAllowed && (
-        <div className="grid gap-2">
-          <label className="grid gap-1 text-sm">
-            <span className="font-semibold">Host PC address</span>
-            <span className="text-muted">
-              If the host PC&apos;s address changed, type the new one (for example 100.64.0.5). It
-              replaces the servers below.
-            </span>
-            <input
-              className="field"
-              value={address}
-              inputMode="url"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="100.x.y.z"
-              onChange={(event) => {
-                setAddress(event.target.value);
-                setCheck('idle');
-                setNeedsRestart(false);
-              }}
-            />
-          </label>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              className="btn-secondary-glass btn btn-sm"
-              disabled={typed === '' || check === 'checking'}
-              onClick={() => void runCheck()}
-            >
-              <RefreshIcon />
-              {check === 'checking' ? 'Checking' : 'Check'}
-            </button>
+      <div
+        role="radiogroup"
+        aria-label="Servers"
+        className="grid grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-2 short:gap-1.5"
+      >
+        <ServerTile
+          name="Built-in server"
+          address={host(state.builtin.apiUrl)}
+          selected={selectedId === BUILTIN_SERVER_ID}
+          running={activeId === BUILTIN_SERVER_ID}
+          health={health[BUILTIN_SERVER_ID] ?? 'checking'}
+          icon={<ComputerIcon />}
+          onSelect={() => void choose(BUILTIN_SERVER_ID)}
+        />
+        {state.servers.map((server) => (
+          <ServerTile
+            key={server.id}
+            name="Added server"
+            address={server.address}
+            selected={selectedId === server.id}
+            running={activeId === server.id}
+            health={health[server.id] ?? 'checking'}
+            icon={<CloudIcon />}
+            onSelect={() => void choose(server.id)}
+            removeLabel={`Remove ${server.address}`}
+            onRemove={() => setRemoving(server)}
+          />
+        ))}
+        {state.customAllowed && (
+          <button
+            type="button"
+            disabled={full}
+            onClick={() => setAdding(true)}
+            className="grid min-h-24 place-items-center content-center gap-1 rounded-card border border-dashed border-line p-3 text-sm font-semibold text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40 [&_svg]:size-6"
+          >
+            <PlusIcon />
+            <span>{full ? 'List is full' : 'Add a server'}</span>
+          </button>
+        )}
+      </div>
+      {adding && (
+        <AddServerDialog
+          servers={state.servers}
+          api={api}
+          onClose={() => setAdding(false)}
+          onAdded={(servers, address) => {
+            setAdding(false);
+            setState((prev) => (prev ? { ...prev, servers } : prev));
+            const added = servers.find((s) => s.address === address);
+            if (added) checkAll([added.id]);
+          }}
+        />
+      )}
+      {removing && (
+        <ConfirmDialog
+          title="Remove this server?"
+          tone="danger"
+          confirmLabel="Yes, remove"
+          cancelLabel="Keep it"
+          onCancel={() => setRemoving(null)}
+          onConfirm={() => void remove(removing)}
+        >
+          {removing.address} is removed from this PC.
+          {removing.id === selectedId && ' The built-in server is used again after a restart.'}
+        </ConfirmDialog>
+      )}
+      {needsRestart && (
+        <Dialog
+          title="Restart to apply"
+          size="sm"
+          onClose={() => setNeedsRestart(false)}
+          footer={
             <button
               type="button"
               className="btn btn-primary btn-sm"
-              disabled={check !== 'ok'}
-              onClick={() => void saveAddress(typed)}
-            >
-              <CheckIcon />
-              Save address
-            </button>
-            {savedAddress !== null && (
-              <button
-                type="button"
-                className="btn-secondary-glass btn btn-sm"
-                onClick={() => void saveAddress(null)}
-              >
-                <CloseIcon />
-                Use the list
-              </button>
-            )}
-          </div>
-          {check === 'ok' && (
-            <p role="status" className="text-sm">
-              The server answered. You can save it.
-            </p>
-          )}
-          {check === 'failed' && (
-            <p role="alert" className="alert-glass alert-glass-warn p-3 text-sm">
-              No answer from that address. Check it, and that the host PC is on.
-            </p>
-          )}
-          {savedAddress !== null && (
-            <p className="text-sm text-muted">Saved address in use: {savedAddress}</p>
-          )}
-        </div>
-      )}
-      <Dropdown
-        label="API server"
-        value={apiId}
-        options={options(state.choices, 'apiUrl')}
-        onChange={(id) => {
-          setApiId(id);
-          setNeedsRestart(false);
-        }}
-      />
-      <Dropdown
-        label="LiveKit server"
-        value={livekitId}
-        options={options(state.choices, 'livekitUrl')}
-        onChange={(id) => {
-          setLivekitId(id);
-          setNeedsRestart(false);
-        }}
-      />
-      {mismatch && (
-        <p role="alert" className="alert-glass alert-glass-warn p-3 text-sm">
-          Calls only work when both belong to the same server setup.
-        </p>
-      )}
-      <dl className="grid gap-1 text-sm text-muted">
-        <div className="flex flex-wrap gap-x-2">
-          <dt>Running now:</dt>
-          <dd>
-            API {label(state.active.apiId)}, LiveKit {label(state.active.livekitId)}
-          </dd>
-        </div>
-        <div className="flex flex-wrap gap-x-2">
-          <dt>This build is for:</dt>
-          <dd>{label(state.buildEnv)}</dd>
-        </div>
-      </dl>
-      {dirty && (
-        <div>
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => void save()}>
-            <CheckIcon />
-            Save
-          </button>
-        </div>
-      )}
-      {needsRestart && !dirty && (
-        <div role="status" className="grid gap-3 glass rounded-card p-3">
-          <p className="text-sm font-semibold">Restart to apply</p>
-          <p className="text-sm text-muted">Your choice is used the next time HostBridge starts.</p>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              className="gold-glass btn btn-sm"
+              data-autofocus
               onClick={() =>
                 void api.restartApp().catch(() => setError('Could not restart. Close and open it.'))
               }
@@ -259,16 +430,12 @@ export function ServerSettings({ api }: { api: ServerApi }) {
               <RefreshIcon />
               Restart now
             </button>
-            <button
-              type="button"
-              className="btn-secondary-glass btn btn-sm"
-              onClick={() => setNeedsRestart(false)}
-            >
-              <CloseIcon />
-              Later
-            </button>
-          </div>
-        </div>
+          }
+        >
+          <p role="status" className="text-sm text-muted">
+            Your choice is used the next time HostBridge starts. Restart now to apply it.
+          </p>
+        </Dialog>
       )}
     </section>
   );

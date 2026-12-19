@@ -6,6 +6,7 @@ import { IconButton } from './IconButton';
 import { RoomSwitches } from './RoomSwitches';
 import { HistoryDisclosure } from './HistoryDisclosure';
 import { deleteRoomHistory } from './historyCleanup';
+import { ConfirmDialog } from './ui/ConfirmDialog';
 
 const PILL = 'btn-secondary-glass !px-3 !py-1.5 !text-sm !font-medium';
 
@@ -70,7 +71,7 @@ export function OwnerPanel({
 
   return (
     <section aria-label="Room owner controls" className="grid gap-3">
-      <RoomSwitches code={code} rooms={rooms} getAccessToken={getAccessToken} />
+      <RoomSwitches code={code} rooms={rooms} getAccessToken={getAccessToken} people={false} />
       <HistoryDisclosure code={code} />
       {failed && (
         <p role="alert" className="alert-glass alert-glass-warn p-3 text-sm">
@@ -80,7 +81,10 @@ export function OwnerPanel({
       {others.length === 0 ? (
         <p className="text-sm text-muted">Nobody else is in the room yet.</p>
       ) : (
-        <ul aria-label="People in the room" className="grid gap-1.5">
+        <ul
+          aria-label="People in the room"
+          className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5"
+        >
           {others.map((participant) => {
             const name = participant.name || 'Guest';
             return (
@@ -111,42 +115,32 @@ export function OwnerPanel({
         </ul>
       )}
 
-      {confirmingEnd ? (
-        <div role="alertdialog" aria-label="End the room?" className="grid gap-2 alert-glass p-3">
-          <p className="text-sm">End the room for everyone? Nobody can join it again.</p>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() =>
-                void act(async (token) => {
-                  await rooms.endRoom(code, token);
-                  void deleteRoomHistory(code);
-                  onEnded();
-                })
-              }
-              className={`${PILL} text-danger disabled:opacity-50`}
-            >
-              Yes, end the room
-            </button>
-            <button
-              type="button"
-              onClick={() => setConfirmingEnd(false)}
-              className={`${PILL} text-fg`}
-            >
-              Keep it open
-            </button>
-          </div>
-        </div>
-      ) : (
-        <button
-          type="button"
-          onClick={() => setConfirmingEnd(true)}
-          className={`${PILL} flex items-center gap-1.5 justify-self-start text-danger [&_svg]:size-4`}
+      <button
+        type="button"
+        onClick={() => setConfirmingEnd(true)}
+        className={`${PILL} flex items-center gap-1.5 justify-self-start text-danger [&_svg]:size-4`}
+      >
+        <TrashIcon />
+        End room
+      </button>
+      {confirmingEnd && (
+        <ConfirmDialog
+          title="End the room?"
+          tone="danger"
+          busy={busy}
+          confirmLabel="Yes, end the room"
+          cancelLabel="Keep it open"
+          onCancel={() => setConfirmingEnd(false)}
+          onConfirm={() =>
+            void act(async (token) => {
+              await rooms.endRoom(code, token);
+              void deleteRoomHistory(code);
+              onEnded();
+            })
+          }
         >
-          <TrashIcon />
-          End room
-        </button>
+          End the room for everyone? Nobody can join it again.
+        </ConfirmDialog>
       )}
     </section>
   );

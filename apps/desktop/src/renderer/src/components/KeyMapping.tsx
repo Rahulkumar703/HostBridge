@@ -36,6 +36,10 @@ const LABELS: Record<KeymapAction, { name: string; hint: string }> = {
     name: 'Show or hide this window in screen share',
     hint: 'Works from any app.',
   },
+  pauseOnTopForScreenshot: {
+    name: 'Screenshot over this window',
+    hint: 'Lets you screenshot over HostBridge: lowers it for 30 seconds. Press again to restore. Works from any app.',
+  },
   opacityDown: {
     name: 'Window more transparent',
     hint: 'Steps of 10%, down to 30%. Works from any app.',

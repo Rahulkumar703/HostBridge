@@ -5,6 +5,49 @@ import type { Database } from './db/client';
 import type { LiveKitGateway } from './livekit-gateway';
 import type { Logger } from './logger';
 
+/** Everyone in the room except the owner (or just the one person asked for, never the owner). */
+async function targets(
+  livekit: LiveKitGateway,
+  room: { code: string; ownerId: string },
+  identity: string | undefined,
+): Promise<string[]> {
+  const ownerIdentity = `user:${room.ownerId}`;
+  if (identity !== undefined) return identity === ownerIdentity ? [] : [identity];
+  return (await livekit.listParticipants(room.code))
+    .map((person) => person.identity)
+    .filter((id) => id !== ownerIdentity);
+}
+
+/** Allows or forbids the microphone of one person, or of everyone but the owner. */
+export async function applyMicrophone(
+  deps: { db: Database; livekit: LiveKitGateway },
+  room: { code: string; ownerId: string },
+  identity: string | undefined,
+  allowed: boolean,
+): Promise<void> {
+  // Same lock as the camera, share limit and chat switch: each replaces the whole permission.
+  await withPermissionsLock(deps.db, room.code, async () => {
+    for (const id of await targets(deps.livekit, room, identity)) {
+      await deps.livekit.setMicrophonePermission(room.code, id, allowed);
+    }
+  });
+}
+
+/** Allows or forbids the camera of one person, or of everyone but the owner. */
+export async function applyCamera(
+  deps: { db: Database; livekit: LiveKitGateway },
+  room: { code: string; ownerId: string },
+  identity: string | undefined,
+  allowed: boolean,
+): Promise<void> {
+  // Same lock as the share limit and the chat switch: each replaces the whole permission.
+  await withPermissionsLock(deps.db, room.code, async () => {
+    for (const id of await targets(deps.livekit, room, identity)) {
+      await deps.livekit.setCameraPermission(room.code, id, allowed);
+    }
+  });
+}
+
 /**
  * Closes or reopens the chat of a live room (ADR-0015): the room metadata tells every client, and
  * everyone but the owner gets (or gets back) the right to publish data. Other metadata and every

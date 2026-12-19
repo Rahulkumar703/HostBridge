@@ -1,7 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { useScrollFade } from '../hooks/useScrollFade';
-import { AnswerKeySettings } from './AnswerKeySettings';
-import { AnswerSettingsPanel } from './AnswerSettingsPanel';
 import { ServerSettings } from './ServerSettings';
 import { SubtitleCloudSettings } from './SubtitleCloudSettings';
 import { SegmentedTabs } from './ui/SegmentedTabs';
@@ -9,13 +7,10 @@ import { SegmentedTabs } from './ui/SegmentedTabs';
 const PAGES = [
   { id: 'servers', label: 'Servers' },
   { id: 'subtitles', label: 'Subtitles (AssemblyAI)' },
-  { id: 'gemini', label: 'Gemini' },
-  { id: 'groq', label: 'Groq' },
-  { id: 'answers', label: 'Answers' },
 ] as const;
 type Page = (typeof PAGES)[number]['id'];
 
-/** Settings > APIs & keys: servers, AssemblyAI, Gemini, Groq and the answers switch. */
+/** Settings > APIs & keys: servers and AssemblyAI (the AI keys live in the AI tab). */
 export function ApiSettings({ subtitlesRunning }: { subtitlesRunning: boolean }) {
   const [page, setPage] = useState<Page>('servers');
   const bridge = window.hostbridge;
@@ -39,9 +34,6 @@ export function ApiSettings({ subtitlesRunning }: { subtitlesRunning: boolean })
       {page === 'subtitles' && (
         <SubtitleCloudSettings api={bridge.subtitles} subtitlesRunning={subtitlesRunning} />
       )}
-      {page === 'gemini' && <AnswerKeySettings api={bridge.answers} provider="gemini" />}
-      {page === 'groq' && <AnswerKeySettings api={bridge.answers} provider="groq" />}
-      {page === 'answers' && <AnswerSettingsPanel api={bridge.answers} />}
     </div>
   );
 }

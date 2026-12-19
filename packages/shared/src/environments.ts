@@ -2,48 +2,30 @@ import { z } from 'zod';
 import { HOSTBRIDGE_ENVS } from './constants';
 
 /**
- * Choosing the API and LiveKit address from a fixed list (ADR-0020). The list holds the dev,
- * preprod and prod addresses baked into the build; the user picks by id, never types a URL.
+ * Choosing the server (ADR-0021, replaces the list of ADR-0020). One built-in server is baked into
+ * the build; the user may add servers by address. One selected server gives both the API and the
+ * LiveKit address. The user picks by id.
  */
 export const environmentIdSchema = z.enum(HOSTBRIDGE_ENVS);
 export type EnvironmentId = z.infer<typeof environmentIdSchema>;
 
-/** Labels shown in the two dropdowns. */
-export const ENVIRONMENT_LABELS: Record<EnvironmentId, string> = {
-  dev: 'Local (dev)',
-  preprod: 'Preprod (Tailscale)',
-  prod: 'Prod',
-};
+/** The id of the server built into this app. */
+export const BUILTIN_SERVER_ID = 'builtin';
 
-/** One row of the list. A null address is shown as "Not set" and cannot be chosen. */
-export const environmentChoiceSchema = z.object({
-  id: environmentIdSchema,
-  label: z.string().min(1).max(60),
-  apiUrl: z
-    .string()
-    .regex(/^https?:\/\//)
-    .max(300)
-    .nullable(),
-  livekitUrl: z
-    .string()
-    .regex(/^wss?:\/\//)
-    .max(300)
-    .nullable(),
-  /** True if at least one of the two addresses is set. The API list uses `apiUrl`, LiveKit `livekitUrl`. */
-  selectable: z.boolean(),
-});
-export type EnvironmentChoice = z.infer<typeof environmentChoiceSchema>;
+/** Most servers the user can save besides the built-in one. */
+export const MAX_SAVED_SERVERS = 10;
 
-/** The two choices: which environment's API address and which one's LiveKit address to use. */
-export const environmentSelectionSchema = z.object({
-  apiId: environmentIdSchema,
-  livekitId: environmentIdSchema,
-});
+/** "builtin" or the id of a saved server (the main process makes it from the address). */
+export const serverIdSchema = z.string().regex(/^[a-z0-9-]{1,40}$/);
+export type ServerId = z.infer<typeof serverIdSchema>;
+
+/** The one selected server. It applies to the API and to LiveKit together. */
+export const environmentSelectionSchema = z.object({ serverId: serverIdSchema });
 export type EnvironmentSelection = z.infer<typeof environmentSelectionSchema>;
 
 /**
- * An address the user types when the host PC's address changed: a name or IP, with an optional API
- * port ("100.64.0.5" or "100.64.0.5:8787"). The app derives the API and LiveKit addresses from it.
+ * An address the user types: a name or IP, with an optional API port ("100.64.0.5" or
+ * "100.64.0.5:8787"). The app derives the API and LiveKit addresses from it.
  */
 export const serverAddressSchema = z
   .string()
@@ -53,30 +35,60 @@ export const serverAddressSchema = z
   .regex(/^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:\d{1,5})?$/, 'Enter an IP address or name');
 export type ServerAddress = z.infer<typeof serverAddressSchema>;
 
-/** Payload of "save my own server address"; null goes back to the built-in list. */
-export const setServerAddressPayloadSchema = z.object({ address: serverAddressSchema.nullable() });
-export type SetServerAddressPayload = z.infer<typeof setServerAddressPayloadSchema>;
-
-/** Payload of the health check of a typed address. */
+/** Health check of a typed address (the add dialog). */
 export const checkServerAddressPayloadSchema = z.object({ address: serverAddressSchema });
 export type CheckServerAddressPayload = z.infer<typeof checkServerAddressPayloadSchema>;
 
-/** True only if the address answered the health API with status ok. No raw error text is passed on. */
+/** Health check of a known server by id (the tiles). */
+export const checkServerPayloadSchema = z.object({ serverId: serverIdSchema });
+export type CheckServerPayload = z.infer<typeof checkServerPayloadSchema>;
+
+/** True only if the server answered the health API with status ok. No raw error text is passed on. */
 export const checkServerAddressResultSchema = z.object({ reachable: z.boolean() });
 export type CheckServerAddressResult = z.infer<typeof checkServerAddressResultSchema>;
 
+/** A server the user added. */
+export const savedServerSchema = z.object({ id: serverIdSchema, address: serverAddressSchema });
+export type SavedServer = z.infer<typeof savedServerSchema>;
+
+/** Adds a server. Without `force` the main process checks the address first and refuses if it is silent. */
+export const addServerPayloadSchema = z.object({
+  address: serverAddressSchema,
+  force: z.boolean(),
+});
+export type AddServerPayload = z.infer<typeof addServerPayloadSchema>;
+
+export const removeServerPayloadSchema = z.object({ serverId: serverIdSchema });
+export type RemoveServerPayload = z.infer<typeof removeServerPayloadSchema>;
+
+/** The list after an add or remove, and the selection that applies from the next start. */
+export const serverListResultSchema = z.object({
+  servers: z.array(savedServerSchema).max(MAX_SAVED_SERVERS),
+  selection: environmentSelectionSchema,
+});
+export type ServerListResult = z.infer<typeof serverListResultSchema>;
+
 export const environmentStateSchema = z.object({
-  choices: z.array(environmentChoiceSchema).max(HOSTBRIDGE_ENVS.length),
-  /** The user's own saved server address, used instead of the list; null when none. */
-  customAddress: serverAddressSchema.nullable(),
-  /** False in a prod build: prod only uses its https/wss addresses, so typing one is not offered. */
+  /** The server this build was made with: the default tile, never editable. */
+  builtin: z.object({
+    env: environmentIdSchema,
+    apiUrl: z
+      .string()
+      .regex(/^https?:\/\//)
+      .max(300),
+    livekitUrl: z
+      .string()
+      .regex(/^wss?:\/\//)
+      .max(300),
+  }),
+  /** Servers the user added (always empty in a prod build). */
+  servers: z.array(savedServerSchema).max(MAX_SAVED_SERVERS),
+  /** False in a prod build: prod only uses its https/wss addresses, so adding one is not offered. */
   customAllowed: z.boolean(),
-  /** What will be used from the next start (saved choice, or the build's default). */
+  /** What will be used from the next start. */
   selection: environmentSelectionSchema,
   /** What this running app uses now. */
   active: environmentSelectionSchema,
-  /** The environment this build was made for; the default for both choices. */
-  buildEnv: environmentIdSchema,
 });
 export type EnvironmentState = z.infer<typeof environmentStateSchema>;
 

@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { loadRuntimeConfig } from './config';
-import { buildEnvironmentList, customUrls, effectiveSelection, isSelectable } from './environments';
-import { toChoices } from './environment-choices';
+import {
+  buildEnvironmentList,
+  builtinServer,
+  customUrls,
+  effectiveSelection,
+  serverIdFor,
+} from './environments';
 import { buildCsp } from './csp';
 
 const raw = {
@@ -25,16 +30,8 @@ describe('buildEnvironmentList', () => {
       { preprod: raw.preprod, prod: { api: '', livekit: '' } },
       'preprod',
     );
-    const prod = toChoices(list).find((c) => c.id === 'prod');
-    expect(prod).toMatchObject({
-      label: 'Prod',
-      apiUrl: null,
-      livekitUrl: null,
-      selectable: false,
-    });
-    expect(isSelectable(list, { apiId: 'prod', livekitId: 'prod' })).toBe(false);
-    expect(isSelectable(list, { apiId: 'dev', livekitId: 'prod' })).toBe(false);
-    expect(isSelectable(list, { apiId: 'dev', livekitId: 'preprod' })).toBe(true);
+    expect(list.find((e) => e.id === 'prod')).toMatchObject({ apiUrl: null, livekitUrl: null });
+    expect(builtinServer(list, 'prod')).toBeNull();
   });
 
   it('treats an invalid value of another environment as not set, but fails for the own one', () => {
@@ -44,58 +41,68 @@ describe('buildEnvironmentList', () => {
   });
 });
 
-describe('effectiveSelection and config', () => {
-  it.each([
-    ['dev', 'http://127.0.0.1:8787'],
-    ['preprod', 'http://100.1.2.3:8787'],
-  ] as const)('defaults to the build environment (%s)', (own, api) => {
-    const config = loadRuntimeConfig(
-      {
-        MODE: own,
-        MAIN_VITE_API_URL: own === 'preprod' ? raw.preprod.api : undefined,
-        MAIN_VITE_LIVEKIT_URL: own === 'preprod' ? raw.preprod.livekit : undefined,
-      },
-      { environments: buildEnvironmentList(raw, own) },
-    );
-    expect(config.apiUrl).toBe(api);
-    expect(config.selection).toEqual({ apiId: own, livekitId: own });
-  });
-
-  it('falls back to the default for an unknown, unset or not-set id', () => {
-    const list = buildEnvironmentList({ preprod: raw.preprod }, 'preprod');
-    expect(effectiveSelection(list, 'preprod', {})).toEqual({
-      apiId: 'preprod',
-      livekitId: 'preprod',
-    });
-    expect(
-      effectiveSelection(list, 'preprod', { apiId: 'prod', livekitId: 'nope' as never }),
-    ).toEqual({
-      apiId: 'preprod',
-      livekitId: 'preprod',
-    });
-  });
-
-  it('applies a saved choice per target and only the chosen origins reach the CSP', () => {
-    const config = loadRuntimeConfig(
-      {
+const own = (mode: 'preprod' | 'prod') =>
+  mode === 'preprod'
+    ? {
         MODE: 'preprod',
         MAIN_VITE_API_URL: raw.preprod.api,
         MAIN_VITE_LIVEKIT_URL: raw.preprod.livekit,
-      },
-      { environments: all, saved: { apiId: 'prod', livekitId: 'dev' } },
-    );
-    expect(config.apiUrl).toBe('https://api.example.com');
-    expect(config.livekitUrl).toBe('ws://127.0.0.1:7880');
-    expect(config.env).toBe('preprod');
+      }
+    : { MODE: 'prod', MAIN_VITE_API_URL: raw.prod.api, MAIN_VITE_LIVEKIT_URL: raw.prod.livekit };
+
+describe('effectiveSelection and config', () => {
+  const servers = [{ id: serverIdFor('100.64.0.5'), address: '100.64.0.5' }];
+
+  it.each([
+    ['dev', 'http://127.0.0.1:8787'],
+    ['preprod', 'http://100.1.2.3:8787'],
+  ] as const)('defaults to the built-in server (%s)', (mode, api) => {
+    const config = loadRuntimeConfig(mode === 'preprod' ? own('preprod') : { MODE: 'dev' }, {
+      environments: buildEnvironmentList(raw, mode),
+    });
+    expect(config.apiUrl).toBe(api);
+    expect(config.selection).toEqual({ serverId: 'builtin' });
+  });
+
+  it('exposes the built-in server of the build only', () => {
+    expect(builtinServer(all, 'preprod')).toEqual({
+      env: 'preprod',
+      apiUrl: 'http://100.1.2.3:8787',
+      livekitUrl: 'ws://100.1.2.3:7880',
+    });
+    expect(builtinServer(buildEnvironmentList({}, 'dev'), 'prod')).toBeNull();
+  });
+
+  it('falls back to built-in for an unknown id, and ignores saved servers where not allowed', () => {
+    expect(effectiveSelection(servers, undefined, true)).toEqual({ serverId: 'builtin' });
+    expect(effectiveSelection(servers, 'srv-nope', true)).toEqual({ serverId: 'builtin' });
+    expect(effectiveSelection(servers, servers[0]?.id, true)).toEqual({ serverId: servers[0]?.id });
+    expect(effectiveSelection(servers, servers[0]?.id, false)).toEqual({ serverId: 'builtin' });
+  });
+
+  it('one selected saved server gives BOTH the API and the LiveKit address', () => {
+    const config = loadRuntimeConfig(own('preprod'), {
+      environments: all,
+      servers,
+      selectedId: servers[0]?.id,
+    });
+    expect(config.apiUrl).toBe('http://100.64.0.5:8787');
+    expect(config.livekitUrl).toBe('ws://100.64.0.5:7880');
+    expect(config.selection).toEqual({ serverId: servers[0]?.id });
     expect(config.connectOrigins).toEqual([
-      'https://api.example.com',
-      'ws://127.0.0.1:7880',
-      'http://127.0.0.1:7880',
+      'http://100.64.0.5:8787',
+      'ws://100.64.0.5:7880',
+      'http://100.64.0.5:7880',
     ]);
     const csp = buildCsp(false, config.connectOrigins);
-    expect(csp).toContain('connect-src');
     expect(csp).not.toContain('100.1.2.3');
     expect(csp).not.toContain('*');
+  });
+
+  it('serverIdFor is stable and ignores case and spaces around', () => {
+    expect(serverIdFor('Host-A')).toBe(serverIdFor(' host-a '));
+    expect(serverIdFor('host-a')).not.toBe(serverIdFor('host-b'));
+    expect(serverIdFor('x')).toMatch(/^srv-[0-9a-f]{8}$/);
   });
 });
 
@@ -127,13 +134,15 @@ describe('customUrls', () => {
   });
 });
 
-describe('config with a typed address', () => {
+describe('config with saved servers', () => {
   const list = buildEnvironmentList({ preprod: raw.preprod }, 'preprod');
-  it('replaces the list in dev and preprod builds, over plain http/ws', () => {
+  const saved = [{ id: serverIdFor('100.64.0.5'), address: '100.64.0.5' }];
+
+  it('uses a saved server in dev and preprod builds, over plain http/ws', () => {
     for (const mode of ['dev', 'preprod'] as const) {
       const config = loadRuntimeConfig(
         { MODE: mode },
-        { environments: list, customAddress: '100.64.0.5' },
+        { environments: list, servers: saved, selectedId: saved[0]?.id },
       );
       expect(config.apiUrl).toBe('http://100.64.0.5:8787');
       expect(config.livekitUrl).toBe('ws://100.64.0.5:7880');
@@ -141,34 +150,16 @@ describe('config with a typed address', () => {
   });
 
   it('is ignored in a prod build', () => {
-    const config = loadRuntimeConfig(
-      {
-        MODE: 'prod',
-        MAIN_VITE_API_URL: 'https://api.example.com',
-        MAIN_VITE_LIVEKIT_URL: 'wss://l.example.com',
-      },
-      { customAddress: '100.64.0.5' },
-    );
+    const config = loadRuntimeConfig(own('prod'), { servers: saved, selectedId: saved[0]?.id });
     expect(config.apiUrl).toBe('https://api.example.com');
-    expect(config.livekitUrl).toBe('wss://l.example.com');
+    expect(config.livekitUrl).toBe('wss://live.example.com');
+    expect(config.selection).toEqual({ serverId: 'builtin' });
   });
 
-  it('does not need https even when prod is selected in a non-prod build', () => {
-    const config = loadRuntimeConfig(
-      { MODE: 'dev' },
-      {
-        environments: list,
-        saved: { apiId: 'prod', livekitId: 'prod' },
-        customAddress: '100.64.0.5',
-      },
-    );
-    expect(config.apiUrl).toBe('http://100.64.0.5:8787');
-  });
-
-  it('uses the list when no address is typed', () => {
+  it('keeps the built-in server while it is selected', () => {
     const config = loadRuntimeConfig(
       { MODE: 'preprod' },
-      { environments: list, customAddress: null },
+      { environments: list, servers: saved, selectedId: 'builtin' },
     );
     expect(config.apiUrl).toBe('http://100.1.2.3:8787');
   });

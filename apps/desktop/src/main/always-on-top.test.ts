@@ -6,7 +6,7 @@ function fake(initial: boolean, visible = true) {
   return {
     isDestroyed: () => false,
     isVisible: () => visible,
-    setAlwaysOnTop: vi.fn((f: boolean) => void (top = f)),
+    setAlwaysOnTop: vi.fn((...args: [boolean, string?]) => void (top = args[0])),
     isAlwaysOnTop: () => top,
     moveTop: vi.fn(),
     /** What Windows does when another app takes the top band. */
@@ -40,7 +40,7 @@ describe('always on top', () => {
     win.dropSilently();
     expect(control.get()).toBe(true);
     control.reassert();
-    expect(win.setAlwaysOnTop).toHaveBeenCalledWith(true);
+    expect(win.setAlwaysOnTop).toHaveBeenCalledWith(true, 'screen-saver');
     expect(win.isAlwaysOnTop()).toBe(true);
     expect(win.moveTop).toHaveBeenCalled();
   });
@@ -54,6 +54,28 @@ describe('always on top', () => {
     const hidden = fake(true, false);
     createAlwaysOnTop(hidden, vi.fn()).reassert();
     expect(hidden.moveTop).not.toHaveBeenCalled();
+  });
+
+  it('uses the screen-saver level so it stays above full-screen windows', () => {
+    const win = fake(true);
+    const control = createAlwaysOnTop(win, vi.fn());
+    control.set(true);
+    expect(win.setAlwaysOnTop).toHaveBeenLastCalledWith(true, 'screen-saver');
+    control.set(false);
+    expect(win.setAlwaysOnTop).toHaveBeenLastCalledWith(false);
+  });
+
+  it('reassert re-applies the high level even when the flag still reads on', () => {
+    const win = fake(true);
+    createAlwaysOnTop(win, vi.fn()).reassert();
+    expect(win.setAlwaysOnTop).toHaveBeenCalledWith(true, 'screen-saver');
+    expect(win.moveTop).toHaveBeenCalled();
+  });
+
+  it('reassert switches a dropped window back on', () => {
+    const win = fake(false);
+    createAlwaysOnTop(win, vi.fn()).reassert();
+    expect(win.isAlwaysOnTop()).toBe(true);
   });
 
   it('starts from the saved choice', () => {

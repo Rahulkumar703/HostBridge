@@ -2,8 +2,9 @@ import { z } from 'zod';
 import { failureKindSchema } from './errorMessages';
 
 /**
- * Realtime answers (spec: docs/product/REALTIME_ANSWERS.md, ADR-0019). Keys and the four context
- * fields stay in main; the page only gets status, key views (label and last 4) and answer text.
+ * Realtime answers (spec: docs/product/REALTIME_ANSWERS.md, ADR-0019). Keys stay in main. The four context
+ * fields are stored in main and shown only in the settings page (ADR-0022); the page gets key views
+ * (label and last 4) and answer text.
  */
 
 export const ANSWER_PROVIDER_IDS = ['gemini', 'groq'] as const;
@@ -37,12 +38,14 @@ export const DEFAULT_ANSWER_SETTINGS: AnswerSettings = {
   providerOrder: ['groq', 'gemini'],
 };
 
-/** Character caps (decision 5). */
+export { DEFAULT_ANSWER_INSTRUCTIONS } from './answerPrompt';
+
+/** Character caps (decision 5; raised in ADR-0022). Single source of truth. */
 export const ANSWER_CONTEXT_LIMITS = {
-  introduction: 2000,
-  resume: 8000,
-  project: 6000,
-  instructions: 2000,
+  introduction: 4000,
+  resume: 20000,
+  project: 20000,
+  instructions: 16000,
 } as const;
 
 export const answerContextSchema = z.object({
@@ -62,7 +65,7 @@ export const EMPTY_ANSWER_CONTEXT: AnswerContext = {
   instructions: '',
 };
 
-/** For the counters in the form: the page never reads the text back (RA-02). */
+/** Counters for the form (lengths only). */
 export const answerContextLengthsSchema = z.object({
   introduction: z.number().int().min(0),
   resume: z.number().int().min(0),
@@ -214,6 +217,7 @@ export const ANSWER_IPC = {
   getSettings: 'answers:get-settings',
   setSettings: 'answers:set-settings',
   getContextLengths: 'answers:get-context-lengths',
+  getContext: 'answers:get-context',
   setContext: 'answers:set-context',
   getKeys: 'answers:get-keys',
   addKey: 'answers:add-key',
@@ -233,7 +237,9 @@ export interface AnswersApi {
   /** Turning answering on needs `confirmed: true`. */
   setSettings(settings: AnswerSettings, confirmed: boolean): Promise<void>;
   getContextLengths(): Promise<AnswerContextLengths>;
-  /** Write-only: the text is stored encrypted in main and never read back. Omitted fields stay as they are. */
+  /** The saved context (empty strings when none), for the settings form only (ADR-0022). Never log it. */
+  getContext(): Promise<AnswerContext>;
+  /** Stored encrypted in main. Omitted fields stay as they are; an empty string clears one. */
   setContext(context: Partial<AnswerContext>): Promise<void>;
   getKeys(provider: AnswerProviderId): Promise<AnswerKeyView[]>;
   addKey(input: AnswerKeyAdd): Promise<void>;

@@ -1,4 +1,4 @@
-import { Skeleton } from './ui/Skeleton';
+import { MyRoomsSkeleton } from './skeletons/RoomSkeletons';
 import { formatRoomCode } from '@hostbridge/shared';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { MyRoom } from '@hostbridge/shared';
@@ -84,9 +84,9 @@ export function MyRooms({
           Could not load or change your rooms. Try again.
         </p>
       )}
-      {list === null && !failed && <Skeleton label="Loading" />}
+      {list === null && !failed && <MyRoomsSkeleton label="Loading" />}
       {list?.length === 0 && <p className="text-muted">You have no open rooms.</p>}
-      <ul className="grid gap-3">
+      <ul className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
         {list?.map((room) =>
           room.code === currentCode && renderLive ? (
             <li

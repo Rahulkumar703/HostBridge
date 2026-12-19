@@ -14,11 +14,7 @@ import { createAppLinkService, type AppLinkService } from './app-links';
 import { APP_LINK_SCHEME, IPC } from '@hostbridge/shared';
 import { registerAppProtocol, registerAppScheme } from './app-protocol';
 import { loadRuntimeConfig } from './config';
-import {
-  ENVIRONMENT_FILE_NAME,
-  loadCustomAddressSync,
-  loadEnvironmentSelectionSync,
-} from './environment-store';
+import { ENVIRONMENT_FILE_NAME, loadEnvironmentStoreSync } from './environment-store';
 import { registerEnvironmentIpc } from './environment-ipc';
 import { registerIpcHandlers } from './ipc';
 import { registerSubtitleIpc } from './subtitles/ipc';
@@ -41,6 +37,8 @@ import { createKeyEnabledService } from './key-enabled-service';
 import { applySecurity } from './security';
 import { registerToggleShortcut } from './shortcuts';
 import { createAlwaysOnTop } from './always-on-top';
+import { createSnipGuard } from './snip-guard';
+import { createFocusStamp, STAMP_BEFORE_BLUR_MS } from './focus-stamp';
 import { createCrashRecovery } from './crash-recovery';
 import { createMainWindow, loadMainWindow } from './window';
 import { floorOpacity, reclampToDisplay, retryOnce } from './window-recovery';
@@ -68,6 +66,7 @@ if (!app.commandLine.hasSwitch('user-data-dir')) {
 // Where the API and LiveKit are: build-time values for all environments, and the user's saved choice
 // by id (applies at start, ADR-0020). Needs the data folder, so it comes after the path above.
 const environmentFile = join(app.getPath('userData'), ENVIRONMENT_FILE_NAME);
+const environmentStore = loadEnvironmentStoreSync(environmentFile);
 const config = loadRuntimeConfig(
   {
     MODE: import.meta.env.MODE,
@@ -76,8 +75,8 @@ const config = loadRuntimeConfig(
   },
   {
     environments: __HOSTBRIDGE_ENVIRONMENTS__,
-    saved: loadEnvironmentSelectionSync(environmentFile),
-    customAddress: loadCustomAddressSync(environmentFile),
+    servers: environmentStore.servers,
+    selectedId: environmentStore.selectedId,
   },
 );
 
@@ -122,8 +121,7 @@ if (!app.requestSingleInstanceLock()) {
       os: process.getSystemVersion(),
       apiUrl: config.apiUrl,
       livekitUrl: config.livekitUrl,
-      apiEnv: config.selection.apiId,
-      livekitEnv: config.selection.livekitId,
+      server: config.selection.serverId === 'builtin' ? 'builtin' : 'saved',
       logFile: log.file,
     });
     process.on('uncaughtException', (error) =>
@@ -181,6 +179,8 @@ if (!app.requestSingleInstanceLock()) {
     app.on('will-quit', toggle.unregister);
     // Click-through (D-29): off at every start; can only be switched on while its key works.
     let registeredKeys: WindowKeys | null = null;
+    /** Set once the snip guard exists (below); the screenshot key calls it. */
+    let pauseForScreenshot: () => void = () => undefined;
     const clickThroughControl = createClickThrough(win, {
       canEnable: () => registeredKeys?.isBound('toggleClickThrough') ?? false,
       onChange: (on) => win.webContents.send(IPC.clickThroughChanged, on),
@@ -199,6 +199,7 @@ if (!app.requestSingleInstanceLock()) {
       () => clickThroughControl.toggle(),
       {
         onToggleCaptureVisibility: () => void captureVisibility.toggle(),
+        onPauseOnTopForScreenshot: () => pauseForScreenshot(),
         enabled: savedKeyEnabled,
       },
     );
@@ -243,14 +244,40 @@ if (!app.requestSingleInstanceLock()) {
     // Windows can drop the window out of the top band (another app on top, full screen, lock, sleep):
     // put it back after those events. No timer or polling; the short wait after blur lets the other
     // window finish taking the top before this one goes above it.
-    win.on('show', alwaysOnTop.reassert);
-    win.on('restore', alwaysOnTop.reassert);
-    win.on('blur', () => {
-      setTimeout(alwaysOnTop.reassert, ALWAYS_ON_TOP_REASSERT_MS);
+    // While a Windows snipping tool is up after a blur, the guard lowers the window and its reassert
+    // does nothing until focus returns (or a safety timeout), so the capture overlay can go over it.
+    const snipGuard = createSnipGuard(win, alwaysOnTop, {
+      log: (event) => log.info('app', event),
     });
-    powerMonitor.on('resume', alwaysOnTop.reassert);
-    powerMonitor.on('unlock-screen', alwaysOnTop.reassert);
-    screen.on('display-metrics-changed', alwaysOnTop.reassert);
+    pauseForScreenshot = () => void snipGuard.togglePause();
+    const reassert = snipGuard.reassert;
+    // Two HostBridge processes: when the user clicked the other one, do not raise this window again
+    // after blur (that put it back above the clicked one). Only the blur reassert is skipped.
+    const focusStamp = createFocusStamp();
+    win.on('show', reassert);
+    win.on('restore', reassert);
+    win.on('focus', () => {
+      focusStamp.markFocus();
+      snipGuard.onFocus();
+      reassert();
+    });
+    win.on('blur', () => {
+      const blurAt = Date.now();
+      setTimeout(() => {
+        if (focusStamp.otherFocusedSince(blurAt - STAMP_BEFORE_BLUR_MS)) return;
+        reassert();
+      }, ALWAYS_ON_TOP_REASSERT_MS);
+      snipGuard.onBlur();
+    });
+    win.on('closed', snipGuard.dispose);
+    // Only when the flag was switched off by the system (the guard also stops a loop with reassert).
+    win.on('always-on-top-changed', (_event, isOnTop) => {
+      if (!isOnTop) reassert();
+    });
+    reassert(); // the window was made with the default level; raise it to the high one
+    powerMonitor.on('resume', reassert);
+    powerMonitor.on('unlock-screen', reassert);
+    screen.on('display-metrics-changed', reassert);
     const keymap = createKeymapService(initialKeymap, {
       rebindGlobal: (action, accelerator) =>
         isWindowKeyAction(action)

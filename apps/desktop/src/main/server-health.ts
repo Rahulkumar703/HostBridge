@@ -25,6 +25,15 @@ export async function checkServerHealth(
   } catch {
     return false;
   }
+  return checkApiHealth(apiUrl, fetchFn, timeoutMs);
+}
+
+/** Same check for a ready API base URL (the built-in server). */
+export async function checkApiHealth(
+  apiUrl: string,
+  fetchFn: FetchLike = fetch as unknown as FetchLike,
+  timeoutMs: number = HEALTH_TIMEOUT_MS,
+): Promise<boolean> {
   try {
     const response = await fetchFn(`${apiUrl}/health`, {
       signal: AbortSignal.timeout(timeoutMs),

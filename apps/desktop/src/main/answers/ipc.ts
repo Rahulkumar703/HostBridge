@@ -69,6 +69,7 @@ export function registerAnswersIpc(
   handle(win, ANSWER_IPC.setSettings, answerSetSettingsSchema, ({ settings, confirmed }) =>
     controller.setSettings(settings, confirmed),
   );
+  handle(win, ANSWER_IPC.getContext, noPayloadSchema, () => controller.getContext());
   handle(win, ANSWER_IPC.getContextLengths, noPayloadSchema, () => controller.getContextLengths());
   handle(win, ANSWER_IPC.setContext, answerContextUpdateSchema, (context) =>
     controller.setContext(context),

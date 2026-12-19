@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ANSWER_IPC, APP_HOST, APP_SCHEME } from '@hostbridge/shared';
+import { ANSWER_CONTEXT_LIMITS, ANSWER_IPC, APP_HOST, APP_SCHEME } from '@hostbridge/shared';
 
 type Handler = (event: unknown, payload?: unknown) => Promise<unknown>;
 const h = vi.hoisted(() => ({ handlers: new Map<string, Handler>() }));
@@ -60,7 +60,12 @@ describe('answers IPC', () => {
       [ANSWER_IPC.setSettings, 'x'],
       [
         ANSWER_IPC.setContext,
-        { introduction: 'x'.repeat(2001), resume: '', project: '', instructions: '' },
+        {
+          introduction: 'x'.repeat(ANSWER_CONTEXT_LIMITS.introduction + 1),
+          resume: '',
+          project: '',
+          instructions: '',
+        },
       ],
       [ANSWER_IPC.getKeys, { provider: 'openai' }],
       [ANSWER_IPC.addKey, { provider: 'gemini', label: 'a', key: 'short' }],
@@ -88,6 +93,16 @@ describe('answers IPC', () => {
     await expect(
       call(ANSWER_IPC.setSettings, good, { settings, confirmed: false }),
     ).rejects.toThrow(/confirmation/);
+  });
+
+  it('returns the saved context to a trusted sender', async () => {
+    expect(await call(ANSWER_IPC.getContext, good)).toEqual({
+      introduction: '',
+      resume: '',
+      project: '',
+      instructions: '',
+    });
+    await expect(call(ANSWER_IPC.getContext, good, 'unexpected')).rejects.toThrow();
   });
 
   it('returns default settings and context counts to a trusted sender', async () => {

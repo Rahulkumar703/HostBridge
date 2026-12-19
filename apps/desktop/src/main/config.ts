@@ -1,4 +1,4 @@
-import type { EnvironmentSelection, HostBridgeEnv } from '@hostbridge/shared';
+import type { EnvironmentSelection, HostBridgeEnv, SavedServer } from '@hostbridge/shared';
 import {
   LOCAL_API_URL,
   LOCAL_LIVEKIT_URL,
@@ -27,7 +27,7 @@ export interface RuntimeConfig {
   livekitUrl: string;
   /** Exact origins the page may connect to (CSP connect-src). */
   connectOrigins: string[];
-  /** Which environment's API and LiveKit address are in use (the build's own unless the user chose). */
+  /** The server in use for both the API and LiveKit: the built-in one unless the user chose a saved one. */
   selection: EnvironmentSelection;
 }
 
@@ -52,47 +52,46 @@ interface BuildEnv {
 }
 
 export interface ConfigOptions {
-  /** The addresses of all environments baked into the build (ADR-0020). */
+  /** The addresses of all environments baked into the build (ADR-0020); the build's own is the built-in server. */
   environments?: readonly BakedEnvironment[];
-  /** The saved choice (by id); unknown or unset parts fall back to the build's own environment. */
-  saved?: Partial<EnvironmentSelection>;
-  /** An address the user typed (name or IP, optional :port); replaces the list. Ignored in prod builds. */
-  customAddress?: string | null;
+  /** Servers the user added (name or IP, optional :port). Ignored in prod builds. */
+  servers?: readonly SavedServer[];
+  /** "builtin" or a saved server id; unknown ids fall back to the built-in server. */
+  selectedId?: string | undefined;
 }
 
 export function loadRuntimeConfig(env: BuildEnv, options: ConfigOptions = {}): RuntimeConfig {
   const environment = resolveEnvironment(env.MODE);
   const list = options.environments ?? [];
-  const selection = effectiveSelection(list, environment, options.saved ?? {});
-  // A chosen entry always has its address (effectiveSelection checks); otherwise this build's own value.
-  const chosen = (id: HostBridgeEnv, field: 'apiUrl' | 'livekitUrl'): string | null =>
-    list.find((e) => e.id === id)?.[field] ?? null;
-  // An address the user typed replaces the list, but never in a prod build (https/wss only there).
-  const custom =
-    options.customAddress && environment !== 'prod' ? customUrls(options.customAddress) : null;
+  const servers = options.servers ?? [];
+  // A typed address replaces the built-in one, but never in a prod build (https/wss only there).
+  const selection = effectiveSelection(servers, options.selectedId, environment !== 'prod');
+  const custom = servers.find((s) => s.id === selection.serverId);
+  const urls = custom ? customUrls(custom.address) : null;
+  const own = list.find((e) => e.id === environment);
   const apiValue =
-    custom?.apiUrl ||
-    chosen(selection.apiId, 'apiUrl') ||
+    urls?.apiUrl ||
+    own?.apiUrl ||
     env.MAIN_VITE_API_URL ||
     (environment === 'dev' ? LOCAL_API_URL : '');
   const livekitValue =
-    custom?.livekitUrl ||
-    chosen(selection.livekitId, 'livekitUrl') ||
+    urls?.livekitUrl ||
+    own?.livekitUrl ||
     env.MAIN_VITE_LIVEKIT_URL ||
     (environment === 'dev' ? LOCAL_LIVEKIT_URL : '');
   if (!apiValue) throw new Error(`MAIN_VITE_API_URL is required in ${environment}`);
   if (!livekitValue) throw new Error(`MAIN_VITE_LIVEKIT_URL is required in ${environment}`);
 
-  // Strictness follows the target: prod addresses must be https and wss.
+  // Strictness follows the target: the built-in prod server must be https and wss.
   const api = parse(
     'MAIN_VITE_API_URL',
     apiValue,
-    !custom && selection.apiId === 'prod' ? ['https:'] : ['http:', 'https:'],
+    !urls && environment === 'prod' ? ['https:'] : ['http:', 'https:'],
   );
   const livekit = parse(
     'MAIN_VITE_LIVEKIT_URL',
     livekitValue,
-    !custom && selection.livekitId === 'prod' ? ['wss:'] : ['ws:', 'wss:'],
+    !urls && environment === 'prod' ? ['wss:'] : ['ws:', 'wss:'],
   );
 
   // LiveKit's client also calls HTTP(S) endpoints on the same host (connection checks).

@@ -44,7 +44,7 @@ export function AnswerEntry({
   /** Copies the text; resolves true when it worked. */
   onCopy(text: string): Promise<boolean>;
   /** Shown as a button on problems the settings can fix (a missing or rejected key). */
-  onOpenSettings?(tab: 'apis' | 'subtitles'): void;
+  onOpenSettings?(tab: 'ai' | 'apis' | 'subtitles'): void;
 }) {
   const failure = answer.state === 'failed' ? answerFailureText(answer) : null;
   const [copied, setCopied] = useState(false);
@@ -119,7 +119,7 @@ export function AnswerEntry({
         <ProblemRow
           message={failure.message}
           {...(failure.action === 'settings' && onOpenSettings
-            ? { actionLabel: 'Open API settings', onAction: () => onOpenSettings('apis') }
+            ? { actionLabel: 'Open API settings', onAction: () => onOpenSettings('ai') }
             : {})}
         />
       )}

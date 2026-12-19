@@ -25,6 +25,7 @@ import {
   PersonIcon,
   ScreenIcon,
   SparkIcon,
+  CloudIcon,
 } from './Icons';
 
 /** The header control: one button turns subtitles on or off. The sources live in the subtitle panel. */
@@ -193,7 +194,7 @@ export function SubtitleBar({
   /** A global answering problem (no keys, every key used up), shown as a row at the top of the box. */
   answerProblem?: AnswerStatus | null;
   /** When given, problems that settings can fix get an "Open ... settings" button. */
-  onOpenSettings?(tab: 'apis' | 'subtitles'): void;
+  onOpenSettings?(tab: 'ai' | 'apis' | 'subtitles'): void;
   onCancelAnswer?(id: string): void;
   /** Copies an answer's text; true when it worked. */
   onCopyAnswer?(text: string): Promise<boolean>;
@@ -359,11 +360,12 @@ export function SubtitleBar({
   const answerText = answerProblem ? answerProblemText(answerProblem) : null;
   const settingsFor = (
     problem: FailureText | null,
-    tab: 'apis' | 'subtitles',
+    tab: 'ai' | 'apis' | 'subtitles',
   ): { actionLabel: string; onAction(): void } | Record<string, never> =>
     problem?.action === 'settings' && onOpenSettings
       ? {
-          actionLabel: tab === 'apis' ? 'Open API settings' : 'Open subtitle settings',
+          actionLabel:
+            tab === 'ai' || tab === 'apis' ? 'Open API settings' : 'Open subtitle settings',
           onAction: () => onOpenSettings(tab),
         }
       : {};
@@ -406,7 +408,14 @@ export function SubtitleBar({
           <span aria-hidden className="dot" />
           Subtitles on
           {subtitles.status.state === 'on' && subtitles.status.engine === 'cloud' && (
-            <span className="pill-glass ml-1 border-warn text-warn">Cloud · AssemblyAI</span>
+            <span
+              role="img"
+              aria-label="Cloud subtitles (AssemblyAI)"
+              title="Cloud subtitles (AssemblyAI)"
+              className="ml-1 text-warn [&_svg]:size-4"
+            >
+              <CloudIcon />
+            </span>
           )}
           {note && <span className="truncate font-normal text-muted"> · {note}</span>}
           {announce && <span className="sr-only">. {announce}</span>}
@@ -454,9 +463,7 @@ export function SubtitleBar({
           {...settingsFor(subtitleProblem, 'subtitles')}
         />
       )}
-      {answerText && (
-        <ProblemRow message={answerText.message} {...settingsFor(answerText, 'apis')} />
-      )}
+      {answerText && <ProblemRow message={answerText.message} {...settingsFor(answerText, 'ai')} />}
       {subtitles.status.state === 'on' && (
         <p className="flex shrink-0 items-center gap-1.5 text-xs text-muted">
           {subtitles.listening.length > 0 ? (
@@ -474,7 +481,7 @@ export function SubtitleBar({
         onScroll={onScroll}
         aria-label="Subtitle lines"
         tabIndex={0}
-        className={`sub-scroll min-h-0 flex-1 overflow-y-auto ${faded ? 'sub-fade' : ''} ${items.length === 0 ? 'hidden' : ''}`}
+        className={`sub-scroll min-h-0 flex-1 overflow-x-hidden overflow-y-auto ${faded ? 'sub-fade' : ''} ${items.length === 0 ? 'hidden' : ''}`}
       >
         {items.map((item, index) => {
           if (item.type === 'answer') {
@@ -499,7 +506,10 @@ export function SubtitleBar({
             <li key={item.key} className={`flex gap-2 ${same ? '' : 'mt-2 first:mt-0'}`}>
               {/* A chat-style speaker badge on the first line of each run: mic or shared screen. */}
               <span
-                aria-hidden
+                role={same ? undefined : 'img'}
+                aria-hidden={same ? true : undefined}
+                aria-label={same ? undefined : share ? 'Shared screen' : 'Microphone'}
+                title={share ? 'Shared screen' : 'Microphone'}
                 className={`${tone} mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-white/10 [&_svg]:size-4 ${same ? 'invisible' : ''}`}
               >
                 {share ? <ScreenIcon /> : <MicIcon />}
@@ -508,12 +518,6 @@ export function SubtitleBar({
                 {!same && (
                   <p className={`${tone} text-xs leading-tight font-semibold`}>
                     {nameOf(line.sourceId)}
-                    {line.sourceId !== 'share:computer' && (
-                      <span className="font-normal text-muted">
-                        {' '}
-                        · {share ? 'shared screen' : 'microphone'}
-                      </span>
-                    )}
                   </p>
                 )}
                 {line.final ? (

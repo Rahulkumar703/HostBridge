@@ -116,7 +116,11 @@ export interface SelectedDevices {
 export interface CallState {
   status: ConnectionStatus;
   micEnabled: boolean;
+  /** False while the host has turned microphones off for you (you cannot start the microphone). */
+  micAllowed: boolean;
   cameraEnabled: boolean;
+  /** False while the host has turned cameras off for you (you cannot start the camera). */
+  cameraAllowed: boolean;
   /** You are sharing your screen. */
   sharing: boolean;
   /** Ids of the participants whose share you are watching (at most MAX_WATCHED_SHARES). */
@@ -209,6 +213,18 @@ export interface CallChat {
   setSubtitlesOn(on: boolean, answers?: boolean, history?: boolean): void;
 }
 
+/** Your own microphone and camera as the room has them now (not what a button last asked for). */
+export interface LocalMedia {
+  /** A microphone track is published and not muted. */
+  micEnabled: boolean;
+  /** The server lets you publish a microphone (the host can turn microphones off). */
+  micAllowed: boolean;
+  /** A camera track is published and not muted. */
+  cameraEnabled: boolean;
+  /** The server lets you publish a camera (the host can turn cameras off). */
+  cameraAllowed: boolean;
+}
+
 export interface PresenceEvent {
   kind: 'joined' | 'left';
   id: string;
@@ -245,6 +261,8 @@ export interface RoomLike {
    */
   setVideoResolution(resolution: VideoResolution, restartCamera: boolean): Promise<void>;
   snapshotParticipants(): ParticipantView[];
+  /** Your own mic and camera state, read from the room (follows server mutes and permissions). */
+  localMedia(): LocalMedia;
   /** Called when participants or their tracks change. Returns an unsubscribe function. */
   onChange(listener: () => void): () => void;
   onStatus(listener: (event: RoomStatusEvent) => void): () => void;

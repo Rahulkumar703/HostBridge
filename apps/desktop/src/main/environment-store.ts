@@ -1,15 +1,21 @@
 import { readFileSync } from 'node:fs';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import {
-  environmentIdSchema,
-  environmentSelectionSchema,
-  serverAddressSchema,
-  type EnvironmentSelection,
-} from '@hostbridge/shared';
+import { serverAddressSchema, type SavedServer } from '@hostbridge/shared';
+import { MAX_SERVERS, serverIdFor } from './environments';
 
-/** File name inside the app's data folder. Holds only environment ids and one typed server address. */
+/** File name inside the app's data folder. Holds the saved server addresses and the selected id. */
 export const ENVIRONMENT_FILE_NAME = 'environment-selection.json';
+
+/** What the file holds, after migration of older files (ADR-0021). */
+export interface EnvironmentStore {
+  servers: SavedServer[];
+  /** "builtin" or the id of a saved server. */
+  selectedId: string;
+}
+
+const BUILTIN = 'builtin';
+const EMPTY: EnvironmentStore = { servers: [], selectedId: BUILTIN };
 
 function parseRecord(text: string): Record<string, unknown> {
   let data: unknown;
@@ -22,85 +28,71 @@ function parseRecord(text: string): Record<string, unknown> {
   return data as Record<string, unknown>;
 }
 
-/** Each id is checked on its own; an unknown or invalid one is dropped (the default applies). */
-function parseSaved(text: string): Partial<EnvironmentSelection> {
+/** Adds an address if it is valid, new (case-insensitive) and the list has room. */
+export function withServer(servers: readonly SavedServer[], address: unknown): SavedServer[] {
+  const parsed = serverAddressSchema.safeParse(address);
+  if (!parsed.success || servers.length >= MAX_SERVERS) return [...servers];
+  const id = serverIdFor(parsed.data);
+  if (servers.some((s) => s.id === id)) return [...servers];
+  return [...servers, { id, address: parsed.data }];
+}
+
+/**
+ * Reads the file. Never throws. Older files migrate on read: the old own address (customAddress)
+ * becomes a saved server and is selected, because it used to replace the list; the old per-part
+ * environment ids (apiId, livekitId) collapse to the built-in server.
+ */
+function parseStore(text: string): EnvironmentStore {
   const record = parseRecord(text);
-  const api = environmentIdSchema.safeParse(record['apiId']);
-  const livekit = environmentIdSchema.safeParse(record['livekitId']);
-  return {
-    ...(api.success ? { apiId: api.data } : {}),
-    ...(livekit.success ? { livekitId: livekit.data } : {}),
-  };
+  let servers: SavedServer[] = [];
+  if (Array.isArray(record['servers'])) {
+    for (const item of record['servers']) {
+      const address =
+        typeof item === 'object' && item !== null ? (item as { address?: unknown }).address : item;
+      servers = withServer(servers, address);
+    }
+  }
+  const legacy = serverAddressSchema.safeParse(record['customAddress']);
+  let selectedId = typeof record['selectedId'] === 'string' ? record['selectedId'] : BUILTIN;
+  if (legacy.success) {
+    servers = withServer(servers, legacy.data);
+    if (record['selectedId'] === undefined) selectedId = serverIdFor(legacy.data);
+  }
+  if (!servers.some((s) => s.id === selectedId)) selectedId = BUILTIN;
+  return { servers, selectedId };
 }
 
-function parseAddress(text: string): string | null {
-  const address = serverAddressSchema.safeParse(parseRecord(text)['customAddress']);
-  return address.success ? address.data : null;
-}
-
-/** The saved choice. Never throws; a missing or damaged file gives {}. */
-export async function loadEnvironmentSelection(
-  file: string,
-): Promise<Partial<EnvironmentSelection>> {
+export async function loadEnvironmentStore(file: string): Promise<EnvironmentStore> {
   try {
-    return parseSaved(await readFile(file, 'utf8'));
+    return parseStore(await readFile(file, 'utf8'));
   } catch {
-    return {};
+    return { ...EMPTY, servers: [] };
   }
 }
 
 /** Same, but synchronous: the configuration is needed once at startup, before anything else. */
-export function loadEnvironmentSelectionSync(file: string): Partial<EnvironmentSelection> {
+export function loadEnvironmentStoreSync(file: string): EnvironmentStore {
   try {
-    return parseSaved(readFileSync(file, 'utf8'));
+    return parseStore(readFileSync(file, 'utf8'));
   } catch {
-    return {};
+    return { ...EMPTY, servers: [] };
   }
 }
 
-/** The address the user typed, or null. Never throws. */
-export async function loadCustomAddress(file: string): Promise<string | null> {
-  try {
-    return parseAddress(await readFile(file, 'utf8'));
-  } catch {
-    return null;
-  }
-}
-
-export function loadCustomAddressSync(file: string): string | null {
-  try {
-    return parseAddress(readFileSync(file, 'utf8'));
-  } catch {
-    return null;
-  }
-}
-
-/** Writes to a temporary file, then renames it over the real one. Keeps the other saved fields. */
-async function writeMerged(file: string, patch: Record<string, unknown>): Promise<void> {
+/** Writes to a temporary file, then renames it over the real one. Old fields are dropped. */
+export async function saveEnvironmentStore(file: string, store: EnvironmentStore): Promise<void> {
   let current: Record<string, unknown> = {};
   try {
     current = parseRecord(await readFile(file, 'utf8'));
   } catch {
     current = {};
   }
-  const next: Record<string, unknown> = { ...current, ...patch };
-  for (const key of Object.keys(next)) if (next[key] === null) delete next[key];
+  const next: Record<string, unknown> = { ...current };
+  for (const old of ['customAddress', 'apiId', 'livekitId']) delete next[old];
+  next['servers'] = store.servers.map((s) => ({ id: s.id, address: s.address }));
+  next['selectedId'] = store.selectedId;
   await mkdir(dirname(file), { recursive: true });
   const temp = `${file}.tmp`;
   await writeFile(temp, JSON.stringify(next), 'utf8');
   await rename(temp, file);
-}
-
-export async function saveEnvironmentSelection(
-  file: string,
-  selection: EnvironmentSelection,
-): Promise<void> {
-  await writeMerged(file, { ...environmentSelectionSchema.parse(selection) });
-}
-
-/** Saves the typed address, or removes it (null). */
-export async function saveCustomAddress(file: string, address: string | null): Promise<void> {
-  await writeMerged(file, {
-    customAddress: address === null ? null : serverAddressSchema.parse(address),
-  });
 }

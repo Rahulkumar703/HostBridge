@@ -14,6 +14,7 @@ export const WINDOW_KEY_ACTIONS = [
   'opacityDown',
   'toggleClickThrough',
   'toggleCaptureVisibility',
+  'pauseOnTopForScreenshot',
 ] as const;
 export type WindowKeyAction = (typeof WINDOW_KEY_ACTIONS)[number];
 
@@ -65,6 +66,8 @@ export function registerWindowKeys(
   onToggleClickThrough: () => void = () => undefined,
   extra: {
     onToggleCaptureVisibility?: () => void;
+    /** Lowers the window for a screenshot, or puts it back. */
+    onPauseOnTopForScreenshot?: () => void;
     /** Mappings that start switched off; a missing entry means on. */
     enabled?: Partial<Record<WindowKeyAction, boolean>>;
   } = {},
@@ -88,6 +91,8 @@ export function registerWindowKeys(
     toggleClickThrough: () => onToggleClickThrough(),
     // Works in every state: it only changes whether other apps can capture the window.
     toggleCaptureVisibility: () => extra.onToggleCaptureVisibility?.(),
+    // Works in every state (hidden, blurred): it never changes visibility or focus.
+    pauseOnTopForScreenshot: () => extra.onPauseOnTopForScreenshot?.(),
     opacityUp: changeOpacity(1),
     opacityDown: changeOpacity(-1),
     moveToCorner: apply(nextCorner),

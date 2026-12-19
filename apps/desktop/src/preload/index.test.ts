@@ -67,9 +67,11 @@ describe('preload bridge', () => {
       copySubtitleText: ['hello'],
       setShortcut: ['toggleClickThrough', null],
       setKeyEnabled: ['toggleCaptureVisibility', true],
-      setEnvironmentSelection: [{ apiId: 'dev', livekitId: 'preprod' }],
+      setEnvironmentSelection: [{ serverId: 'builtin' }],
       checkServerAddress: ['100.64.0.5'],
-      setServerAddress: ['100.64.0.5'],
+      checkServer: ['builtin'],
+      addServer: ['100.64.0.5', false],
+      removeServer: ['srv-0a1b2c3d'],
       selectCaptureSource: ['screen:1:0'],
       armComputerSound: [],
       'subtitles.selectModel': ['parakeet-110m'],
@@ -189,53 +191,51 @@ describe('preload bridge', () => {
 
   it('parses environment answers and refuses a bad one', async () => {
     const good = {
-      choices: [
-        {
-          id: 'dev',
-          label: 'Local (dev)',
-          apiUrl: 'http://127.0.0.1:8787',
-          livekitUrl: 'ws://127.0.0.1:7880',
-          selectable: true,
-        },
-        { id: 'prod', label: 'Prod', apiUrl: null, livekitUrl: null, selectable: false },
-      ],
-      customAddress: null,
+      builtin: { env: 'dev', apiUrl: 'http://127.0.0.1:8787', livekitUrl: 'ws://127.0.0.1:7880' },
+      servers: [{ id: 'srv-0a1b2c3d', address: '100.64.0.5' }],
       customAllowed: true,
-      selection: { apiId: 'dev', livekitId: 'dev' },
-      active: { apiId: 'dev', livekitId: 'dev' },
-      buildEnv: 'dev',
+      selection: { serverId: 'builtin' },
+      active: { serverId: 'builtin' },
     };
     h.reply = good;
     await expect(api['getEnvironmentState']?.()).resolves.toEqual(good);
-    h.reply = { ...good, buildEnv: 'staging' };
+    h.reply = { ...good, builtin: { ...good.builtin, apiUrl: 'ftp://x' } };
     await expect(api['getEnvironmentState']?.()).rejects.toThrow();
     h.reply = { restartRequired: false };
-    await expect(
-      api['setEnvironmentSelection']?.({ apiId: 'dev', livekitId: 'dev' }),
-    ).rejects.toThrow();
+    await expect(api['setEnvironmentSelection']?.({ serverId: 'builtin' })).rejects.toThrow();
     h.reply = { restartRequired: true };
-    await expect(
-      api['setEnvironmentSelection']?.({ apiId: 'dev', livekitId: 'dev' }),
-    ).resolves.toEqual({ restartRequired: true });
+    await expect(api['setEnvironmentSelection']?.({ serverId: 'builtin' })).resolves.toEqual({
+      restartRequired: true,
+    });
     h.reply = undefined;
   });
 
-  it('checks and saves a server address, refusing bad addresses and answers before sending', async () => {
+  it('checks, adds and removes servers, refusing bad input and answers before sending', async () => {
     h.reply = { reachable: true };
     await expect(api['checkServerAddress']?.('100.64.0.5')).resolves.toEqual({ reachable: true });
+    await expect(api['checkServer']?.('builtin')).resolves.toEqual({ reachable: true });
     h.reply = { reachable: 'yes' };
     await expect(api['checkServerAddress']?.('100.64.0.5')).rejects.toThrow();
-    h.reply = { restartRequired: true };
-    await expect(api['setServerAddress']?.('100.64.0.5:8787')).resolves.toEqual({
-      restartRequired: true,
-    });
-    await expect(api['setServerAddress']?.(null)).resolves.toEqual({ restartRequired: true });
+    const list = {
+      servers: [{ id: 'srv-0a1b2c3d', address: '100.64.0.5:8787' }],
+      selection: { serverId: 'builtin' },
+    };
+    h.reply = list;
+    await expect(api['addServer']?.('100.64.0.5:8787', false)).resolves.toEqual(list);
+    await expect(api['removeServer']?.('srv-0a1b2c3d')).resolves.toEqual(list);
+    h.reply = { servers: 'none' };
+    await expect(api['removeServer']?.('srv-0a1b2c3d')).rejects.toThrow();
     h.reply = undefined;
     const before = h.invoked.length;
     for (const bad of ['http://x', 'a b', 'user:pw@host', '', 5]) {
       await expect(api['checkServerAddress']?.(bad)).rejects.toThrow();
-      await expect(api['setServerAddress']?.(bad)).rejects.toThrow();
+      await expect(api['addServer']?.(bad, true)).rejects.toThrow();
     }
+    for (const bad of ['http://evil.example', 'A B', '', 5]) {
+      await expect(api['checkServer']?.(bad)).rejects.toThrow();
+      await expect(api['removeServer']?.(bad)).rejects.toThrow();
+    }
+    await expect(api['addServer']?.('100.64.0.5', 'yes')).rejects.toThrow();
     expect(h.invoked.length).toBe(before);
   });
 
@@ -256,9 +256,9 @@ ${'b'.repeat(749)}`;
     await expect(api['copySubtitleText']?.('a'.repeat(4001))).rejects.toThrow();
     await expect(api['setKeyEnabled']?.('nope', true)).rejects.toThrow();
     await expect(api['setKeyEnabled']?.('toggleWindow', 'yes')).rejects.toThrow();
-    await expect(api['setEnvironmentSelection']?.({ apiId: 'dev' })).rejects.toThrow();
+    await expect(api['setEnvironmentSelection']?.({})).rejects.toThrow();
     await expect(
-      api['setEnvironmentSelection']?.({ apiId: 'http://evil.example', livekitId: 'dev' }),
+      api['setEnvironmentSelection']?.({ serverId: 'http://evil.example' }),
     ).rejects.toThrow();
     await expect(api['login']?.('not-an-email', 'x')).rejects.toThrow();
     await expect(api['register']?.('o@example.com', 'short', 'Olly')).rejects.toThrow();

@@ -1,6 +1,8 @@
 // Type-only imports: electron.vite.config.ts loads this file in plain Node, where the TypeScript
 // source of @hostbridge/shared cannot be imported as a value.
-import type { EnvironmentSelection, HostBridgeEnv } from '@hostbridge/shared';
+import type { EnvironmentSelection, HostBridgeEnv, SavedServer } from '@hostbridge/shared';
+
+const BUILTIN_SERVER_ID = 'builtin';
 
 /** The environment ids, in list order (typed by the shared HostBridgeEnv, so drift fails typecheck). */
 export const ENVIRONMENT_IDS: readonly HostBridgeEnv[] = ['dev', 'preprod', 'prod'];
@@ -95,27 +97,39 @@ export function buildEnvironmentList(
   });
 }
 
-/**
- * The choice that applies: the saved id if that entry has the address, otherwise the build's own
- * environment (the default). An unknown, unset or "Not set" id falls back.
- */
-export function effectiveSelection(
+/** The baked entry of the build's own environment: the built-in server. Null if it has no address. */
+export function builtinServer(
   list: readonly BakedEnvironment[],
   own: HostBridgeEnv,
-  saved: Partial<EnvironmentSelection>,
-): EnvironmentSelection {
-  const pick = (id: HostBridgeEnv | undefined, field: 'apiUrl' | 'livekitUrl'): HostBridgeEnv =>
-    id !== undefined && list.some((e) => e.id === id && e[field] !== null) ? id : own;
-  return { apiId: pick(saved.apiId, 'apiUrl'), livekitId: pick(saved.livekitId, 'livekitUrl') };
+): { env: HostBridgeEnv; apiUrl: string; livekitUrl: string } | null {
+  const entry = list.find((e) => e.id === own);
+  return entry?.apiUrl && entry.livekitUrl
+    ? { env: own, apiUrl: entry.apiUrl, livekitUrl: entry.livekitUrl }
+    : null;
 }
 
-/** True if both chosen entries have their address set. */
-export function isSelectable(
-  list: readonly BakedEnvironment[],
-  selection: EnvironmentSelection,
-): boolean {
-  return (
-    list.some((e) => e.id === selection.apiId && e.apiUrl !== null) &&
-    list.some((e) => e.id === selection.livekitId && e.livekitUrl !== null)
-  );
+/** The most servers the user can save (same as MAX_SAVED_SERVERS in shared; kept local for plain Node). */
+export const MAX_SERVERS = 10;
+
+/** The id of a saved server: a stable hash of its address, so it survives restarts and dedupes. */
+export function serverIdFor(address: string): string {
+  let hash = 0x811c9dc5;
+  for (const char of address.trim().toLowerCase()) {
+    hash ^= char.codePointAt(0) ?? 0;
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return `srv-${hash.toString(16).padStart(8, '0')}`;
+}
+
+/**
+ * The selection that applies: the saved id if it is the built-in one or a saved server (and typed
+ * addresses are allowed), otherwise the built-in server (the default).
+ */
+export function effectiveSelection(
+  servers: readonly SavedServer[],
+  selectedId: string | undefined,
+  customAllowed: boolean,
+): EnvironmentSelection {
+  const known = customAllowed && servers.some((s) => s.id === selectedId);
+  return { serverId: known && selectedId ? selectedId : BUILTIN_SERVER_ID };
 }

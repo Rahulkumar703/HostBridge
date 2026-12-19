@@ -6,7 +6,7 @@ import type { HistoryEntry, HistorySessionSummary, SubtitlePrefs } from '@hostbr
 import RoomHistory from './RoomHistory';
 import { meetingLabel } from './HistoryDialog';
 import { SubtitleHistoryToggles } from './SubtitlePrefToggles';
-import { AnswerSettingsPanel } from './AnswerSettingsPanel';
+import { AiSettings } from './AiSettings';
 import { MyRooms } from './MyRooms';
 import type { RoomsApi } from '../api/roomsClient';
 
@@ -171,7 +171,7 @@ describe('subtitle preference toggles', () => {
       await screen.findByRole('switch', { name: 'Save subtitle and answer history on this PC' }),
     );
     expect(api.setSubtitlePrefs).not.toHaveBeenCalled();
-    expect(screen.getByRole('dialog').textContent).toContain('24 hours');
+    expect(screen.getByRole('alertdialog').textContent).toContain('24 hours');
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Turn on' })));
     expect(api.setSubtitlePrefs).toHaveBeenCalledWith({
       ...DEFAULT_SUBTITLE_PREFS,
@@ -199,16 +199,16 @@ describe('answer automatically', () => {
     const api = (autoAnswer: boolean) => ({
       getSettings: vi.fn(async () => ({ ...DEFAULT_ANSWER_SETTINGS, autoAnswer })),
       setSettings: vi.fn(async () => undefined),
-      getContextLengths: vi.fn(async () => ({
-        introduction: 0,
-        resume: 0,
-        project: 0,
-        instructions: 0,
-      })),
-      setContext: vi.fn(async () => undefined),
+      getKeys: vi.fn(async () => []),
+      addKey: vi.fn(async () => undefined),
+      removeKey: vi.fn(async () => undefined),
+      enableKey: vi.fn(async () => undefined),
+      renameKey: vi.fn(async () => undefined),
+      moveKey: vi.fn(async () => undefined),
+      recheckKeys: vi.fn(async () => undefined),
     });
     const off = api(false);
-    render(<AnswerSettingsPanel api={off} />);
+    render(<AiSettings api={off} />);
     const toggle = await screen.findByRole('switch', { name: 'Answer automatically' });
     expect(screen.queryByRole('tablist', { name: 'Answer mode' })).toBeNull();
     await act(async () => fireEvent.click(toggle));
@@ -217,7 +217,7 @@ describe('answer automatically', () => {
       expect.any(Boolean),
     );
     cleanup();
-    render(<AnswerSettingsPanel api={api(true)} />);
+    render(<AiSettings api={api(true)} />);
     await screen.findByRole('switch', { name: 'Answer automatically' });
     expect(screen.getByRole('tablist', { name: 'Answer mode' })).toBeTruthy();
   });

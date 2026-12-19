@@ -18,6 +18,7 @@ export const KEYMAP_ACTIONS = [
   'opacityDown',
   'toggleClickThrough',
   'toggleCaptureVisibility',
+  'pauseOnTopForScreenshot',
 ] as const;
 export type KeymapAction = (typeof KEYMAP_ACTIONS)[number];
 
@@ -34,6 +35,7 @@ export const GLOBAL_KEYMAP_ACTIONS = [
   'opacityDown',
   'toggleClickThrough',
   'toggleCaptureVisibility',
+  'pauseOnTopForScreenshot',
 ] as const satisfies readonly KeymapAction[];
 export type GlobalKeymapAction = (typeof GLOBAL_KEYMAP_ACTIONS)[number];
 
@@ -62,6 +64,8 @@ export const DEFAULT_KEYMAP: Readonly<Record<KeymapAction, string>> = {
   toggleClickThrough: 'Control+Alt+T',
   /** H for "hide from screen share". Not used by another default key; rarely taken by other apps. */
   toggleCaptureVisibility: 'Control+Alt+H',
+  /** P for "pause on top": lowers the window for a screenshot with the Windows snipping tool. */
+  pauseOnTopForScreenshot: 'Control+Alt+P',
 };
 
 /**
@@ -85,6 +89,7 @@ export const DEFAULT_KEY_ENABLED: Readonly<Record<KeymapAction, boolean>> = {
   opacityDown: true,
   toggleClickThrough: true,
   toggleCaptureVisibility: false,
+  pauseOnTopForScreenshot: true,
 };
 
 export type KeyEnabled = Record<KeymapAction, boolean>;
