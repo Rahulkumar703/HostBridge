@@ -17,6 +17,7 @@ import {
   type RoomLike,
 } from './types';
 import { ChatStore } from './chatStore';
+import { CallQualityStore, type CallQuality } from './callQuality';
 import { errorData, log } from '../log';
 import { TokenError } from './tokenClient';
 import { ApiError } from '../api/apiClient';
@@ -87,6 +88,8 @@ export interface CallSessionApi {
   setVideoResolution(resolution: VideoResolution): Promise<void>;
   /** In-call chat: items, unread count, send. Cleared on join and leave. */
   readonly chat: CallChat;
+  /** Video quality choices (ADR-0031). Absent in simple fakes: the Quality button is then hidden. */
+  readonly quality?: CallQuality;
 }
 
 const INITIAL: CallState = {
@@ -169,6 +172,15 @@ export class CallSession implements CallSessionApi {
   private readonly chatStore = new ChatStore();
   /** In-call chat (ADR-0015): read it with useSyncExternalStore. Kept out of CallState. */
   readonly chat: CallChat = this.chatStore;
+  /** Video quality choices (ADR-0031): read it with useSyncExternalStore. Kept out of CallState. */
+  private readonly qualityStore = new CallQualityStore({
+    room: () => this.room,
+    connected: () => this.state.status === 'connected',
+    cameraOn: () => this.state.cameraEnabled,
+    sharing: () => this.state.sharing,
+    runCameraRestart: (run) => this.runCameraRestart(run),
+  });
+  readonly quality: CallQuality = this.qualityStore;
   /** True while reconnecting after a lost connection, so the chat is kept. */
   private rejoining = false;
 
@@ -183,6 +195,10 @@ export class CallSession implements CallSessionApi {
 
   getState = (): CallState => this.state;
 
+  /** The code of the room you are connected to right now, or null (live subtitle cards need it). */
+  connectedCode = (): string | null =>
+    this.state.status === 'connected' ? (this.params?.code ?? null) : null;
+
   async join(params: JoinParams): Promise<void> {
     const { status } = this.state;
     if (status !== 'idle' && status !== 'failed' && status !== 'disconnected') {
@@ -193,6 +209,7 @@ export class CallSession implements CallSessionApi {
     this.params = params;
     this.rejoining = false;
     this.chatStore.reset();
+    this.qualityStore.reset();
     // Signed-in people save their messages; guests chat live only (ADR-0028).
     if (!params.accessToken) this.chatStore.setStorage(null);
     else if (this.deps.storeRoomMessage) {
@@ -425,6 +442,30 @@ export class CallSession implements CallSessionApi {
     }
     if (generation !== this.generation) return;
     await room.setVideoResolution(videoResolution, false).catch(() => undefined);
+    if (generation !== this.generation) return;
+    await this.qualityStore.applyTo(room);
+  }
+
+  /** Restarts the camera for a quality change; it is not a lost device, and a failure is shown. */
+  private async runCameraRestart(run: () => Promise<void>): Promise<boolean> {
+    const room = this.room;
+    if (!room) return false;
+    this.switchingOff.add('camera');
+    try {
+      await run();
+      if (this.room !== room) return false;
+      this.refresh(room);
+      return true;
+    } catch (error) {
+      if (this.room === room) {
+        const kind = error instanceof MediaFailureError ? error.kind : 'unknown';
+        // The restart may have left the camera off.
+        this.set({ cameraEnabled: false, error: { kind, device: 'camera' } });
+      }
+      return false;
+    } finally {
+      this.switchingOff.delete('camera');
+    }
   }
 
   private fresh(partial: Partial<CallState> = {}): CallState {

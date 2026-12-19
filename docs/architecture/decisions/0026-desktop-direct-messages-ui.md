@@ -42,3 +42,5 @@ Statement kinds: (original requirement), (decision) = chosen, (recommendation) =
 ## Amendment (incoming call popup)
 
 A call invitation from the other person that is still ringing (60 s) opens an Incoming call dialog (Accept or Decline; a small banner with Accept off while in a call). The list is polled every 3 s while the window is shown; a hidden window sends one small sync request every 15 s. The native notification needs the `notifications` permission, which is still denied (SEC-04); allowing it needs the user's approval.
+
+- Amendment (ADR-0030, subtitles in chat): a message of kind `subtitle` shows as a card like the subtitle window (header "Subtitles · N lines · time", speaker badges, relative times, Show all, Copy). Signed-in people get a "Send to chat" button in the subtitle panel and in the saved-meeting popup (live packet while connected to that room, plus `POST /m/rooms/:code/subtitles`); guests only receive, live.

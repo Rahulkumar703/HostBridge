@@ -10,6 +10,7 @@ export const DM_RATE_RULES = {
   SEARCH: { name: 'dm-search', limit: 30, windowSeconds: 60 },
   SYNC: { name: 'dm-sync', limit: 60, windowSeconds: 60 },
   ROOM_SEND: { name: 'dm-room-send', limit: 60, windowSeconds: 60 },
+  ROOM_SUBTITLES: { name: 'dm-room-subtitles', limit: 6, windowSeconds: 60 },
   CALL: { name: 'dm-call', limit: 10, windowSeconds: 600 },
 } satisfies Record<string, RateRule>;
 

@@ -67,6 +67,15 @@ vi.mock('livekit-client', () => {
       },
     },
     TrackEvent: { Ended: 'ended' },
+    VideoQuality: { LOW: 0, MEDIUM: 1, HIGH: 2 },
+    VideoPreset: class {
+      constructor(
+        public width: number,
+        public height: number,
+        public maxBitrate: number,
+        public maxFramerate: number,
+      ) {}
+    },
     DisconnectReason: { PARTICIPANT_REMOVED: 'REMOVED', ROOM_DELETED: 'DELETED' },
     VideoPresets: {
       h360: {
@@ -351,10 +360,51 @@ describe('createLiveKitRoom', () => {
         contentHint: 'detail',
         resolution: { width: 1920, height: 1080, frameRate: 15 },
       },
-      { screenShareEncoding: { maxBitrate: 1_500_000, maxFramerate: 15 }, simulcast: false },
+      {
+        screenShareEncoding: { maxBitrate: 1_500_000, maxFramerate: 15 },
+        screenShareSimulcastLayers: [
+          expect.objectContaining({ width: 960, height: 540, maxBitrate: 375_000 }),
+        ],
+        simulcast: true,
+      },
     );
     await room.setScreenShareEnabled(false);
     expect(mockRoom().localParticipant['setScreenShareEnabled']).toHaveBeenLastCalledWith(false);
+  });
+
+  it('applies a chosen screen quality to the next share and a camera quality to the defaults', async () => {
+    const room = createLiveKitRoom();
+    await room.setScreenQuality?.('p1080f60', false);
+    await room.setScreenShareEnabled(true);
+    expect(mockRoom().localParticipant['setScreenShareEnabled']).toHaveBeenCalledWith(
+      true,
+      expect.objectContaining({ resolution: { width: 1920, height: 1080, frameRate: 60 } }),
+      expect.objectContaining({
+        screenShareEncoding: { maxBitrate: 6_000_000, maxFramerate: 60 },
+      }),
+    );
+    await room.setCameraQuality?.('low', false);
+    expect(mockRoom().options['videoCaptureDefaults']).toMatchObject({
+      resolution: { width: 320, height: 180, frameRate: 15 },
+    });
+    await room.setCameraQuality?.('auto', false);
+    expect(mockRoom().options['videoCaptureDefaults']).toMatchObject({
+      resolution: { width: 1280, height: 720, frameRate: 30 },
+    });
+  });
+
+  it('asks the server for a remote layer through the publication', () => {
+    const room = createLiveKitRoom();
+    const setVideoQuality = vi.fn();
+    mockRoom().remoteParticipants.set('sam', {
+      identity: 'sam',
+      getTrackPublication: (source: string) =>
+        source === 'screen_share' ? { setVideoQuality } : undefined,
+    });
+    room.setViewerQuality?.('sam', 'screen', 'low');
+    expect(setVideoQuality).toHaveBeenCalledWith(0);
+    room.setViewerQuality?.('sam', 'camera', 'low');
+    expect(setVideoQuality).toHaveBeenCalledTimes(1);
   });
 
   it('shares without computer sound when the person switched it off', async () => {

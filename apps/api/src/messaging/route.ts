@@ -14,6 +14,7 @@ import {
   roomMessageResponseSchema,
   sendMessageRequestSchema,
   sendRoomMessageRequestSchema,
+  sendRoomSubtitlesRequestSchema,
   startCallRequestSchema,
   startCallResponseSchema,
   syncQuerySchema,
@@ -35,7 +36,7 @@ import { errorBody } from '../routes/errors';
 import { createRoom } from '../rooms';
 import { DM_RATE_RULES, userRateLimit } from './rate';
 import { withCalls } from './call-outcome';
-import { sendRoomMessage } from './room-chat';
+import { sendRoomMessage, sendRoomSubtitles } from './room-chat';
 import { forgetSavedRoom, listSavedRooms } from './saved-rooms';
 import {
   callUpdatesAfter,
@@ -61,6 +62,12 @@ const SYNC_CHECK_MS = 700;
 
 const limitBody = bodyLimit({
   maxSize: MAX_BODY_BYTES,
+  onError: (c) => c.json(errorBody('payload_too_large', 'Request too large.'), 413),
+});
+
+/** A subtitle card is up to 8000 characters plus names; JSON escapes and UTF-8 need room. */
+const limitSubtitleBody = bodyLimit({
+  maxSize: 64 * 1024,
   onError: (c) => c.json(errorBody('payload_too_large', 'Request too large.'), 413),
 });
 
@@ -340,6 +347,49 @@ export function messagingRoute(
             : result.reason === 'removed'
               ? 'You were removed from this room.'
               : 'Join the call to send messages.';
+        return c.json(errorBody('forbidden', text), 403);
+      }
+      return c.json(
+        roomMessageResponseSchema.parse({
+          conversationId: result.conversationId,
+          message: result.message,
+          stored: true,
+        }),
+        result.created ? 201 : 200,
+      );
+    },
+  );
+
+  /**
+   * POST /m/rooms/:code/subtitles: a subtitle card (ADR-0030), routed like an in-call message
+   * (ADR-0028); also allowed after the call ended while the room is open, for a participant.
+   */
+  route.post(
+    '/rooms/:code/subtitles',
+    limitSubtitleBody,
+    userRateLimit(db, DM_RATE_RULES.ROOM_SUBTITLES),
+    async (c) => {
+      const code = roomCodeSchema.safeParse(c.req.param('code'));
+      if (!code.success) return c.json(invalid(), 400);
+      const request = sendRoomSubtitlesRequestSchema.safeParse(await readJson(c));
+      if (!request.success) return c.json(invalid(), 400);
+      const result = await sendRoomSubtitles(db, livekit, {
+        userId: c.get('userId'),
+        roomCode: code.data,
+        card: request.data.card,
+        clientId: request.data.clientId,
+      });
+      if (result.kind === 'not_found') return c.json(notFound(), 404);
+      if (result.kind === 'conflict') {
+        return c.json(errorBody('conflict', 'That message id was already used.'), 409);
+      }
+      if (result.kind === 'forbidden') {
+        const text =
+          result.reason === 'chat_closed'
+            ? 'The owner closed the chat.'
+            : result.reason === 'removed'
+              ? 'You were removed from this room.'
+              : 'Only people who took part in the call can send its subtitles.';
         return c.json(errorBody('forbidden', text), 403);
       }
       return c.json(

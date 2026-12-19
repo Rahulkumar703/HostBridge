@@ -28,6 +28,43 @@ const uuid = z.string().uuid();
 export const dmMessageIdSchema = z.string().regex(/^[0-9]{1,19}$/, 'Invalid message id');
 const isoTime = z.string();
 
+/** Subtitles sent into a chat (ADR-0030). */
+export const SUBTITLE_LINES_MAX = 40;
+export const SUBTITLE_SPEAKER_MAX = 40;
+export const SUBTITLE_LINE_TEXT_MAX = 500;
+export const SUBTITLE_TOTAL_CHARS_MAX = 8000;
+export const SUBTITLE_TITLE_MAX = 60;
+
+/** One transcript line. `atMs` is the offset from the first line of the card. */
+export const subtitleLineSchema = z.strictObject({
+  speaker: z.string().transform(cleanChatText).pipe(z.string().min(1).max(SUBTITLE_SPEAKER_MAX)),
+  source: z.enum(['microphone', 'screen']).nullable(),
+  text: z.string().transform(cleanChatText).pipe(z.string().min(1).max(SUBTITLE_LINE_TEXT_MAX)),
+  atMs: z.number().int().min(0).max(86_400_000),
+});
+export type SubtitleLine = z.infer<typeof subtitleLineSchema>;
+
+/** A block of subtitle lines: at most 40 lines and 8000 characters of speaker plus text. */
+export const subtitleCardSchema = z
+  .strictObject({
+    lines: z.array(subtitleLineSchema).min(1).max(SUBTITLE_LINES_MAX),
+    startedAt: z.string().datetime({ offset: true }),
+    title: z
+      .string()
+      .transform(cleanChatText)
+      .pipe(z.string().min(1).max(SUBTITLE_TITLE_MAX))
+      .optional(),
+  })
+  .refine(
+    (card) =>
+      card.lines.reduce((n, l) => n + l.text.length + l.speaker.length, 0) <=
+      SUBTITLE_TOTAL_CHARS_MAX,
+    {
+      message: 'Subtitles are too long',
+    },
+  );
+export type SubtitleCard = z.infer<typeof subtitleCardSchema>;
+
 /** The text of a message: cleaned like chat text, then 1..DM_TEXT_MAX characters. */
 export const dmTextSchema = z
   .string()
@@ -37,7 +74,7 @@ export const dmTextSchema = z
 export const dmCallMediaSchema = z.enum(['voice', 'video']);
 export type DmCallMedia = z.infer<typeof dmCallMediaSchema>;
 
-export const dmMessageKindSchema = z.enum(['text', 'call_invite']);
+export const dmMessageKindSchema = z.enum(['text', 'call_invite', 'subtitle']);
 
 /** GET /m/me and the answer of POST /m/me. */
 export const dmProfileSchema = z.object({ discoverable: z.boolean() });
@@ -87,6 +124,8 @@ export const dmMessageSchema = z.object({
   createdAt: isoTime,
   /** Outcome of the call for call cards; absent or null on old payloads and text messages. */
   call: callOutcomeSchema.nullable().optional(),
+  /** Set for kind "subtitle" (then `text` is the preview "Subtitles (N lines)"); null or absent otherwise. */
+  subtitle: subtitleCardSchema.nullable().optional(),
 });
 export type DmMessage = z.infer<typeof dmMessageSchema>;
 
@@ -147,6 +186,18 @@ export const sendRoomMessageRequestSchema = z.strictObject({
   clientId: uuid,
 });
 export type SendRoomMessageRequest = z.infer<typeof sendRoomMessageRequestSchema>;
+
+/** Body of POST /m/rooms/:code/subtitles. Same routing, auth and idempotency as in-call messages. */
+export const sendRoomSubtitlesRequestSchema = z.strictObject({
+  clientId: uuid,
+  card: subtitleCardSchema,
+});
+export type SendRoomSubtitlesRequest = z.infer<typeof sendRoomSubtitlesRequestSchema>;
+
+/** Preview text of a subtitle message in lists. */
+export function subtitlePreview(lineCount: number): string {
+  return `Subtitles (${lineCount} ${lineCount === 1 ? 'line' : 'lines'})`;
+}
 
 export const roomMessageResponseSchema = z.object({
   conversationId: uuid,

@@ -10,8 +10,10 @@ import {
 } from '@hostbridge/shared';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useWindowShown } from '../../hooks/useWindowShown';
+import { emojiOnlyLook } from '../emojiOnly';
 import { CameraIcon, PhoneIcon } from '../Icons';
 import { Avatar } from './Avatar';
+import { SubtitleCardView } from './SubtitleCardView';
 
 /** Messages from the same person within this time share one header. */
 const GROUP_MS = 5 * 60 * 1000;
@@ -146,6 +148,7 @@ export function MessageList(props: Props) {
         const last = !sameGroup(m, msgAt(i + 1));
         const who = nameOf(m.senderId);
         const tail = last ? (mine ? 'rounded-br-sm' : 'rounded-bl-sm') : '';
+        const look = emojiOnlyLook(m.text);
         return (
           <div
             key={row.key}
@@ -173,7 +176,7 @@ export function MessageList(props: Props) {
               </div>
             )}
             <div
-              className={`flex min-w-0 max-w-[70%] flex-col ${mine ? 'items-end' : 'items-start'}`}
+              className={`flex min-w-0 flex-col ${m.kind === 'subtitle' ? 'w-full max-w-md' : 'max-w-[70%]'} ${mine ? 'items-end' : 'items-start'}`}
             >
               {m.kind === 'call_invite' ? (
                 <InviteCard
@@ -185,16 +188,24 @@ export function MessageList(props: Props) {
                   onJoin={props.onJoin}
                   onCallBack={props.onCallBack}
                 />
+              ) : m.kind === 'subtitle' && m.subtitle ? (
+                <SubtitleCardView card={m.subtitle} time={clock(m.createdAt)} mine={mine} />
               ) : (
                 <div
+                  data-emoji-only={look.count > 0 ? look.count : undefined}
                   className={`flex min-w-16 max-w-full flex-wrap items-end justify-end gap-x-2 rounded-card px-3 py-1.5 ${tail} ${
-                    mine ? 'gold-glass text-accent-ink' : 'row-glass'
+                    look.count > 0 ? '' : mine ? 'gold-glass text-accent-ink' : 'row-glass'
                   }`}
                 >
-                  <p className="min-w-0 text-[0.95rem] break-words whitespace-pre-wrap">{m.text}</p>
+                  <p
+                    data-testid="message-text"
+                    className={`min-w-0 break-words whitespace-pre-wrap ${look.sizeClass || 'text-[0.95rem]'}`}
+                  >
+                    {m.text}
+                  </p>
                   <time
                     dateTime={m.createdAt}
-                    className={`ml-auto text-[0.7rem] ${mine ? 'text-accent-ink/70' : 'text-muted'}`}
+                    className={`ml-auto text-[0.7rem] ${mine && look.count === 0 ? 'text-accent-ink/70' : 'text-muted'}`}
                   >
                     {clock(m.createdAt)}
                   </time>

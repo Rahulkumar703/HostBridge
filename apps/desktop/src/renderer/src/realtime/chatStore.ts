@@ -1,6 +1,12 @@
 import {
   CHAT_TOPIC,
+  SUBTITLE_NOTICE_MAX_BYTES,
   SUBTITLE_NOTICE_TOPIC,
+  SUBTITLE_PACKET_MAX_BYTES,
+  SUBTITLE_TOPIC,
+  decodeSubtitlePacket,
+  encodeSubtitlePacket,
+  type SubtitleCard,
   cleanChatText,
   decodeChatPacket,
   decodeSubtitleNoticeFull,
@@ -178,7 +184,7 @@ export class ChatStore implements CallChat {
   /** Stored messages are merged with the live ones; a client id seen live is never shown twice. */
   addStored = (messages: readonly StoredChatMessage[]): void => {
     const live = this.items.flatMap((i) =>
-      i.kind === 'message' ? [{ clientId: i.clientId ?? null }] : [],
+      i.kind === 'message' || i.kind === 'subtitle-card' ? [{ clientId: i.clientId ?? null }] : [],
     );
     const seen = new Set(live.map((m) => m.clientId));
     const fresh = mergeLiveAndStored(live, messages).filter(
@@ -187,18 +193,35 @@ export class ChatStore implements CallChat {
     if (fresh.length === 0) return;
     const added: ChatItem[] = fresh
       .sort((a, b) => a.at - b.at)
-      .map((m) => ({
-        id: this.id(),
-        kind: 'message' as const,
-        senderId: m.senderId,
-        senderName: m.senderName,
-        isLocal: m.isLocal,
-        text: m.text,
-        at: m.at,
-        clientId: m.clientId,
-      }));
+      .map((m): ChatItem =>
+        m.card
+          ? {
+              id: this.id(),
+              kind: 'subtitle-card',
+              senderId: m.senderId,
+              senderName: m.senderName,
+              isLocal: m.isLocal,
+              card: m.card,
+              at: m.at,
+              clientId: m.clientId,
+            }
+          : {
+              id: this.id(),
+              kind: 'message',
+              senderId: m.senderId,
+              senderName: m.senderName,
+              isLocal: m.isLocal,
+              text: m.text,
+              at: m.at,
+              clientId: m.clientId,
+            },
+      );
     this.items = [...this.items, ...added].slice(-CHAT_MAX_ITEMS);
-    if (!this.open) this.unread += added.filter((i) => i.kind === 'message' && !i.isLocal).length;
+    if (!this.open) {
+      this.unread += added.filter(
+        (i) => (i.kind === 'message' || i.kind === 'subtitle-card') && !i.isLocal,
+      ).length;
+    }
     this.publish();
   };
 
@@ -305,9 +328,11 @@ export class ChatStore implements CallChat {
     sender: { id: string; name: string },
   ): void {
     if (topic === SUBTITLE_NOTICE_TOPIC) {
+      // The "subtitles on" notice has its own topic; cards use SUBTITLE_TOPIC (ADR-0030).
+      if (bytes.byteLength > SUBTITLE_NOTICE_MAX_BYTES) return;
       if (!this.allow(`subtitles:${sender.id}`)) return;
       const notice = decodeSubtitleNoticeFull(bytes);
-      if (notice)
+      if (notice) {
         this.setRemoteSubtitles(
           sender.id,
           notice.on,
@@ -315,6 +340,11 @@ export class ChatStore implements CallChat {
           notice.answers,
           notice.history,
         );
+      }
+      return;
+    }
+    if (topic === SUBTITLE_TOPIC) {
+      this.receiveCard(bytes, sender);
       return;
     }
     if (topic !== CHAT_TOPIC) return;
@@ -336,6 +366,66 @@ export class ChatStore implements CallChat {
       at: this.now(),
     });
   }
+
+  /** A live subtitle card. The sender is the one LiveKit reports, never a field of the packet. */
+  private receiveCard(bytes: Uint8Array, sender: { id: string; name: string }): void {
+    // Same rule as chat: while the owner has the chat closed, only the owner's cards count.
+    if (this.chatClosed === true && sender.id !== this.ownerIdentity) return;
+    if (bytes.byteLength > SUBTITLE_PACKET_MAX_BYTES) return;
+    const local = this.room?.snapshotParticipants().find((p) => p.isLocal);
+    if (local && sender.id === local.id) return; // your own echo
+    if (!this.allow(`card:${sender.id}`)) return;
+    const packet = decodeSubtitlePacket(bytes);
+    if (packet === null) return;
+    if (this.hasClientId(packet.cid)) return;
+    this.add({
+      id: this.id(),
+      kind: 'subtitle-card',
+      senderId: sender.id,
+      senderName: sender.name || 'Guest',
+      isLocal: false,
+      card: packet.card,
+      at: this.now(),
+      clientId: packet.cid,
+    });
+  }
+
+  private hasClientId(cid: string): boolean {
+    return this.items.some(
+      (i) => (i.kind === 'message' || i.kind === 'subtitle-card') && i.clientId === cid,
+    );
+  }
+
+  /** Publishes a card on the subtitle topic and shows it in your own panel (ADR-0030). */
+  sendSubtitleCard = async (card: SubtitleCard, clientId: string): Promise<boolean> => {
+    const room = this.room;
+    const local = room?.snapshotParticipants().find((p) => p.isLocal);
+    if (!room || (this.chatClosed === true && local?.id !== this.ownerIdentity)) return false;
+    const bytes = encodeSubtitlePacket(card, clientId);
+    if (!bytes) return false;
+    try {
+      await room.sendData(SUBTITLE_TOPIC, bytes);
+    } catch {
+      log.warn('chat', 'subtitle card not sent live');
+      return false;
+    }
+    if (this.room !== room) return false; // left while sending
+    if (!this.hasClientId(clientId)) {
+      this.add({
+        id: this.id(),
+        kind: 'subtitle-card',
+        senderId: local?.id ?? 'local',
+        senderName: local?.name ?? 'You',
+        isLocal: true,
+        card,
+        at: this.now(),
+        clientId,
+      });
+    }
+    return true;
+  };
+
+  isLive = (): boolean => this.room !== null;
 
   /** At most 5 messages per sender per 5 seconds; the rest are dropped and only counted. */
   private allow(senderId: string): boolean {
@@ -415,7 +505,9 @@ export class ChatStore implements CallChat {
 
   private add(item: ChatItem): void {
     this.items = [...this.items, item].slice(-CHAT_MAX_ITEMS);
-    if (item.kind === 'message' && !item.isLocal && !this.open) this.unread += 1;
+    if ((item.kind === 'message' || item.kind === 'subtitle-card') && !item.isLocal && !this.open) {
+      this.unread += 1;
+    }
     this.publish();
   }
 

@@ -34,6 +34,9 @@ import { DiscoverySwitch } from './messaging/DiscoverySwitch';
 import type { DmStoreApi } from '../messaging/dmStore';
 import { getGlass, setGlass } from '../hooks/useGlass';
 import { setAlerts, useAlerts } from '../messaging/alertPrefs';
+import { CAMERA_QUALITIES, CAMERA_QUALITY_LABEL, parseCameraQuality } from '@hostbridge/shared';
+import { setVideoQualityPrefs, useVideoQualityPrefs } from '../realtime/videoQualityPrefs';
+import { SCREEN_CHOICES, SCREEN_CHOICE_LABEL, parseScreenChoice } from '../realtime/videoQuality';
 
 const KeyMapping = lazy(() =>
   import('./KeyMapping').then((module) => ({ default: module.KeyMapping })),
@@ -227,6 +230,7 @@ export function SettingsDialog({
   }, []);
   const [reduced, setReduced] = useState(getGlass() === 'off');
   const alerts = useAlerts();
+  const videoPrefs = useVideoQualityPrefs();
 
   useEffect(() => {
     let cancelled = false;
@@ -358,6 +362,28 @@ export function SettingsDialog({
                   options={RESOLUTIONS}
                   onChange={(id) => devices.setResolution(id as VideoResolution)}
                 />
+                <section aria-label="Video quality" className="grid gap-3">
+                  <h3 className="font-medium">Video quality</h3>
+                  <Dropdown
+                    label="Default camera quality"
+                    value={videoPrefs.camera}
+                    options={CAMERA_QUALITIES.map((id) => ({
+                      id,
+                      label: CAMERA_QUALITY_LABEL[id],
+                    }))}
+                    onChange={(id) => setVideoQualityPrefs({ camera: parseCameraQuality(id) })}
+                  />
+                  <Dropdown
+                    label="Default screen share quality"
+                    value={videoPrefs.screen}
+                    options={SCREEN_CHOICES.map((id) => ({ id, label: SCREEN_CHOICE_LABEL[id] }))}
+                    onChange={(id) => setVideoQualityPrefs({ screen: parseScreenChoice(id) })}
+                  />
+                  <p className="text-sm text-muted">
+                    Used when you join a call. You can change them during a call with the Quality
+                    button. Higher screen share choices use more CPU and bandwidth.
+                  </p>
+                </section>
                 <p className="text-sm text-muted">
                   Your own video is shown mirrored to you. Others see it the normal way round.
                 </p>

@@ -1,10 +1,10 @@
 import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm';
-import { inCallChatTarget, type DmMessage } from '@hostbridge/shared';
+import { inCallChatTarget, type DmMessage, type SubtitleCard } from '@hostbridge/shared';
 import type { Database } from '../db/client';
 import { dmConversations, dmMembers, dmMessages, roomParticipants } from '../db/schema';
 import type { LiveKitGateway } from '../livekit-gateway';
 import { findRoomByCode, isBlocked, isOpen } from '../rooms';
-import { sendMessage, toDmMessage } from './service';
+import { sendMessage, sendSubtitles, toDmMessage } from './service';
 
 export type RoomSendResult =
   | { kind: 'ok'; conversationId: string; message: DmMessage; created: boolean }
@@ -42,6 +42,22 @@ async function accountsInRoom(
     if (row.leftAt === null) now.add(row.userId);
   }
   return { now, everConnected };
+}
+
+/** True when this account has a participant row (not removed) in the room. */
+async function tookPart(db: Database, roomId: string, userId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: roomParticipants.id })
+    .from(roomParticipants)
+    .where(
+      and(
+        eq(roomParticipants.roomId, roomId),
+        eq(roomParticipants.userId, userId),
+        isNull(roomParticipants.removedAt),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
 }
 
 /**
@@ -94,7 +110,32 @@ export async function sendRoomMessage(
   livekit: LiveKitGateway,
   input: { userId: string; roomCode: string; text: string; clientId: string },
 ): Promise<RoomSendResult> {
-  const { userId, text, clientId } = input;
+  return sendInRoom(db, livekit, { ...input, payload: { kind: 'text', text: input.text } });
+}
+
+/**
+ * Subtitles from the transcript (ADR-0030): same rules as `sendRoomMessage`, and also allowed after
+ * the call ended while the room is open, for someone who took part (a participant row exists).
+ */
+export async function sendRoomSubtitles(
+  db: Database,
+  livekit: LiveKitGateway,
+  input: { userId: string; roomCode: string; card: SubtitleCard; clientId: string },
+): Promise<RoomSendResult> {
+  return sendInRoom(db, livekit, {
+    ...input,
+    payload: { kind: 'subtitle', card: input.card },
+  });
+}
+
+type Payload = { kind: 'text'; text: string } | { kind: 'subtitle'; card: SubtitleCard };
+
+async function sendInRoom(
+  db: Database,
+  livekit: LiveKitGateway,
+  input: { userId: string; roomCode: string; clientId: string; payload: Payload },
+): Promise<RoomSendResult> {
+  const { userId, clientId, payload } = input;
   const room = await findRoomByCode(db, input.roomCode);
   if (!room || !isOpen(room)) return { kind: 'not_found' };
   const identity = `${USER_PREFIX}${userId}`;
@@ -110,7 +151,14 @@ export async function sendRoomMessage(
       const id = userIdOf(p.identity);
       return id ? [id] : [];
     });
-    if (!liveIds.includes(userId)) return { kind: 'forbidden', reason: 'not_in_call' };
+    if (!liveIds.includes(userId)) {
+      // Subtitles are often sent after leaving: a former participant of this open room may.
+      if (payload.kind !== 'subtitle' || !(await tookPart(db, room.id, userId))) {
+        return { kind: 'forbidden', reason: 'not_in_call' };
+      }
+      everConnected.add(userId);
+      present.add(userId);
+    }
     for (const id of liveIds) {
       present.add(id);
       everConnected.add(id);
@@ -127,7 +175,13 @@ export async function sendRoomMessage(
     .where(and(eq(dmMessages.senderId, userId), eq(dmMessages.clientId, clientId)))
     .limit(1);
   if (existing) {
-    return existing.body === text
+    const same =
+      payload.kind === 'text'
+        ? existing.kind === 'text' && existing.body === payload.text
+        : existing.kind === 'subtitle' && toDmMessage(existing).subtitle !== null
+          ? JSON.stringify(toDmMessage(existing).subtitle) === JSON.stringify(payload.card)
+          : false;
+    return same
       ? {
           kind: 'ok',
           conversationId: existing.conversationId,
@@ -164,7 +218,10 @@ export async function sendRoomMessage(
     target === 'origin-direct' && originId
       ? originId
       : await ensureRoomChat(db, room.id, userId, present);
-  const sent = await sendMessage(db, conversationId, userId, text, clientId);
+  const sent =
+    payload.kind === 'text'
+      ? await sendMessage(db, conversationId, userId, payload.text, clientId)
+      : await sendSubtitles(db, conversationId, userId, payload.card, clientId);
   if (sent.kind === 'conflict') return { kind: 'conflict' };
   return { kind: 'ok', conversationId, message: sent.message, created: sent.created };
 }

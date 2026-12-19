@@ -4,6 +4,8 @@ import App from './App';
 import { createRoomsApi } from './api/roomsClient';
 import { createMessagingApi } from './api/messagingClient';
 import { DmStore } from './messaging/dmStore';
+import { sameRoomCode } from './messaging/conversations';
+import { createSubtitleSender } from './messaging/subtitleSender';
 import { AuthSession } from './auth/authSession';
 import { CallSession } from './realtime/callSession';
 import { createLiveKitRoom } from './realtime/livekitRoom';
@@ -52,8 +54,25 @@ const dm = new DmStore({
 
 dmRef.current = dm;
 
+// Sending subtitles into the room chat (ADR-0030): live packet while connected to that room, plus
+// the stored copy. Only signed-in people are given it (see App).
+const subtitleSender = createSubtitleSender({
+  api: messagingApi,
+  getAccessToken: auth.getAccessToken,
+  refreshAccessToken: auth.refreshAccessToken,
+  publisherFor: (code) => {
+    const connected = session.connectedCode();
+    return connected !== null && sameRoomCode(connected, code)
+      ? session.chat.sendSubtitleCard
+        ? session.chat.sendSubtitleCard
+        : null
+      : null;
+  },
+  adopt: (result) => dm.adoptRoomMessage(result),
+});
+
 createRoot(container).render(
   <StrictMode>
-    <App session={session} auth={auth} rooms={rooms} dm={dm} />
+    <App session={session} auth={auth} rooms={rooms} dm={dm} subtitleSender={subtitleSender} />
   </StrictMode>,
 );

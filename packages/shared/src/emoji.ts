@@ -204,3 +204,46 @@ export function searchEmoji(query: string): EmojiEntry[] {
   }
   return found;
 }
+
+// Emoji-only detection without regex Unicode property escapes (Hermes on the phone may lack them):
+// the known emoji strings are removed greedily; text is "emoji only" when nothing else is left.
+const EMOJI_JOINERS = /[\u200d\ufe0f\ufe0e\u{1f3fb}-\u{1f3ff}\s]/gu;
+let emojiByLength: string[] | null = null;
+function knownEmoji(): string[] {
+  if (!emojiByLength) {
+    const set = new Set<string>();
+    for (const [e] of EMOJI) set.add(e.replace(EMOJI_JOINERS, ''));
+    for (const cat of EMOJI_CATEGORIES)
+      for (const [e] of cat.emoji) set.add(e.replace(EMOJI_JOINERS, ''));
+    emojiByLength = [...set].filter(Boolean).sort((a, b) => b.length - a.length);
+  }
+  return emojiByLength;
+}
+
+/**
+ * How many emoji a message contains when it has ONLY emoji (and spaces), else 0.
+ * Used to show emoji-only messages large, like WhatsApp (1 to 3 emoji biggest).
+ */
+export function emojiOnlyCount(text: string): number {
+  const cleaned = text.replace(EMOJI_JOINERS, '');
+  if (!cleaned) return 0;
+  const known = knownEmoji();
+  let rest = cleaned;
+  let count = 0;
+  while (rest) {
+    const hit = known.find((e) => rest.startsWith(e));
+    if (!hit) return 0;
+    rest = rest.slice(hit.length);
+    count += 1;
+    if (count > 30) return 0;
+  }
+  return count;
+}
+
+/** Font scale for an emoji-only message: 1 emoji largest, 2-3 large, 4+ medium, text normal. */
+export function emojiOnlyScale(count: number): number {
+  if (count <= 0) return 1;
+  if (count === 1) return 3.2;
+  if (count <= 3) return 2.4;
+  return 1.7;
+}

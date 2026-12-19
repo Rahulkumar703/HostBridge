@@ -15,6 +15,8 @@ import { useDm } from '../state/dm';
 import { useStore } from '../state/store';
 import { BUBBLE_MAX, colors, nameColor, radius, space } from '../theme';
 import { Composer } from '../components/Composer';
+import { bigEmojiStyle } from '../lib/emojiMessage';
+import { SubtitleCardView } from '../components/SubtitleCardView';
 import { Avatar, ErrorText, Glass, Header, IconButton, Keyboard, Page } from '../ui';
 
 const clock = (iso: string) =>
@@ -63,6 +65,8 @@ const Bubble = memo(function Bubble({
 }) {
   const ink = mine ? colors.accentInk : colors.fg;
   const soft = mine ? 'rgba(26,19,7,0.6)' : colors.muted;
+  const big =
+    m.kind === 'call_invite' || m.kind === 'subtitle' ? null : bigEmojiStyle(m.text ?? '');
   let content;
   let missed = false;
   let joinable = false;
@@ -117,8 +121,12 @@ const Bubble = memo(function Bubble({
         ) : null}
       </View>
     );
+  } else if (m.kind === 'subtitle' && m.subtitle) {
+    content = (
+      <SubtitleCardView card={m.subtitle} time={clock(m.createdAt)} ink={ink} soft={soft} />
+    );
   } else {
-    content = <Text style={{ color: ink, fontSize: 16 }}>{m.text}</Text>;
+    content = <Text style={{ color: ink, fontSize: 16, ...(big ?? {}) }}>{m.text}</Text>;
   }
   const meta =
     m.kind === 'call_invite' ? null : (
@@ -153,7 +161,12 @@ const Bubble = memo(function Bubble({
         transform: [{ scale: pressed ? 0.97 : 1 }],
       })}
     >
-      {mine ? (
+      {big ? (
+        <View style={pad} accessibilityLabel={m.text ?? undefined}>
+          {content}
+          {meta}
+        </View>
+      ) : mine ? (
         <LinearGradient
           colors={['rgba(246,222,168,0.92)', 'rgba(205,160,80,0.82)']}
           style={[

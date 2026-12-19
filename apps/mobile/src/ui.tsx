@@ -101,6 +101,10 @@ function Blob({
  */
 export function Backdrop({ children }: { children: ReactNode }) {
   const target = useRef<ComponentRef<typeof View> | null>(null);
+  // Inside another Backdrop (the tab shell) the glow is already painted: do not paint a second,
+  // shorter one, whose bottom edge showed as a seam above the tab bar.
+  const outer = useContext(BlurCtx);
+  if (outer) return <View style={{ flex: 1 }}>{children}</View>;
   return (
     <BlurCtx.Provider value={target}>
       <View style={{ flex: 1, backgroundColor: colors.bg }}>

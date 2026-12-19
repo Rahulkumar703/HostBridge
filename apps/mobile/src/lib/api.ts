@@ -1,14 +1,22 @@
 import {
   authResponseSchema,
   createRoomResponseSchema,
+  cameraRequestSchema,
+  chatClosedRequestSchema,
+  lockRoomRequestSchema,
+  microphoneRequestSchema,
   myRoomsResponseSchema,
+  participantsResponseSchema,
+  removeParticipantRequestSchema,
   tokenResponseSchema,
   type AuthResponse,
   type CreateRoomResponse,
   type MyRoom,
+  type ParticipantsResponse,
   type TokenResponse,
 } from '@hostbridge/shared';
 import type { z } from 'zod';
+import { permissionBody } from './roomControls';
 
 /** An API failure with a short, safe message for the screen. */
 export class ApiFailure extends Error {
@@ -112,4 +120,51 @@ export const api = {
       body: { displayName },
       accessToken,
     }),
+  /** Owner only: who is in the room and the two room locks. */
+  roomParticipants: (
+    apiUrl: string,
+    accessToken: string,
+    code: string,
+  ): Promise<ParticipantsResponse> =>
+    call(apiUrl, `/rooms/${code}/participants`, participantsResponseSchema, { accessToken }),
+  setRoomLocked: (apiUrl: string, accessToken: string, code: string, locked: boolean) =>
+    call(apiUrl, `/rooms/${code}/lock`, null, {
+      body: lockRoomRequestSchema.parse({ locked }),
+      accessToken,
+    }),
+  setChatClosed: (apiUrl: string, accessToken: string, code: string, closed: boolean) =>
+    call(apiUrl, `/rooms/${code}/chat`, null, {
+      body: chatClosedRequestSchema.parse({ closed }),
+      accessToken,
+    }),
+  /** `identity` absent: everyone but the owner. */
+  setMicrophoneAllowed: (
+    apiUrl: string,
+    accessToken: string,
+    code: string,
+    allowed: boolean,
+    identity?: string,
+  ) =>
+    call(apiUrl, `/rooms/${code}/microphone`, null, {
+      body: microphoneRequestSchema.parse(permissionBody(allowed, identity)),
+      accessToken,
+    }),
+  setCameraAllowed: (
+    apiUrl: string,
+    accessToken: string,
+    code: string,
+    allowed: boolean,
+    identity?: string,
+  ) =>
+    call(apiUrl, `/rooms/${code}/camera`, null, {
+      body: cameraRequestSchema.parse(permissionBody(allowed, identity)),
+      accessToken,
+    }),
+  removeParticipant: (apiUrl: string, accessToken: string, code: string, identity: string) =>
+    call(apiUrl, `/rooms/${code}/remove`, null, {
+      body: removeParticipantRequestSchema.parse({ identity }),
+      accessToken,
+    }),
+  endRoom: (apiUrl: string, accessToken: string, code: string) =>
+    call(apiUrl, `/rooms/${code}/end`, null, { method: 'POST', accessToken }),
 };

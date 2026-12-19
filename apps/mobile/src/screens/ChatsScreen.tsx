@@ -6,6 +6,7 @@ import { ActivityIndicator, FlatList, Pressable, RefreshControl, Text, View } fr
 import { ApiFailure } from '../lib/api';
 import { dm as dmApi } from '../lib/messaging';
 import { callCardView } from '../lib/callCard';
+import { subtitlePreviewText } from '../lib/subtitles';
 import { filterConversations, knownPeerIds, newPeople } from '../lib/chatSearch';
 import { conversationTitle, roomAvatarInitials, senderName } from '../lib/conversations';
 import { SEARCH_DEBOUNCE_MS, listTime, searchQuery, unreadLabel } from '../lib/dm';
@@ -28,7 +29,7 @@ import {
 function preview(
   c: AnyConversation,
   myId: string,
-): { icon?: 'call' | 'videocam' | 'call-outline'; text: string } {
+): { icon?: 'call' | 'videocam' | 'call-outline' | 'chatbox-ellipses-outline'; text: string } {
   const m = c.lastMessage;
   if (!m) return { text: 'No messages yet' };
   const mine = m.senderId === myId;
@@ -38,6 +39,12 @@ function preview(
   }
   // In a room several people talk, so say who.
   const who = mine ? 'You: ' : c.kind === 'room' ? `${senderName(c, m.senderId)}: ` : '';
+  if (m.kind === 'subtitle') {
+    return {
+      icon: 'chatbox-ellipses-outline',
+      text: `${who}${subtitlePreviewText(m.text, m.subtitle)}`,
+    };
+  }
   return { text: `${who}${m.text ?? ''}` };
 }
 

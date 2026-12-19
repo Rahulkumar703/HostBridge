@@ -20,6 +20,7 @@ import {
   type MessagePageResponse,
   type RecentRoom,
   type RoomMessageResponse,
+  type SubtitleCard,
   type StartCallResponse,
   type SyncResponse,
 } from '@hostbridge/shared';
@@ -48,6 +49,13 @@ export interface MessagingApi {
     code: string,
     text: string,
     clientId: string,
+  ): Promise<RoomMessageResponse>;
+  /** Stores a block of subtitle lines in the room chat (POST /m/rooms/:code/subtitles, ADR-0030). */
+  sendRoomSubtitles(
+    token: string,
+    code: string,
+    clientId: string,
+    card: SubtitleCard,
   ): Promise<RoomMessageResponse>;
 }
 
@@ -116,6 +124,11 @@ export function createMessagingApi(getApiUrl: () => Promise<string>): MessagingA
       (await call(token, '/m/rooms/recent', recentRoomsResponseSchema)).rooms,
     removeRecentRoom: (token, code) =>
       call(token, `/m/rooms/recent/${plainCode(code)}`, null, undefined, 'DELETE'),
+    sendRoomSubtitles: (token, code, clientId, card) =>
+      call(token, `/m/rooms/${plainCode(code)}/subtitles`, roomMessageResponseSchema, {
+        clientId,
+        card,
+      }),
     sendRoomMessage: (token, code, text, clientId) =>
       call(token, `/m/rooms/${plainCode(code)}/messages`, roomMessageResponseSchema, {
         text,

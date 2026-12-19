@@ -21,3 +21,24 @@ describe('emoji data', () => {
     expect(searchEmoji('zzzz')).toEqual([]);
   });
 });
+
+import { emojiOnlyCount, emojiOnlyScale } from './emoji';
+
+describe('emoji only', () => {
+  it('counts messages made only of emoji', () => {
+    expect(emojiOnlyCount('😀')).toBe(1);
+    expect(emojiOnlyCount('😀 😂')).toBe(2);
+    expect(emojiOnlyCount('😍😍😍')).toBe(3);
+  });
+  it('is 0 when there is any text', () => {
+    expect(emojiOnlyCount('hi 😀')).toBe(0);
+    expect(emojiOnlyCount('😀!')).toBe(0);
+    expect(emojiOnlyCount('')).toBe(0);
+    expect(emojiOnlyCount('   ')).toBe(0);
+  });
+  it('scales down as the count grows', () => {
+    expect(emojiOnlyScale(0)).toBe(1);
+    expect(emojiOnlyScale(1)).toBeGreaterThan(emojiOnlyScale(3));
+    expect(emojiOnlyScale(3)).toBeGreaterThan(emojiOnlyScale(6));
+  });
+});

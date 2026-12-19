@@ -1,4 +1,9 @@
-import type { DirectConversation, DmMessage, RoomConversation } from '@hostbridge/shared';
+import type {
+  DirectConversation,
+  DmMessage,
+  RoomConversation,
+  SubtitleCard,
+} from '@hostbridge/shared';
 import { vi } from 'vitest';
 import type { MessagingApi } from '../api/messagingClient';
 
@@ -93,6 +98,20 @@ export function fakeApi(): FakeMessagingApi {
       message: msg('11', { conversationId: ROOM_CONV, senderId: ME, text, clientId }),
       stored: true,
     })),
+    sendRoomSubtitles: vi.fn(
+      async (_t: string, _c: string, clientId: string, card: SubtitleCard) => ({
+        conversationId: ROOM_CONV,
+        message: msg('12', {
+          conversationId: ROOM_CONV,
+          senderId: ME,
+          kind: 'subtitle',
+          text: `Subtitles (${card.lines.length} lines)`,
+          subtitle: card,
+          clientId,
+        }),
+        stored: true,
+      }),
+    ),
     sync: vi.fn(async (_t: string, after: string) => ({
       messages: [],
       conversations: [],

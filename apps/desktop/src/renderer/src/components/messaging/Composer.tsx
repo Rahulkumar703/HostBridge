@@ -1,5 +1,6 @@
 import { DM_TEXT_MAX } from '@hostbridge/shared';
 import { useRef, useState, type KeyboardEvent } from 'react';
+import { EmojiPicker } from '../EmojiPicker';
 import { SendIcon } from '../Icons';
 
 /** The counter shows from this many characters on. */
@@ -26,6 +27,19 @@ export function Composer({
     onSend(clean);
     setText('');
     ref.current?.focus();
+  }
+
+  function insert(emoji: string) {
+    const el = ref.current;
+    const start = el?.selectionStart ?? text.length;
+    const end = el?.selectionEnd ?? text.length;
+    const next = (text.slice(0, start) + emoji + text.slice(end)).slice(0, max);
+    setText(next);
+    const caret = Math.min(start + emoji.length, next.length);
+    requestAnimationFrame(() => {
+      el?.focus();
+      el?.setSelectionRange(caret, caret);
+    });
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -61,6 +75,7 @@ export function Composer({
           </p>
         )}
       </div>
+      <EmojiPicker onPick={insert} />
       <button
         type="submit"
         disabled={!canSend}

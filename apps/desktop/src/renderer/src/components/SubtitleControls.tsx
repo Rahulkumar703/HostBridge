@@ -193,7 +193,10 @@ export function SubtitleBar({
   onCopyAnswer,
   peopleAllowed = true,
   screenAllowed = true,
+  sendAction,
 }: {
+  /** The "Send to chat" button (signed-in people only); the panel only gives it a place. */
+  sendAction?: ReactNode;
   /** AI answers, shown inside the list right after the line they followed. */
   answerList?: readonly AnswerCard[];
   /** A global answering problem (no keys, every key used up), shown as a row at the top of the box. */
@@ -453,6 +456,7 @@ export function SubtitleBar({
           >
             <ExpandIcon shrink={full} />
           </button>
+          {sendAction}
           <button
             type="button"
             onClick={() => subtitles.setEnabled(false)}

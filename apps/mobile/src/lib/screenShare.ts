@@ -1,5 +1,10 @@
 // Pure screen-share logic for the phone: no React Native imports, so it is unit tested in node.
-import { ROOM_MAX_SHARERS } from '@hostbridge/shared';
+import {
+  DEFAULT_SCREEN_QUALITY,
+  ROOM_MAX_SHARERS,
+  SCREEN_PRESETS,
+  type ScreenQuality,
+} from '@hostbridge/shared';
 
 export type ShareResult = 'started' | 'cancelled' | 'refused' | 'error';
 export type ShareState = 'idle' | 'starting' | 'sharing' | 'stopping';
@@ -13,9 +18,6 @@ export const SCREEN_SOUND_SUPPORTED = false;
 
 export const SOUND_UNAVAILABLE_HINT = 'Sound is not available on this phone/version';
 
-/** Screens publish at 5 to 15 fps with the "detail" hint (realtime rules). */
-export const SHARE_RESOLUTION = { width: 1280, height: 720, frameRate: 15 } as const;
-
 export interface ShareCaptureOptions {
   audio: boolean;
   contentHint: 'detail';
@@ -23,11 +25,15 @@ export interface ShareCaptureOptions {
 }
 
 /** Options for `setScreenShareEnabled(true, options)`. Sound is only requested when it works. */
-export function buildShareOptions(wantAudio: boolean): ShareCaptureOptions {
+export function buildShareOptions(
+  wantAudio: boolean,
+  quality: ScreenQuality = DEFAULT_SCREEN_QUALITY,
+): ShareCaptureOptions {
+  const { width, height, frameRate } = SCREEN_PRESETS[quality];
   return {
     audio: wantAudio && SCREEN_SOUND_SUPPORTED,
     contentHint: 'detail',
-    resolution: { ...SHARE_RESOLUTION },
+    resolution: { width, height, frameRate },
   };
 }
 

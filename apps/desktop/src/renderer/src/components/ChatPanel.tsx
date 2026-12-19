@@ -11,8 +11,10 @@ import {
 import type { ChatItem } from '../realtime/types';
 import { formatClockIST } from '../realtime/meetingTime';
 import type { ChatSource } from './chatSource';
+import { emojiOnlyLook } from './emojiOnly';
 import { EmojiPicker } from './EmojiPicker';
 import { SendIcon } from './Icons';
+import { SubtitleCardView } from './messaging/SubtitleCardView';
 
 export const MAX_CHAT_LENGTH = 500;
 /** The counter appears when this many characters are left or fewer. */
@@ -21,6 +23,17 @@ const COUNTER_FROM = 450;
 const STICK_PX = 24;
 
 function Row({ item, ownerIdentity }: { item: ChatItem; ownerIdentity: string | null }) {
+  if (item.kind === 'subtitle-card') {
+    return (
+      <li className={`flex flex-col gap-0.5 ${item.isLocal ? 'items-end' : 'items-start'}`}>
+        <span className="flex gap-2 px-1 text-xs text-muted">
+          <span>{item.isLocal ? 'You' : item.senderName}</span>
+          <time dateTime={new Date(item.at).toISOString()}>{formatClockIST(item.at)}</time>
+        </span>
+        <SubtitleCardView card={item.card} time={formatClockIST(item.at)} mine={item.isLocal} />
+      </li>
+    );
+  }
   if (item.kind !== 'message') {
     let line: string;
     if (!('name' in item)) {
@@ -44,6 +57,7 @@ function Row({ item, ownerIdentity }: { item: ChatItem; ownerIdentity: string | 
       : item.senderId.startsWith('guest:')
         ? 'Guest'
         : null;
+  const look = emojiOnlyLook(item.text);
   return (
     <li className={`flex flex-col gap-0.5 ${item.isLocal ? 'items-end' : 'items-start'}`}>
       <span className="flex gap-2 px-1 text-xs text-muted">
@@ -59,8 +73,11 @@ function Row({ item, ownerIdentity }: { item: ChatItem; ownerIdentity: string | 
         <time dateTime={new Date(item.at).toISOString()}>{formatClockIST(item.at)}</time>
       </span>
       <p
-        className={`max-w-full rounded-field border px-3 py-1.5 text-sm break-words whitespace-pre-wrap ${
-          item.isLocal ? 'border-accent/50 bg-accent/15' : 'row-glass'
+        data-emoji-only={look.count > 0 ? look.count : undefined}
+        className={`max-w-full rounded-field border px-3 py-1.5 break-words whitespace-pre-wrap ${
+          look.count > 0
+            ? `border-transparent ${look.sizeClass}`
+            : `text-sm ${item.isLocal ? 'border-accent/50 bg-accent/15' : 'row-glass'}`
         } ${item.failed ? 'border-danger/60' : ''}`}
       >
         {item.text}
@@ -162,6 +179,9 @@ function ChatPanelImpl({ chat, header, isOwner = false }: ChatPanelProps) {
                 ? 'Messages from signed-in users are saved until the room closes.'
                 : 'Guest messages are not saved.'}
             </p>
+          )}
+          {saving === false && items.some((i) => i.kind === 'subtitle-card') && (
+            <p className="text-xs text-muted">Subtitles are not saved for guests.</p>
           )}
           {note && (
             <p aria-live="polite" className="text-xs text-warn">

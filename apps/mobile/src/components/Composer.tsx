@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState, type ComponentRef } from 'react';
 import { Keyboard as RNKeyboard, TextInput, View } from 'react-native';
 import { insertAtCursor, type Selection } from '../lib/textEdit';
 import { colors, space } from '../theme';
@@ -21,6 +21,7 @@ export function Composer({
   const [text, setText] = useState('');
   const [selection, setSelection] = useState<Selection>({ start: 0, end: 0 });
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const input = useRef<ComponentRef<typeof TextInput>>(null);
 
   function send() {
     const value = text.trim();
@@ -58,10 +59,12 @@ export function Composer({
             size={42}
             onPress={() => {
               if (!emojiOpen) RNKeyboard.dismiss();
+              else input.current?.focus();
               setEmojiOpen((v) => !v);
             }}
           />
           <TextInput
+            ref={input}
             value={text}
             onChangeText={setText}
             selection={selection}

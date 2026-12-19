@@ -11,10 +11,11 @@ import {
 } from './screenShare';
 
 describe('screen share logic', () => {
-  it('builds detail-hint options at 15 fps and never asks for sound that cannot work', () => {
+  it('builds detail-hint options from the chosen preset and never asks for sound that cannot work', () => {
     const o = buildShareOptions(true);
     expect(o.contentHint).toBe('detail');
-    expect(o.resolution.frameRate).toBeLessThanOrEqual(15);
+    expect(o.resolution).toEqual({ width: 1920, height: 1080, frameRate: 30 });
+    expect(buildShareOptions(false, 'p720').resolution.height).toBe(720);
     expect(o.audio).toBe(SCREEN_SOUND_SUPPORTED);
   });
 

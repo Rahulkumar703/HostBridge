@@ -17,3 +17,12 @@ A native module (or a patch to react-native-webrtc) using `AudioPlaybackCaptureC
 
 ## Consequences
 Shares are silent. Unverified on device.
+
+## Call layout and quality (mobile)
+
+Decision (2026-12): the phone call screen uses one stage tile (pinned tile, else newest remote share) plus a strip of the other tiles; with no stage it shows a grid and a floating self view. Pure rules live in `apps/mobile/src/lib/callLayout.ts` and `callQuality.ts` (unit tested).
+
+- Receiving: strip tiles request LOW, the stage uses the saved viewing quality (or a per-tile override), tiles that are hidden (strip collapsed, chat open) are paused with `RemoteTrackPublication.setEnabled(false)`. `auto` asks for HIGH and lets adaptive stream trim it.
+- Sending: simulcast on, dynacast on, share simulcast layers 360p (and 720p for 1080p shares). Camera quality change restarts the camera (livekit-client 2.25 has no live publishing-options setter); share quality applies to the next share (a restart would show the Android picker again).
+- My own share is not previewed on the phone (saves CPU).
+- Not verified on a device (Moto g34): frame rate, battery, rotation behaviour. No rotation lock (would need a new dependency).

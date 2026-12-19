@@ -1,0 +1,7 @@
+ALTER TABLE "dm_messages" DROP CONSTRAINT "dm_messages_kind";--> statement-breakpoint
+ALTER TABLE "dm_messages" DROP CONSTRAINT "dm_messages_shape";--> statement-breakpoint
+ALTER TABLE "dm_messages" ADD COLUMN "subtitle" jsonb;--> statement-breakpoint
+ALTER TABLE "dm_messages" ADD CONSTRAINT "dm_messages_kind" CHECK ("dm_messages"."kind" in ('text', 'call_invite', 'subtitle'));--> statement-breakpoint
+ALTER TABLE "dm_messages" ADD CONSTRAINT "dm_messages_shape" CHECK (("dm_messages"."kind" = 'text' and "dm_messages"."body" is not null and char_length("dm_messages"."body") between 1 and 2000 and "dm_messages"."room_code" is null and "dm_messages"."call_media" is null and "dm_messages"."subtitle" is null)
+        or ("dm_messages"."kind" = 'call_invite' and "dm_messages"."room_code" is not null and "dm_messages"."call_media" in ('voice', 'video') and ("dm_messages"."body" is null or char_length("dm_messages"."body") between 1 and 2000) and "dm_messages"."subtitle" is null)
+        or ("dm_messages"."kind" = 'subtitle' and "dm_messages"."subtitle" is not null and "dm_messages"."body" is not null and char_length("dm_messages"."body") between 1 and 2000 and "dm_messages"."room_code" is null and "dm_messages"."call_media" is null));

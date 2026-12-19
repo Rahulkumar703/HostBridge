@@ -1,6 +1,8 @@
 import { formatRoomCode, type MyRoom, type RecentRoom } from '@hostbridge/shared';
 import { useCallback, useEffect, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Clipboard, ScrollView, Share, Text, View } from 'react-native';
+import { OpenRoomTile } from '../components/OpenRoomTile';
+import { hostActionMessage, patchExtra, roomTileView, type RoomExtra } from '../lib/roomControls';
 import { JoinRoomCard } from '../components/JoinRoomCard';
 import { api, ApiFailure } from '../lib/api';
 import { dm } from '../lib/messaging';
@@ -9,7 +11,17 @@ import { useCallActions } from '../lib/useCallActions';
 import type { JoinRequest } from '../lib/join';
 import { useStore } from '../state/store';
 import { colors } from '../theme';
-import { ErrorText, Glass, GoldButton, Header, IconButton, Keyboard, MenuRow, Page } from '../ui';
+import {
+  ConfirmSheet,
+  ErrorText,
+  Glass,
+  GoldButton,
+  Header,
+  IconButton,
+  Keyboard,
+  MenuRow,
+  Page,
+} from '../ui';
 
 /** Home: create a room, join a room by code, and your open rooms. Nothing else. */
 export function HomeScreen({ onJoin }: { onJoin: (join: JoinRequest) => void }) {
@@ -18,6 +30,8 @@ export function HomeScreen({ onJoin }: { onJoin: (join: JoinRequest) => void }) 
   const [rooms, setRooms] = useState<MyRoom[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [extras, setExtras] = useState<Record<string, RoomExtra>>({});
+  const [ending, setEnding] = useState<string | null>(null);
   const [recent, setRecent] = useState<RecentRoom[]>([]);
   const calls = useCallActions(onJoin);
 
@@ -42,11 +56,57 @@ export function HomeScreen({ onJoin }: { onJoin: (join: JoinRequest) => void }) 
 
   const loadRooms = useCallback(async () => {
     try {
-      setRooms(await withAuth((u, t) => api.myRooms(u, t)));
+      const mine = await withAuth((u, t) => api.myRooms(u, t));
+      setRooms(mine);
+      // Locks and head count only come from the owner's participants endpoint (a few rooms).
+      const found = await Promise.allSettled(
+        mine.slice(0, 8).map((r) => withAuth((u, t) => api.roomParticipants(u, t, r.code))),
+      );
+      const next: Record<string, RoomExtra> = {};
+      found.forEach((res, i) => {
+        const room = mine[i];
+        if (room && res.status === 'fulfilled') {
+          next[room.code] = {
+            locked: res.value.locked,
+            chatClosed: res.value.chatClosed,
+            count: res.value.participants.length,
+          };
+        }
+      });
+      setExtras(next);
     } catch {
       setRooms([]);
     }
   }, [withAuth]);
+
+  /** Shows the change at once; undoes it with a message when the server says no. */
+  async function change(code: string, patch: Partial<RoomExtra>, request: () => Promise<unknown>) {
+    const before = extras[code];
+    setExtras((m) => ({ ...m, [code]: patchExtra(m[code], patch) }));
+    setError(null);
+    try {
+      await request();
+    } catch (e) {
+      setExtras((m) => {
+        const rest = { ...m };
+        if (before) rest[code] = before;
+        else delete rest[code];
+        return rest;
+      });
+      setError(hostActionMessage(e instanceof ApiFailure ? e.status : 0));
+    }
+  }
+
+  async function endRoom(code: string) {
+    setEnding(null);
+    setError(null);
+    try {
+      await withAuth((u, t) => api.endRoom(u, t, code));
+      setRooms((list) => list.filter((r) => r.code !== code));
+    } catch (e) {
+      setError(hostActionMessage(e instanceof ApiFailure ? e.status : 0));
+    }
+  }
 
   useEffect(() => {
     void loadRooms();
@@ -92,19 +152,33 @@ export function HomeScreen({ onJoin }: { onJoin: (join: JoinRequest) => void }) 
               No open rooms. Create one to share its code.
             </Text>
           ) : (
-            <Glass blur={false} style={{ borderRadius: 18 }}>
-              <View>
-                {rooms.map((r) => (
-                  <MenuRow
+            <View style={{ gap: 10 }}>
+              {rooms.map((r) => {
+                const view = roomTileView(r, extras[r.code], new Date());
+                return (
+                  <OpenRoomTile
                     key={r.code}
-                    icon="link"
-                    title={formatRoomCode(r.code)}
-                    sub="Tap to fill the code"
-                    onPress={() => setCode(formatRoomCode(r.code))}
+                    view={view}
+                    busy={calls.busy}
+                    onFill={() => setCode(view.title)}
+                    onCopy={() => Clipboard.setString(view.title)}
+                    onShare={() => void Share.share({ message: view.shareText })}
+                    onJoin={() => void calls.joinCode(r.code, undefined, 'voice')}
+                    onLock={() =>
+                      void change(r.code, { locked: !view.locked }, () =>
+                        withAuth((u, t) => api.setRoomLocked(u, t, r.code, !view.locked)),
+                      )
+                    }
+                    onChat={() =>
+                      void change(r.code, { chatClosed: !view.chatClosed }, () =>
+                        withAuth((u, t) => api.setChatClosed(u, t, r.code, !view.chatClosed)),
+                      )
+                    }
+                    onEnd={() => setEnding(r.code)}
                   />
-                ))}
-              </View>
-            </Glass>
+                );
+              })}
+            </View>
           )}
           <Text style={{ color: colors.muted, fontSize: 13, marginLeft: 6 }}>Recent rooms</Text>
           {recent.length === 0 ? (
@@ -154,6 +228,15 @@ export function HomeScreen({ onJoin }: { onJoin: (join: JoinRequest) => void }) 
             </Glass>
           )}
           <ErrorText>{calls.error}</ErrorText>
+          <ConfirmSheet
+            visible={ending !== null}
+            danger
+            title="End this room?"
+            message="It closes for everyone and its group chat is removed. This cannot be undone."
+            confirmLabel="End room"
+            onCancel={() => setEnding(null)}
+            onConfirm={() => ending && void endRoom(ending)}
+          />
         </ScrollView>
       </Keyboard>
     </Page>

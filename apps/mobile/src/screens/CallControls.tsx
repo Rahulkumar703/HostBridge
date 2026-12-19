@@ -15,10 +15,28 @@ export function CallControls({
   call,
   onOpenChat,
   onLeave,
+  onOpenQuality,
+  selfHidden,
+  onToggleSelf,
+  stageMode,
+  stripCollapsed,
+  onToggleStrip,
+  isOwner,
+  onOpenAdmin,
 }: {
   call: Call;
   onOpenChat: () => void;
   onLeave: () => void;
+  onOpenQuality: () => void;
+  selfHidden: boolean;
+  onToggleSelf: () => void;
+  /** A tile is on the stage, so the camera strip exists and can be collapsed. */
+  stageMode: boolean;
+  stripCollapsed: boolean;
+  onToggleStrip: () => void;
+  /** Only the room's owner gets the Room controls entry. */
+  isOwner: boolean;
+  onOpenAdmin: () => void;
 }) {
   const [toast, setToast] = useState<string | null>(null);
   const toggleShare = () => {
@@ -35,7 +53,7 @@ export function CallControls({
       {toast ? (
         <Text style={{ color: colors.danger, textAlign: 'center', paddingBottom: 6 }}>{toast}</Text>
       ) : null}
-      <View style={{ flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center' }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 10 }}>
         <IconButton
           icon={call.micOn ? 'mic' : 'mic-off'}
           label={call.micOn ? 'Mute microphone' : 'Unmute microphone'}
@@ -72,6 +90,32 @@ export function CallControls({
           active={call.sharing}
           onPress={toggleShare}
         />
+        {call.camOn ? (
+          <IconButton
+            icon={selfHidden ? 'eye-off' : 'eye'}
+            label={selfHidden ? 'Show my video' : 'Hide my video'}
+            size={44}
+            active={!selfHidden}
+            onPress={onToggleSelf}
+          />
+        ) : null}
+        {stageMode ? (
+          <IconButton
+            icon={stripCollapsed ? 'albums-outline' : 'albums'}
+            label={stripCollapsed ? 'Show camera strip' : 'Hide camera strip'}
+            size={44}
+            onPress={onToggleStrip}
+          />
+        ) : null}
+        <IconButton icon="options" label="Call quality" size={44} onPress={onOpenQuality} />
+        {isOwner ? (
+          <IconButton
+            icon="shield-checkmark"
+            label="Room controls"
+            size={44}
+            onPress={onOpenAdmin}
+          />
+        ) : null}
         <IconButton
           icon="chatbubble"
           label="Call chat"

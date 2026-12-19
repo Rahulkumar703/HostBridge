@@ -11,6 +11,9 @@ import {
 } from 'react';
 import { COMPUTER_SOURCE_ID, useSubtitleFeeder } from './hooks/useSubtitleFeeder';
 import { useBridgeAdapter, useSubtitles } from './hooks/useSubtitles';
+import { LiveSendToChat } from './components/SendToChat';
+import { SubtitleSenderContext } from './messaging/SubtitleSenderContext';
+import type { SubtitleSender } from './messaging/subtitleSender';
 import { SUBTITLES_JUMP_LATEST, SubtitleBar, SubtitleToggle } from './components/SubtitleControls';
 import { bridgeAnswers, useAnswers } from './hooks/useAnswers';
 import { useComputerSound } from './hooks/useComputerSound';
@@ -82,6 +85,8 @@ interface AppProps {
   rooms: RoomsApi;
   /** Direct messages. Without it the signed-in home is the plain rooms screen. */
   dm?: DmStoreApi;
+  /** Sends subtitles into the room chat (ADR-0030). Offered to signed-in people only. */
+  subtitleSender?: SubtitleSender;
 }
 
 function describeCreateError(error: unknown): string {
@@ -94,10 +99,13 @@ function describeCreateError(error: unknown): string {
   return 'Could not create a room. Check that the HostBridge service is running, then try again.';
 }
 
-export default function App({ session, auth, rooms, dm }: AppProps) {
+export default function App({ session, auth, rooms, dm, subtitleSender }: AppProps) {
   const state = useSyncExternalStore(session.subscribe, session.getState);
   const shownError = useAutoHideError(state);
   const account = useSyncExternalStore(auth.subscribe, auth.getState);
+  // Guests and signed-out people never get the "Send to chat" button.
+  const senderForUser =
+    account.status === 'signedIn' && account.user ? (subtitleSender ?? null) : null;
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [failed, setFailed] = useState(false);
@@ -636,7 +644,7 @@ export default function App({ session, auth, rooms, dm }: AppProps) {
   );
 
   return (
-    <>
+    <SubtitleSenderContext.Provider value={senderForUser}>
       <TitleBar
         clickThroughKey={info?.clickThrough ? formatAccelerator(keymap.toggleClickThrough) : null}
       />
@@ -901,6 +909,13 @@ export default function App({ session, auth, rooms, dm }: AppProps) {
                     subtitles={subtitles}
                     nameOf={subtitleNameOf}
                     codePill={codePill}
+                    sendAction={
+                      <LiveSendToChat
+                        code={roomCode}
+                        lines={subtitles.lines}
+                        nameOf={subtitleNameOf}
+                      />
+                    }
                     onFullChange={onFullChange}
                     className="mt-2"
                     onAnswer={answers.enabled ? answers.answerThis : undefined}
@@ -936,6 +951,7 @@ export default function App({ session, auth, rooms, dm }: AppProps) {
               onWatch={(id) => session.watchShare(id)}
               onUnwatch={(id) => session.unwatchShare(id)}
               onLeave={() => void session.leave()}
+              {...(session.quality ? { quality: session.quality } : {})}
             />
           ) : dm && account.status === 'signedIn' && account.user ? (
             <MessagingHome
@@ -1068,6 +1084,6 @@ export default function App({ session, auth, rooms, dm }: AppProps) {
           )}
         </main>
       </div>
-    </>
+    </SubtitleSenderContext.Provider>
   );
 }

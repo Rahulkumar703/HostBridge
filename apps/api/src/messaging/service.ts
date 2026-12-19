@@ -8,6 +8,9 @@ import {
   DM_UNREAD_CAP,
   ROOM_MEMBERS_MAX,
   roomTitle,
+  subtitleCardSchema,
+  subtitlePreview,
+  type SubtitleCard,
   type AnyConversation,
   type CallOutcome,
   type DmCallMedia,
@@ -49,13 +52,20 @@ export function toDmMessage(row: MessageRow): DmMessage {
     id: row.id.toString(),
     conversationId: row.conversationId,
     senderId: row.senderId,
-    kind: row.kind === 'call_invite' ? 'call_invite' : 'text',
+    kind:
+      row.kind === 'call_invite' ? 'call_invite' : row.kind === 'subtitle' ? 'subtitle' : 'text',
     text: row.body,
     roomCode: row.roomCode,
     callMedia: row.callMedia === 'video' ? 'video' : row.callMedia === 'voice' ? 'voice' : null,
     clientId: row.clientId,
     createdAt: row.createdAt.toISOString(),
+    subtitle: row.kind === 'subtitle' ? parseCard(row.subtitle) : null,
   };
+}
+
+function parseCard(value: unknown): SubtitleCard | null {
+  const parsed = subtitleCardSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 export async function getDiscoverable(db: Database, userId: string): Promise<boolean> {
@@ -375,6 +385,53 @@ export async function sendMessage(
       .limit(1);
     // The same clientId used for another conversation or other text is a client bug.
     if (!existing || existing.conversationId !== conversationId || existing.body !== text) {
+      return { kind: 'conflict' } as const;
+    }
+    return { kind: 'ok', message: toDmMessage(existing), created: false } as const;
+  });
+}
+
+/** Stores a subtitle card as a message (ADR-0030). Idempotent by sender and clientId. */
+export async function sendSubtitles(
+  db: Database,
+  conversationId: string,
+  senderId: string,
+  card: SubtitleCard,
+  clientId: string,
+): Promise<SendResult> {
+  const preview = subtitlePreview(card.lines.length);
+  return db.transaction(async (tx) => {
+    const [inserted] = await tx
+      .insert(dmMessages)
+      .values({
+        conversationId,
+        senderId,
+        kind: 'subtitle',
+        body: preview,
+        subtitle: card,
+        clientId,
+      })
+      .onConflictDoNothing({ target: [dmMessages.senderId, dmMessages.clientId] })
+      .returning();
+    if (inserted) {
+      await tx
+        .update(dmConversations)
+        .set({ lastMessageAt: inserted.createdAt })
+        .where(eq(dmConversations.id, conversationId));
+      return { kind: 'ok', message: toDmMessage(inserted), created: true } as const;
+    }
+    const [existing] = await tx
+      .select()
+      .from(dmMessages)
+      .where(and(eq(dmMessages.senderId, senderId), eq(dmMessages.clientId, clientId)))
+      .limit(1);
+    const stored = existing?.kind === 'subtitle' ? parseCard(existing.subtitle) : null;
+    if (
+      !existing ||
+      existing.conversationId !== conversationId ||
+      !stored ||
+      JSON.stringify(stored) !== JSON.stringify(card)
+    ) {
       return { kind: 'conflict' } as const;
     }
     return { kind: 'ok', message: toDmMessage(existing), created: false } as const;

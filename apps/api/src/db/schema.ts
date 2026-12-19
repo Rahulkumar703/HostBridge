@@ -6,6 +6,7 @@ import {
   check,
   index,
   integer,
+  jsonb,
   pgTable,
   pgSequence,
   primaryKey,
@@ -254,16 +255,19 @@ export const dmMessages = pgTable(
     roomCode: text('room_code'),
     /** voice, video (call_invite only) */
     callMedia: text('call_media'),
+    /** Subtitle card (kind subtitle only; ADR-0030). `body` then holds the preview text. */
+    subtitle: jsonb('subtitle'),
     /** Chosen by the sender's app; sending it again returns the same message. */
     clientId: uuid('client_id').notNull(),
     createdAt: time('created_at').notNull().defaultNow(),
   },
   (table) => [
-    check('dm_messages_kind', sql`${table.kind} in ('text', 'call_invite')`),
+    check('dm_messages_kind', sql`${table.kind} in ('text', 'call_invite', 'subtitle')`),
     check(
       'dm_messages_shape',
-      sql`(${table.kind} = 'text' and ${table.body} is not null and char_length(${table.body}) between 1 and 2000 and ${table.roomCode} is null and ${table.callMedia} is null)
-        or (${table.kind} = 'call_invite' and ${table.roomCode} is not null and ${table.callMedia} in ('voice', 'video') and (${table.body} is null or char_length(${table.body}) between 1 and 2000))`,
+      sql`(${table.kind} = 'text' and ${table.body} is not null and char_length(${table.body}) between 1 and 2000 and ${table.roomCode} is null and ${table.callMedia} is null and ${table.subtitle} is null)
+        or (${table.kind} = 'call_invite' and ${table.roomCode} is not null and ${table.callMedia} in ('voice', 'video') and (${table.body} is null or char_length(${table.body}) between 1 and 2000) and ${table.subtitle} is null)
+        or (${table.kind} = 'subtitle' and ${table.subtitle} is not null and ${table.body} is not null and char_length(${table.body}) between 1 and 2000 and ${table.roomCode} is null and ${table.callMedia} is null)`,
     ),
     unique('dm_messages_sender_client_unique').on(table.senderId, table.clientId),
     index('dm_messages_conversation_idx').on(table.conversationId, table.id),

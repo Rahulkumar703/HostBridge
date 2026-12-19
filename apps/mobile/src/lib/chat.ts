@@ -1,4 +1,9 @@
-import { decodeChatPacket, mergeLiveAndStored, type DmMessage } from '@hostbridge/shared';
+import {
+  decodeChatPacket,
+  mergeLiveAndStored,
+  type DmMessage,
+  type SubtitleCard,
+} from '@hostbridge/shared';
 
 export interface ChatItem {
   id: string;
@@ -8,9 +13,11 @@ export interface ChatItem {
   text: string;
   at: number;
   mine: boolean;
-  kind: 'message' | 'system';
+  kind: 'message' | 'system' | 'subtitle';
   /** Matches the stored copy of the message (v2 packets); null for v1 and system lines. */
   clientId: string | null;
+  /** The card of kind "subtitle" (ADR-0030). */
+  subtitle?: SubtitleCard | null;
 }
 
 export const MAX_ITEMS = 200;
@@ -80,8 +87,9 @@ export function storedToItem(
     text: m.text ?? '',
     at: Date.parse(m.createdAt),
     mine: m.senderId === myId,
-    kind: 'message',
+    kind: m.kind === 'subtitle' && m.subtitle ? 'subtitle' : 'message',
     clientId: m.clientId,
+    subtitle: m.kind === 'subtitle' ? (m.subtitle ?? null) : null,
   };
 }
 

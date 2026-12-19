@@ -22,6 +22,7 @@ import { IncomingCall } from './components/IncomingCall';
 import { DmProvider, useDm } from './state/dm';
 import { StoreProvider, useStore } from './state/store';
 import { colors } from './theme';
+import { Backdrop } from './ui';
 
 // Keep the native splash up until the store and the icon font are ready.
 void SplashScreen.preventAutoHideAsync();
@@ -54,7 +55,7 @@ function Main({
   if (chat && !gone)
     return <ChatScreen conversation={chat} onBack={() => setChat(null)} onJoin={onJoin} />;
   return (
-    <View style={{ flex: 1, backgroundColor: colors.bg }}>
+    <Backdrop>
       <View style={{ flex: 1 }}>
         {tab === 'home' ? (
           <HomeScreen onJoin={onJoin} />
@@ -65,7 +66,7 @@ function Main({
         )}
       </View>
       <TabBar tab={tab} onChange={setTab} unread={totalUnreadAny(dm.conversations)} />
-    </View>
+    </Backdrop>
   );
 }
 

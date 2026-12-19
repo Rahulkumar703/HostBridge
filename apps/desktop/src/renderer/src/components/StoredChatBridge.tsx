@@ -32,13 +32,18 @@ export function StoredChatBridge({ store, chat, roomCode, myId }: Props) {
   useEffect(() => {
     if (!conversation || !messages || !chat.addStored) return;
     const stored: StoredChatMessage[] = messages
-      .filter((m) => m.kind === 'text' && m.text !== null && m.status === undefined)
+      .filter(
+        (m) =>
+          m.status === undefined &&
+          ((m.kind === 'text' && m.text !== null) || (m.kind === 'subtitle' && !!m.subtitle)),
+      )
       .map((m) => ({
         clientId: m.clientId,
         senderId: `user:${m.senderId}`,
         senderName: senderName(conversation, m.senderId),
         isLocal: m.senderId === myId,
         text: m.text ?? '',
+        ...(m.kind === 'subtitle' && m.subtitle ? { card: m.subtitle } : {}),
         at: Date.parse(m.createdAt),
       }));
     chat.addStored(stored);

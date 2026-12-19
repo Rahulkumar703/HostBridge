@@ -3,6 +3,7 @@ import { useOnScreen, useTrackAttach } from '../hooks/useTrackAttach';
 import type { ParticipantView } from '../realtime/types';
 import { CameraIcon, CaptionsIcon, ExpandIcon, MicIcon, PinIcon, ScreenIcon } from './Icons';
 import { MAX_PINNED } from './layout';
+import { StatsChip, TileQualityMenu, useTileQuality } from './tileQuality';
 
 /** Fills the window below the title bar with no border, radius or chrome while maximized. */
 const MAXIMIZED = 'fixed inset-x-0 top-9 bottom-0 z-30 !rounded-none !border-0 bg-video';
@@ -124,6 +125,12 @@ function VideoTileView({
   const track = participant.videoTrack;
   const visible = useOnScreen(figureRef);
   useTrackAttach(track, videoRef, visible);
+  const quality = useTileQuality('camera', participant.id, track, {
+    visible,
+    compact,
+    maximized,
+    isLocal: participant.isLocal,
+  });
   const watching = participant.shareTrack !== null;
   const micOn = (participant.isLocal ? participant.ownAudioTrack : participant.audioTrack) != null;
 
@@ -193,6 +200,23 @@ function VideoTileView({
       )}
       {onToggleMaximize && !hideLabel && (
         <ExpandButton maximized={maximized} onToggle={() => onToggleMaximize(participant.id)} />
+      )}
+      {quality.enabled && track && !hideLabel && !compact && (
+        <TileQualityMenu
+          name={participant.name}
+          own={quality.own}
+          choice={quality.choice}
+          onSet={quality.set}
+          className="top-2 right-[5.5rem]"
+        />
+      )}
+      {!hideLabel && !compact && (
+        <StatsChip
+          videoRef={videoRef}
+          track={track}
+          active={visible}
+          className="right-3 bottom-3"
+        />
       )}
       {!hideLabel && (
         <figcaption
@@ -291,6 +315,12 @@ function ShareTileView({
 
   const visible = useOnScreen(figureRef);
   useTrackAttach(track, videoRef, visible);
+  const quality = useTileQuality('screen', participant.id, track, {
+    visible,
+    compact: false,
+    maximized,
+    isLocal: false,
+  });
 
   // The computer sound of the share plays only while the share is watched.
   useTrackAttach(soundTrack, soundRef, true);
@@ -318,6 +348,23 @@ function ShareTileView({
       )}
       {onToggleMaximize && !quiet && (
         <ExpandButton maximized={maximized} onToggle={() => onToggleMaximize(participant.id)} />
+      )}
+      {quality.enabled && !quiet && (
+        <TileQualityMenu
+          name={`${participant.name}'s screen`}
+          own={quality.own}
+          choice={quality.choice}
+          onSet={quality.set}
+          className="top-2 right-12"
+        />
+      )}
+      {!quiet && (
+        <StatsChip
+          videoRef={videoRef}
+          track={track}
+          active={visible}
+          className="right-3 bottom-3"
+        />
       )}
       {!quiet && (
         <figcaption

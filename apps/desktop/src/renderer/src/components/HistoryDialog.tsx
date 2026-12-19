@@ -14,6 +14,8 @@ import {
   TrashIcon,
 } from './Icons';
 import type { RoomHistoryApi } from './RoomHistory';
+import { SendToChat } from './SendToChat';
+import { linesFromHistory } from '../subtitles/subtitleCard';
 
 /** "Tue 8 Dec · 8:29 PM", in the user's locale. */
 export function meetingLabel(start: number): string {
@@ -144,7 +146,7 @@ export function HistoryDialog({
   return (
     <Dialog title={meetingLabel(meeting.start)} onClose={onClose}>
       <div className="grid gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <label className="relative min-w-32 flex-1">
             <span className="sr-only">Search this meeting</span>
             <span
@@ -185,6 +187,11 @@ export function HistoryDialog({
           >
             <DownloadIcon />
           </IconButton>
+          <SendToChat
+            code={code}
+            hasLines={!!entries?.some((e) => e.kind === 'line')}
+            getLines={() => linesFromHistory(entries ?? [])}
+          />
           <IconButton
             label="Delete this meeting"
             tone="danger"
