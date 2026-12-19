@@ -22,7 +22,18 @@ const getApiUrl = () => (apiUrl ??= window.hostbridge.getConfig().then((config) 
 
 // The real wiring: LiveKit for media, the HostBridge API for tokens, accounts and rooms. The
 // refresh token is kept encrypted by the main process; the access token only in memory.
-const session = new CallSession({ createRoom: createLiveKitRoom, fetchToken });
+const messagingApi = createMessagingApi(getApiUrl);
+const dmRef: { current: DmStore | null } = { current: null };
+const session = new CallSession({
+  createRoom: createLiveKitRoom,
+  fetchToken,
+  // In-call messages of signed-in people are saved; the stored copy also shows in the room chat.
+  storeRoomMessage: async ({ accessToken, code, text, clientId }) => {
+    const result = await messagingApi.sendRoomMessage(accessToken, code, text, clientId);
+    dmRef.current?.adoptRoomMessage(result);
+    return result;
+  },
+});
 const auth = new AuthSession({
   store: {
     login: (email, password) => window.hostbridge.login(email, password),
@@ -33,11 +44,13 @@ const auth = new AuthSession({
 });
 const rooms = createRoomsApi(getApiUrl);
 const dm = new DmStore({
-  api: createMessagingApi(getApiUrl),
+  api: messagingApi,
   getAccessToken: auth.getAccessToken,
   refreshAccessToken: auth.refreshAccessToken,
   signOut: () => void auth.logout(),
 });
+
+dmRef.current = dm;
 
 createRoot(container).render(
   <StrictMode>

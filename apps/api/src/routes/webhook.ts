@@ -11,6 +11,14 @@ import { audit } from '../audit';
 import type { AppConfig } from '../config';
 import type { Database } from '../db/client';
 import { roomParticipants, rooms } from '../db/schema';
+import {
+  accountIdOf,
+  addToRoomChat,
+  endCall,
+  recordConnected,
+  updateAnswered,
+} from '../messaging/call-state';
+import { closeRoomChats } from '../messaging/retention';
 import type { LiveKitGateway } from '../livekit-gateway';
 import type { Logger } from '../logger';
 import { findRoomByCode, isBlocked, isOpen } from '../rooms';
@@ -60,6 +68,32 @@ export function webhookRoute(
 ) {
   const route = new Hono();
   const receiver = new WebhookReceiver(config.livekit.apiKey, config.livekit.apiSecret);
+
+  /** Call bookkeeping must never break the checks that matter more (removal, share limit). */
+  async function trackJoin(roomId: string, identity: string): Promise<void> {
+    try {
+      await recordConnected(db, roomId, identity);
+      await updateAnswered(db, roomId);
+      const userId = accountIdOf(identity);
+      if (userId) await addToRoomChat(db, roomId, userId);
+    } catch (error) {
+      logger.error(
+        { roomId, err: error instanceof Error ? error.message : 'unknown' },
+        'recording the call join failed',
+      );
+    }
+  }
+
+  async function endCallSafely(roomId: string): Promise<void> {
+    try {
+      await endCall(db, roomId);
+    } catch (error) {
+      logger.error(
+        { roomId, err: error instanceof Error ? error.message : 'unknown' },
+        'recording the call end failed',
+      );
+    }
+  }
 
   route.post(
     '/webhooks/livekit',
@@ -115,6 +149,7 @@ export function webhookRoute(
             .where(
               and(eq(rooms.id, room.id), isNull(rooms.endedAt), gt(rooms.expiresAt, sql`now()`)),
             );
+          await trackJoin(room.id, identity);
           await enforceWithRetry({ db, logger, livekit }, room, identity);
           // Someone who joins while the owner has the chat closed must not keep data rights
           // (their token may have been issued before the chat was closed).
@@ -152,7 +187,9 @@ export function webhookRoute(
         await audit(db, logger, { event: 'room_leave', actorIdentity: identity, roomId: room.id });
         // Ask the server instead of trusting the event: a late event must not shrink a room
         // that someone has joined again.
-        if (isOpen(room) && (await livekit.listParticipants(room.code)).length === 0) {
+        const empty = isOpen(room) && (await livekit.listParticipants(room.code)).length === 0;
+        if (empty) await endCallSafely(room.id);
+        if (empty) {
           // The last person left: the room expires soon, unless its 24 hours end first.
           await db
             .update(rooms)
@@ -162,6 +199,19 @@ export function webhookRoute(
             .where(eq(rooms.id, room.id));
         }
         if (isOpen(room)) await enforceWithRetry({ db, logger, livekit }, room, identity);
+      } else if (event.event === 'room_finished') {
+        // The media room closed: the call is over; chats of rooms that are not open go.
+        await db
+          .update(roomParticipants)
+          .set({ leftAt: sql`now()` })
+          .where(and(eq(roomParticipants.roomId, room.id), isNull(roomParticipants.leftAt)));
+        await endCallSafely(room.id);
+        await closeRoomChats(db).catch((error: unknown) =>
+          logger.error(
+            { err: error instanceof Error ? error.message : 'unknown' },
+            'closing room chats failed',
+          ),
+        );
       } else if (
         (event.event === 'track_published' || event.event === 'track_unpublished') &&
         event.track?.source === TrackSource.SCREEN_SHARE &&

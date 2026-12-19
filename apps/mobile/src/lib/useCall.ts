@@ -1,7 +1,7 @@
 import {
   CHAT_TOPIC,
   cleanChatText,
-  encodeChatMessage,
+  encodeChatMessageV2,
   parseMeetingMetadata,
 } from '@hostbridge/shared';
 import { AudioSession } from '@livekit/react-native';
@@ -16,6 +16,8 @@ import {
 } from 'livekit-client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { appendCapped, ChatInbox, type ChatItem } from './chat';
+import { newClientId } from './dm';
+import { describeSaveFailure, sendWithRetry } from './roomChat';
 import {
   buildShareOptions,
   canStartShare,
@@ -55,7 +57,14 @@ export interface CallApi {
 }
 
 /** One LiveKit room for one call. Media goes straight to LiveKit; the API only issued the token. */
-export function useCall(url: string, token: string, selfName: string, withVideo: boolean): CallApi {
+export function useCall(
+  url: string,
+  token: string,
+  selfName: string,
+  withVideo: boolean,
+  /** Signed-in users: saves a message on the server (ADR-0028). Absent for guests. */
+  save?: (text: string, clientId: string) => Promise<void>,
+): CallApi {
   const roomRef = useRef<Room | null>(null);
   if (!roomRef.current) roomRef.current = new Room({ adaptiveStream: true, dynacast: true });
   const room = roomRef.current;
@@ -116,6 +125,7 @@ export function useCall(url: string, token: string, selfName: string, withVideo:
                   at: meta.startedAt ?? Date.now(),
                   mine: false,
                   kind: 'system',
+                  clientId: null,
                 },
                 ...list,
               ],
@@ -295,44 +305,44 @@ export function useCall(url: string, token: string, selfName: string, withVideo:
 
   const sendChat = useCallback(
     (text: string) => {
-      const bytes = encodeChatMessage(text);
+      const clientId = newClientId();
+      const bytes = encodeChatMessageV2(text, clientId);
       if (!bytes) return false;
       const cleaned = cleanChatText(text);
+      const system = (line: string) =>
+        setMessages((list) =>
+          appendCapped(list, inbox.item('', '', line, Date.now(), false, 'system')),
+        );
       void room.localParticipant
         .publishData(new Uint8Array(bytes), { reliable: true, topic: CHAT_TOPIC })
-        .then(() =>
-          setMessages((list) =>
-            appendCapped(
-              list,
-              inbox.item(
-                room.localParticipant.identity,
-                selfName,
-                cleaned,
-                Date.now(),
-                true,
-                'message',
+        .then(
+          () => {
+            setMessages((list) =>
+              appendCapped(
+                list,
+                inbox.item(
+                  room.localParticipant.identity,
+                  selfName,
+                  cleaned,
+                  Date.now(),
+                  true,
+                  'message',
+                  clientId,
+                ),
               ),
-            ),
-          ),
-        )
-        .catch(() =>
-          setMessages((list) =>
-            appendCapped(
-              list,
-              inbox.item(
-                '',
-                '',
-                'Message not sent (chat may be closed)',
-                Date.now(),
-                false,
-                'system',
-              ),
-            ),
-          ),
+            );
+            // Signed-in users also save the message; the same client id makes a retry safe.
+            if (save) {
+              sendWithRetry(() => save(cleaned, clientId)).catch((e: unknown) =>
+                system(describeSaveFailure((e as { status?: number } | null)?.status ?? 0)),
+              );
+            }
+          },
+          () => system('Message not sent (chat may be closed)'),
         );
       return true;
     },
-    [room, inbox, selfName],
+    [room, inbox, selfName, save],
   );
 
   const markRead = useCallback(() => {

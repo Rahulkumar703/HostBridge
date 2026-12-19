@@ -156,6 +156,8 @@ export type ChatItem =
       at: number;
       /** Your own message that could not be sent. */
       failed?: boolean;
+      /** Matches the stored copy of the message (ADR-0028); absent for v1 packets. */
+      clientId?: string;
     }
   | {
       id: string;
@@ -194,6 +196,21 @@ export interface ChatSnapshot {
   meetingStartedAt: number | null;
   /** Ids of the other people whose subtitles are on. The array is replaced only when it changes. */
   subtitlesOn: readonly string[];
+  /** Whether your messages are saved (signed in): false shows the guest note. Absent when unknown. */
+  saving?: boolean;
+  /** A short problem line about saving a message, or absent. */
+  note?: string;
+}
+
+/** A stored message of the room chat, as the chat panel merges it with the live ones. */
+export interface StoredChatMessage {
+  clientId: string;
+  senderId: string;
+  senderName: string;
+  isLocal: boolean;
+  text: string;
+  /** Epoch milliseconds. */
+  at: number;
 }
 
 /** Reached as `session.chat`. Read it with useSyncExternalStore(subscribe, getSnapshot). */
@@ -211,6 +228,8 @@ export interface CallChat {
    * data message; never throws).
    */
   setSubtitlesOn(on: boolean, answers?: boolean, history?: boolean): void;
+  /** Adds stored messages that have no live copy yet (deduped by client id). */
+  addStored?(messages: readonly StoredChatMessage[]): void;
 }
 
 /** Your own microphone and camera as the room has them now (not what a button last asked for). */

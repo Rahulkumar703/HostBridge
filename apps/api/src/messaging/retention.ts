@@ -1,7 +1,7 @@
-import { lt } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, lt, lte, or, sql } from 'drizzle-orm';
 import { DM_RETENTION_DAYS_DEFAULT } from '@hostbridge/shared';
 import type { Database } from '../db/client';
-import { dmMessages } from '../db/schema';
+import { dmConversations, dmMessages, rooms } from '../db/schema';
 
 /** DM_RETENTION_DAYS (1..3650), default 365. A bad value falls back to the default. */
 export function retentionDays(env: Record<string, string | undefined> = process.env): number {
@@ -22,5 +22,21 @@ export async function purgeOldMessages(
     .delete(dmMessages)
     .where(lt(dmMessages.createdAt, cutoff))
     .returning({ id: dmMessages.id });
+  return deleted.length;
+}
+
+/**
+ * Deletes the group chats (and, by cascade, their messages, members and read marks) of rooms
+ * that are no longer open: ended or expired (ADR-0028). Returns how many chats were deleted.
+ */
+export async function closeRoomChats(db: Database): Promise<number> {
+  const closed = db
+    .select({ id: rooms.id })
+    .from(rooms)
+    .where(or(isNotNull(rooms.endedAt), lte(rooms.expiresAt, sql`now()`)));
+  const deleted = await db
+    .delete(dmConversations)
+    .where(and(eq(dmConversations.kind, 'room'), inArray(dmConversations.roomId, closed)))
+    .returning({ id: dmConversations.id });
   return deleted.length;
 }

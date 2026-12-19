@@ -37,6 +37,7 @@ import type { AuthSessionApi } from './auth/authSession';
 import { AuthForm } from './components/AuthForm';
 import { MessagingHome } from './components/messaging/MessagingHome';
 import type { DmStoreApi } from './messaging/dmStore';
+import { StoredChatBridge } from './components/StoredChatBridge';
 import { useWindowShown } from './hooks/useWindowShown';
 import { CallView } from './components/CallView';
 import { ChatToggle, type SidebarTab } from './components/CallSidebar';
@@ -481,7 +482,7 @@ export default function App({ session, auth, rooms, dm }: AppProps) {
       livekitUrl: config.livekitUrl,
       code,
       displayName: account.user?.displayName ?? guestName,
-      ...(accessToken ? { accessToken } : {}),
+      ...(accessToken ? { accessToken, getAccessToken: auth.getAccessToken } : {}),
       ...(startCamera ? {} : { startCamera: false }),
     });
   }
@@ -859,6 +860,15 @@ export default function App({ session, auth, rooms, dm }: AppProps) {
                 </button>
               )}
             </div>
+          )}
+
+          {inCall && dm && account.status === 'signedIn' && account.user && roomCode && (
+            <StoredChatBridge
+              store={dm}
+              chat={session.chat}
+              roomCode={roomCode}
+              myId={account.user.id}
+            />
           )}
 
           {account.status === 'loading' ? (

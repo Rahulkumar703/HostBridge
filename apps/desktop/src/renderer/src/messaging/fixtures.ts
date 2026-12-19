@@ -1,4 +1,4 @@
-import type { Conversation, DmMessage } from '@hostbridge/shared';
+import type { DirectConversation, DmMessage, RoomConversation } from '@hostbridge/shared';
 import { vi } from 'vitest';
 import type { MessagingApi } from '../api/messagingClient';
 
@@ -21,9 +21,36 @@ export function msg(id: string, over: Partial<DmMessage> = {}): DmMessage {
   };
 }
 
-export function conv(over: Partial<Conversation> = {}): Conversation {
+export const ROOM_CONV = '66666666-6666-4666-8666-666666666666';
+export const BOB_ID = '44444444-4444-4444-8444-444444444444';
+
+export function roomConv(over: Partial<RoomConversation> = {}): RoomConversation {
+  const last = msg('7', { conversationId: ROOM_CONV, senderId: ANA, text: 'hi all' });
+  return {
+    kind: 'room',
+    id: ROOM_CONV,
+    code: 'ABCDEFGHJK',
+    title: 'Room',
+    memberCount: 3,
+    members: [
+      { id: ME, displayName: 'Me' },
+      { id: ANA, displayName: 'Ana Lee' },
+      { id: BOB_ID, displayName: 'Bob' },
+    ],
+    ownerId: ME,
+    lastMessage: last,
+    unread: 0,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    lastMessageAt: last.createdAt,
+    closed: false,
+    ...over,
+  };
+}
+
+export function conv(over: Partial<DirectConversation> = {}): DirectConversation {
   const last = msg('5');
   return {
+    kind: 'direct',
     id: CONV,
     peer: { id: ANA, displayName: 'Ana' },
     lastMessage: last,
@@ -58,6 +85,13 @@ export function fakeApi(): FakeMessagingApi {
         roomCode: 'ABCDEFGHJK',
         callMedia: 'voice',
       }),
+    })),
+    recentRooms: vi.fn(async () => []),
+    removeRecentRoom: vi.fn(async () => undefined),
+    sendRoomMessage: vi.fn(async (_t: string, _c: string, text: string, clientId: string) => ({
+      conversationId: ROOM_CONV,
+      message: msg('11', { conversationId: ROOM_CONV, senderId: ME, text, clientId }),
+      stored: true,
     })),
     sync: vi.fn(async (_t: string, after: string) => ({
       messages: [],

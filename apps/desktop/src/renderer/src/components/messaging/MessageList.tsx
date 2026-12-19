@@ -1,12 +1,15 @@
 import {
   CALL_RING_SECONDS,
   buildRows,
-  callInviteState,
+  callCardState,
+  callCardSubtitle,
+  callTitle,
   type ChatRow,
   type DmCallMedia,
   type LocalMessage,
 } from '@hostbridge/shared';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useWindowShown } from '../../hooks/useWindowShown';
 import { CameraIcon, PhoneIcon } from '../Icons';
 import { Avatar } from './Avatar';
 
@@ -16,13 +19,35 @@ const GROUP_MS = 5 * 60 * 1000;
 const clock = (iso: string) =>
   new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
+/** '0:32', '12:05', '1:03:09'. */
+export function formatElapsed(totalSeconds: number): string {
+  const total = Math.max(0, Math.floor(totalSeconds));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = String(total % 60).padStart(2, '0');
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+}
+
+/** Live "In call" timer. It ticks only while the window is shown, and only one card has one. */
+function ElapsedTimer({ since }: { since: string }) {
+  const shown = useWindowShown();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!shown) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [shown]);
+  return <span>{formatElapsed((now - Date.parse(since)) / 1000)}</span>;
+}
+
 /** The current time, updated only when a ringing invitation is about to turn into "missed". */
 function useRingClock(messages: readonly LocalMessage[]): number {
   const [now, setNow] = useState(() => Date.now());
   const nextEnd = useMemo(() => {
     let end = Infinity;
     for (const m of messages) {
-      if (m.kind !== 'call_invite') continue;
+      if (m.kind !== 'call_invite' || m.call?.answeredAt) continue;
       const at = Date.parse(m.createdAt) + CALL_RING_SECONDS * 1000;
       if (at > now && at < end) end = at;
     }
@@ -42,6 +67,8 @@ interface Props {
   myId: string;
   myName: string;
   peerName: string;
+  /** Room chats: the name of a sender; direct chats use peerName. */
+  nameOf?(senderId: string): string;
   hasOlder: boolean;
   /** Calls cannot start now (connecting). */
   callsDisabled: boolean;
@@ -54,6 +81,7 @@ interface Props {
 
 export function MessageList(props: Props) {
   const { messages, myId, peerName, hasOlder, callsDisabled } = props;
+  const nameOf = props.nameOf ?? (() => peerName);
   const now = useRingClock(messages);
   const rows = useMemo(() => [...buildRows(messages, new Date())].reverse(), [messages]);
   const scroller = useRef<HTMLDivElement>(null);
@@ -116,6 +144,7 @@ export function MessageList(props: Props) {
         const mine = m.senderId === myId;
         const grouped = sameGroup(msgAt(i - 1), m);
         const last = !sameGroup(m, msgAt(i + 1));
+        const who = nameOf(m.senderId);
         const tail = last ? (mine ? 'rounded-br-sm' : 'rounded-bl-sm') : '';
         return (
           <div
@@ -128,16 +157,16 @@ export function MessageList(props: Props) {
                 {last && (
                   <span
                     role="img"
-                    aria-label={peerName}
-                    title={peerName}
+                    aria-label={who}
+                    title={who}
                     className="group/avatar relative block"
                   >
-                    <Avatar name={peerName} size="sm" />
+                    <Avatar name={who} size="sm" />
                     <span
                       aria-hidden
                       className="glass-popover pointer-events-none absolute bottom-full left-0 z-10 mb-1 hidden rounded-field px-2 py-1 text-xs whitespace-nowrap group-hover/avatar:block"
                     >
-                      {peerName}
+                      {who}
                     </span>
                   </span>
                 )}
@@ -211,16 +240,15 @@ function InviteCard({
 }) {
   const media: DmCallMedia = message.callMedia ?? 'voice';
   const video = media === 'video';
-  const ringing = callInviteState(message, now) === 'ringing' && message.roomCode !== null;
-  const title = ringing
-    ? video
-      ? 'Video call'
-      : 'Voice call'
-    : video
-      ? 'Missed video call'
-      : 'Missed call';
-  const time = clock(message.createdAt);
   const roomCode = message.roomCode;
+  let state = callCardState(message, now);
+  if (state === 'ringing' && roomCode === null) state = 'missed';
+  const live = state === 'ringing' || state === 'ongoing';
+  const title = callTitle(media, state);
+  const time = clock(message.createdAt);
+  const answeredAt = message.call?.answeredAt ?? null;
+  const subtitle = callCardSubtitle(time, state, message.call?.durationSeconds);
+  const muted = mine ? 'text-accent-ink/70' : 'text-muted';
   const surface = `flex w-full max-w-xs items-center gap-3 rounded-card px-3 py-2 text-left ${tail} ${
     mine ? 'gold-glass text-accent-ink' : 'row-glass'
   }`;
@@ -229,22 +257,30 @@ function InviteCard({
       <span
         data-testid={video ? 'call-icon-video' : 'call-icon-voice'}
         className={`grid h-10 w-10 shrink-0 place-items-center rounded-full ${
-          ringing ? 'bg-accent/20 text-accent' : 'bg-danger/20 text-danger'
+          state === 'missed' ? 'bg-danger/20 text-danger' : 'bg-accent/20 text-accent'
         }`}
       >
         {video ? <CameraIcon /> : <PhoneIcon />}
       </span>
       <span className="min-w-0 flex-1">
-        <span className={`block text-sm font-semibold ${ringing ? '' : 'text-danger'}`}>
+        <span className={`block text-sm font-semibold ${state === 'missed' ? 'text-danger' : ''}`}>
           {title}
         </span>
-        <span className={`block text-xs ${mine ? 'text-accent-ink/70' : 'text-muted'}`}>
-          {time}
+        <span className={`block text-xs ${muted}`}>
+          {state === 'ongoing' && answeredAt ? (
+            <>
+              In call · <ElapsedTimer since={answeredAt} />
+            </>
+          ) : state === 'ongoing' ? (
+            'In call'
+          ) : (
+            subtitle
+          )}
         </span>
       </span>
     </>
   );
-  if (!ringing) {
+  if (state === 'missed') {
     return (
       <button
         type="button"
@@ -258,9 +294,9 @@ function InviteCard({
     );
   }
   return (
-    <div role="group" aria-label={`${title}, ${time}`} className={surface}>
+    <div role="group" aria-label={`${title}, ${subtitle}`} className={surface}>
       {body}
-      {!mine && roomCode && (
+      {live && (state === 'ongoing' || !mine) && roomCode && (
         <button
           type="button"
           disabled={disabled}

@@ -12,3 +12,11 @@ describe('callTitle', () => {
     expect(callTitle('video', 'missed')).toBe('Missed video call');
   });
 });
+
+describe('callTitle states', () => {
+  it('names answered calls and keeps the default', () => {
+    expect(callTitle('video', 'ended')).toBe('Video call');
+    expect(callTitle('voice', 'ongoing')).toBe('Voice call');
+    expect(callTitle('voice')).toBe('Voice call');
+  });
+});

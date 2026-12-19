@@ -1,11 +1,13 @@
 import { sql } from 'drizzle-orm';
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   check,
   index,
   integer,
   pgTable,
+  pgSequence,
   primaryKey,
   text,
   timestamp,
@@ -56,6 +58,9 @@ export const refreshSessions = pgTable(
   ],
 );
 
+/** Counter for call outcome changes: sync clients ask for rooms with a higher `call_rev` (ADR-0028). */
+export const roomsCallRevSeq = pgSequence('rooms_call_rev_seq');
+
 /** Rooms. A room exists only if an account created it. */
 export const rooms = pgTable(
   'rooms',
@@ -72,6 +77,19 @@ export const rooms = pgTable(
     locked: boolean('locked').notNull().default(false),
     /** The owner closed the chat: only the owner can publish data (ADR-0015). */
     chatClosed: boolean('chat_closed').notNull().default(false),
+    /** The 1:1 conversation the call was started from, if any (ADR-0028). */
+    originConversationId: uuid('origin_conversation_id').references(
+      (): AnyPgColumn => dmConversations.id,
+      { onDelete: 'set null' },
+    ),
+    /** Two or more identities were connected at once (set from LiveKit webhooks). */
+    answeredAt: time('answered_at'),
+    /** Everyone left after the call was answered; cleared if the call resumes. */
+    callEndedAt: time('call_ended_at'),
+    /** Changes whenever the call outcome changes. */
+    callRev: bigint('call_rev', { mode: 'bigint' })
+      .notNull()
+      .default(sql`nextval('rooms_call_rev_seq')`),
   },
   (table) => [
     uniqueIndex('rooms_code_unique').on(table.code),
@@ -94,6 +112,8 @@ export const roomParticipants = pgTable(
     displayName: text('display_name').notNull(),
     joinedAt: time('joined_at').notNull().defaultNow(),
     leftAt: time('left_at'),
+    /** Set when the media server reports the person connected (webhook). */
+    connectedAt: time('connected_at'),
     /** Set when the owner removes this identity: it is then blocked for this room. */
     removedAt: time('removed_at'),
   },
@@ -145,25 +165,75 @@ export const dmProfiles = pgTable('dm_profiles', {
   updatedAt: time('updated_at').notNull().defaultNow(),
 });
 
-/** One conversation per pair of accounts. `userA` is always the smaller id (see check). */
+/**
+ * A conversation: `direct` is one per pair of accounts (`userA` is the smaller id); `room` is the
+ * group chat of a room (ADR-0028) with no users here: members live in `dm_members`.
+ */
 export const dmConversations = pgTable(
   'dm_conversations',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    userA: uuid('user_a')
-      .notNull()
-      .references(() => users.id, { onDelete: 'cascade' }),
-    userB: uuid('user_b')
-      .notNull()
-      .references(() => users.id, { onDelete: 'cascade' }),
+    userA: uuid('user_a').references(() => users.id, { onDelete: 'cascade' }),
+    userB: uuid('user_b').references(() => users.id, { onDelete: 'cascade' }),
     createdAt: time('created_at').notNull().defaultNow(),
     lastMessageAt: time('last_message_at'),
+    /** direct, room */
+    kind: text('kind').notNull().default('direct'),
+    roomId: uuid('room_id')
+      .unique('dm_conversations_room_unique')
+      .references((): AnyPgColumn => rooms.id, { onDelete: 'cascade' }),
   },
   (table) => [
-    check('dm_conversations_order', sql`${table.userA} < ${table.userB}`),
+    check(
+      'dm_conversations_shape',
+      sql`(${table.kind} = 'direct' and ${table.userA} is not null and ${table.userB} is not null and ${table.userA} < ${table.userB} and ${table.roomId} is null)
+        or (${table.kind} = 'room' and ${table.userA} is null and ${table.userB} is null and ${table.roomId} is not null)`,
+    ),
     unique('dm_conversations_pair_unique').on(table.userA, table.userB),
     index('dm_conversations_a_idx').on(table.userA, table.lastMessageAt.desc()),
     index('dm_conversations_b_idx').on(table.userB, table.lastMessageAt.desc()),
+  ],
+);
+
+/**
+ * Who belongs to a conversation (both kinds). `visibleFromId` hides older messages from a late
+ * joiner of a room chat; direct conversations use 0.
+ */
+export const dmMembers = pgTable(
+  'dm_members',
+  {
+    conversationId: uuid('conversation_id')
+      .notNull()
+      .references(() => dmConversations.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    visibleFromId: bigint('visible_from_id', { mode: 'bigint' })
+      .notNull()
+      .default(sql`0`),
+    joinedAt: time('joined_at').notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.conversationId, table.userId] }),
+    index('dm_members_user_idx').on(table.userId),
+  ],
+);
+
+/** Rooms an account joined by code (recent rooms, ADR-0028). At most 50 per account. */
+export const savedRooms = pgTable(
+  'saved_rooms',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    roomId: uuid('room_id')
+      .notNull()
+      .references(() => rooms.id, { onDelete: 'cascade' }),
+    lastJoinedAt: time('last_joined_at').notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.roomId] }),
+    index('saved_rooms_user_idx').on(table.userId, table.lastJoinedAt.desc()),
   ],
 );
 

@@ -2,10 +2,15 @@ import { VideoTrack } from '@livekit/react-native';
 import { useKeepAwake } from 'expo-keep-awake';
 import { Track, type Participant } from 'livekit-client';
 import type { ComponentProps } from 'react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { mergeCallChat, storedToItem } from '../lib/chat';
+import { dm as dmApi } from '../lib/messaging';
+import { chatNotice } from '../lib/roomChat';
+import { senderName } from '../lib/conversations';
 import { useCall } from '../lib/useCall';
+import { useDmOptional } from '../state/dm';
 import { useStore } from '../state/store';
 import { colors, nameColor, radius } from '../theme';
 import { Avatar, Backdrop, Glass, GlassButton } from '../ui';
@@ -59,7 +64,32 @@ function Tile({ p, source }: { p: Participant; source: Track.Source }) {
 export function CallScreen({ join, onLeave }: { join: JoinRequest; onLeave: () => void }) {
   useKeepAwake();
   const store = useStore();
-  const call = useCall(join.url, join.token, store.displayName || 'Me', join.video);
+  const signedIn = store.session !== null;
+  const { withAuth } = store;
+  const code = join.code;
+  const save = useMemo(
+    () =>
+      signedIn
+        ? async (text: string, clientId: string) => {
+            await withAuth((u, t) => dmApi.sendRoomMessage(u, t, code, text, clientId));
+          }
+        : undefined,
+    [signedIn, withAuth, code],
+  );
+  const call = useCall(join.url, join.token, store.displayName || 'Me', join.video, save);
+  // Stored copies of this room's messages (from the sync) are merged with the live ones.
+  const dm = useDmOptional();
+  const roomChat = dm?.conversations.find((c) => c.kind === 'room' && c.code === code);
+  const stored = roomChat ? dm?.messages[roomChat.id] : undefined;
+  const myId = store.session?.user.id ?? '';
+  const chatItems = useMemo(() => {
+    if (!roomChat || !stored) return call.messages;
+    const items = stored
+      .filter((m) => m.kind === 'text' && m.status === undefined)
+      .map((m) => storedToItem(m, myId, (id) => senderName(roomChat, id)));
+    return mergeCallChat(call.messages, items);
+  }, [call.messages, roomChat, stored, myId]);
+  const notice = chatNotice(signedIn);
   const [chatOpen, setChatOpen] = useState(false);
 
   // One tile per camera/avatar, plus one per screen share (shown first, large).
@@ -97,7 +127,8 @@ export function CallScreen({ join, onLeave }: { join: JoinRequest; onLeave: () =
       <SafeAreaView style={{ flex: 1 }}>
         {chatOpen ? (
           <ChatPanel
-            items={call.messages}
+            items={chatItems}
+            notice={notice}
             onSend={call.sendChat}
             onClose={() => setChatOpen(false)}
           />

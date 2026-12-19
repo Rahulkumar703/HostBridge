@@ -1,11 +1,13 @@
 import {
+  plainRoomCode,
+  roomTitle,
   searchQuery,
-  totalUnread,
   unreadLabel,
-  type Conversation,
+  type DirectConversation,
   type DmCallMedia,
   type DmPeer,
 } from '@hostbridge/shared';
+import { totalUnreadAny } from '../../messaging/conversations';
 import { useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { DmStoreApi } from '../../messaging/dmStore';
 import { ChatIcon, GearIcon, SearchIcon, UsersIcon } from '../Icons';
@@ -13,6 +15,7 @@ import { ChatPane } from './ChatPane';
 import { ConversationList } from './ConversationList';
 import { CountBadge } from './Avatar';
 import { PeopleResults } from './PeopleResults';
+import { RecentRooms } from './RecentRooms';
 
 type View = 'dm' | 'rooms';
 
@@ -23,7 +26,7 @@ interface Props {
   /** The rooms screen (create room, join by code, my rooms). */
   rooms: ReactNode;
   callsDisabled: boolean;
-  onCall(conversation: Conversation, media: DmCallMedia): void;
+  onCall(conversation: DirectConversation, media: DmCallMedia): void;
   onJoin(roomCode: string, media: DmCallMedia): void;
   onOpenSettings(): void;
 }
@@ -69,18 +72,18 @@ export function MessagingHome(props: Props) {
   const [filter, setFilter] = useState('');
   const [openError, setOpenError] = useState<string | null>(null);
 
-  const unread = unreadLabel(totalUnread(state.conversations));
+  const unread = unreadLabel(totalUnreadAny(state.conversations));
   const needle = filter.trim().toLowerCase();
   const shown = needle
     ? state.conversations.filter(
         (c) =>
-          c.peer.displayName.toLowerCase().includes(needle) ||
+          (c.kind === 'room' ? roomTitle(c) : c.peer.displayName).toLowerCase().includes(needle) ||
           (c.lastMessage?.text ?? '').toLowerCase().includes(needle),
       )
     : state.conversations;
   const peopleQuery = searchQuery(filter);
   const knownIds = useMemo(
-    () => new Set(state.conversations.map((c) => c.peer.id)),
+    () => new Set(state.conversations.flatMap((c) => (c.kind === 'room' ? [] : [c.peer.id]))),
     [state.conversations],
   );
   const selected = state.conversations.find((c) => c.id === selectedId) ?? null;
@@ -205,6 +208,11 @@ export function MessagingHome(props: Props) {
       {view === 'rooms' && (
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto p-4 [scrollbar-width:none]">
           {props.rooms}
+          <RecentRooms
+            store={store}
+            disabled={props.callsDisabled}
+            onJoin={(code) => props.onJoin(plainRoomCode(code), 'video')}
+          />
         </div>
       )}
     </div>

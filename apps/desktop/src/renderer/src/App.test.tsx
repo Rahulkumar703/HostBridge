@@ -1580,6 +1580,7 @@ describe('accounts', () => {
       code: 'ABCDEFGHJK',
       displayName: 'Olly',
       accessToken: 'access-token',
+      getAccessToken: expect.any(Function),
     });
     session.set({
       status: 'connected',

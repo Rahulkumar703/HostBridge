@@ -1,4 +1,4 @@
-import type { Conversation } from '@hostbridge/shared';
+import type { AnyConversation } from '@hostbridge/shared';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, BackHandler, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type { JoinRequest } from './lib/join';
-import { totalUnread } from './lib/dm';
+import { totalUnreadAny } from './lib/conversations';
 import { AuthScreen } from './screens/AuthScreen';
 import { CallScreen } from './screens/CallScreen';
 import { ChatScreen } from './screens/ChatScreen';
@@ -41,11 +41,18 @@ function Main({
   onServers: () => void;
   tab: Tab;
   setTab: (tab: Tab) => void;
-  chat: Conversation | null;
-  setChat: (c: Conversation | null) => void;
+  chat: AnyConversation | null;
+  setChat: (c: AnyConversation | null) => void;
 }) {
   const dm = useDm();
-  if (chat) return <ChatScreen conversation={chat} onBack={() => setChat(null)} onJoin={onJoin} />;
+  // A room chat disappears from the list when its room closes: leave it.
+  const gone =
+    chat?.kind === 'room' && dm.loaded && !dm.conversations.some((c) => c.id === chat.id);
+  useEffect(() => {
+    if (gone) setChat(null);
+  }, [gone, setChat]);
+  if (chat && !gone)
+    return <ChatScreen conversation={chat} onBack={() => setChat(null)} onJoin={onJoin} />;
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <View style={{ flex: 1 }}>
@@ -59,7 +66,7 @@ function Main({
           <SettingsScreen onServers={onServers} />
         )}
       </View>
-      <TabBar tab={tab} onChange={setTab} unread={totalUnread(dm.conversations)} />
+      <TabBar tab={tab} onChange={setTab} unread={totalUnreadAny(dm.conversations)} />
     </View>
   );
 }
@@ -68,7 +75,7 @@ function Screens() {
   const store = useStore();
   const [page, setPage] = useState<Page>('main');
   const [tab, setTab] = useState<Tab>('home');
-  const [chat, setChat] = useState<Conversation | null>(null);
+  const [chat, setChat] = useState<AnyConversation | null>(null);
   const [call, setCall] = useState<JoinRequest | null>(null);
 
   // A different account or server must not keep an open chat.

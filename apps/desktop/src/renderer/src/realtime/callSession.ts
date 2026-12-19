@@ -19,6 +19,10 @@ import {
 import { ChatStore } from './chatStore';
 import { errorData, log } from '../log';
 import { TokenError } from './tokenClient';
+import { ApiError } from '../api/apiClient';
+
+/** Waits before each new attempt to save a chat message that failed for a network reason. */
+export const STORE_RETRY_DELAYS_MS = [500, 1500] as const;
 
 /** Waits before each new attempt after the connection was lost (3 tries). */
 export const REJOIN_DELAYS_MS = [400, 800, 1600] as const;
@@ -36,6 +40,15 @@ export interface CallSessionDeps {
   }): Promise<TokenResponse>;
   /** Lists the media devices (navigator.mediaDevices.enumerateDevices). Fakeable in tests. */
   enumerateDevices?(): Promise<Array<{ deviceId: string; kind: string; label: string }>>;
+  /** Saves an in-call message for a signed-in person (POST /m/rooms/:code/messages, ADR-0028). */
+  storeRoomMessage?(args: {
+    accessToken: string;
+    code: string;
+    text: string;
+    clientId: string;
+  }): Promise<unknown>;
+  /** Test hook: replaces STORE_RETRY_DELAYS_MS. */
+  storeRetryDelaysMs?: readonly number[];
 }
 
 export interface JoinParams {
@@ -46,6 +59,8 @@ export interface JoinParams {
   displayName: string;
   /** Set when signed in: the person joins as their account. */
   accessToken?: string;
+  /** A fresh access token for saving chat messages later in a long call (signed in only). */
+  getAccessToken?(): Promise<string | null>;
   /** False for a voice call from a conversation: the camera stays off. Default true. */
   startCamera?: boolean;
 }
@@ -178,6 +193,11 @@ export class CallSession implements CallSessionApi {
     this.params = params;
     this.rejoining = false;
     this.chatStore.reset();
+    // Signed-in people save their messages; guests chat live only (ADR-0028).
+    if (!params.accessToken) this.chatStore.setStorage(null);
+    else if (this.deps.storeRoomMessage) {
+      this.chatStore.setStorage((text, clientId) => this.storeMessage(params, text, clientId));
+    }
     this.set(this.fresh({ status: 'connecting' }));
     const result = await this.establish(params, generation);
     if (result === 'aborted') return;
@@ -186,6 +206,42 @@ export class CallSession implements CallSessionApi {
       return;
     }
     await this.startMedia(generation, true, params.startCamera !== false);
+  }
+
+  /**
+   * Saves one sent message, trying again with the same client id when the network fails. The live
+   * copy is already shown, so a failure only adds a short note below the chat.
+   */
+  private async storeMessage(params: JoinParams, text: string, clientId: string): Promise<void> {
+    const store = this.deps.storeRoomMessage;
+    if (!store) return;
+    const delays = this.deps.storeRetryDelaysMs ?? STORE_RETRY_DELAYS_MS;
+    for (let attempt = 0; ; attempt++) {
+      if (this.params !== params) return; // left meanwhile
+      try {
+        const accessToken = (await params.getAccessToken?.()) ?? params.accessToken;
+        if (!accessToken) return;
+        await store({ accessToken, code: params.code, text, clientId });
+        this.chatStore.setNote(null);
+        return;
+      } catch (error) {
+        const status = error instanceof ApiError ? error.status : 0;
+        if (status === 403) {
+          this.chatStore.setNote('Not saved: the chat is closed for you. Others saw it live.');
+          return;
+        }
+        if (status === 429) {
+          this.chatStore.setNote('You are sending too fast. That message was not saved.');
+          return;
+        }
+        const delay = status >= 400 && status < 500 ? undefined : delays[attempt];
+        if (delay === undefined) {
+          this.chatStore.setNote('Could not save your last message. Others saw it live.');
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
+    }
   }
 
   /** Audio first: the microphone is enabled before the camera. A device that cannot be used

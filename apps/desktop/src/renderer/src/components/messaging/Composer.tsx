@@ -6,7 +6,16 @@ import { SendIcon } from '../Icons';
 export const COUNTER_FROM = DM_TEXT_MAX - 200;
 
 /** Multiline composer: Enter sends, Shift+Enter makes a new line. */
-export function Composer({ name, onSend }: { name: string; onSend(text: string): void }) {
+export function Composer({
+  name,
+  max = DM_TEXT_MAX,
+  onSend,
+}: {
+  name: string;
+  /** Longest text; room chats use the in-call limit. */
+  max?: number;
+  onSend(text: string): void;
+}) {
   const [text, setText] = useState('');
   const ref = useRef<HTMLTextAreaElement>(null);
   const canSend = text.trim().length > 0;
@@ -40,15 +49,15 @@ export function Composer({ name, onSend }: { name: string; onSend(text: string):
           value={text}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={onKeyDown}
-          maxLength={DM_TEXT_MAX}
+          maxLength={max}
           rows={1}
           aria-label={`Message ${name}`}
           placeholder={`Message ${name}`}
           className="field-glass max-h-28 min-h-11 resize-none !rounded-field !py-2.5 focus-visible:outline-2 focus-visible:outline-accent"
         />
-        {text.length >= COUNTER_FROM && (
+        {text.length >= max - 200 && (
           <p className="px-2 pt-1 text-right text-xs text-muted">
-            {text.length} / {DM_TEXT_MAX}
+            {text.length} / {max}
           </p>
         )}
       </div>

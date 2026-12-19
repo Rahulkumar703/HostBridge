@@ -2,14 +2,19 @@ import {
   CHAT_TOPIC,
   SUBTITLE_NOTICE_TOPIC,
   cleanChatText,
-  decodeChatMessage,
+  decodeChatPacket,
   decodeSubtitleNoticeFull,
-  encodeChatMessage,
+  encodeChatMessageV2,
+  mergeLiveAndStored,
+  newClientId,
   encodeSubtitleNotice,
   parseMeetingMetadata,
 } from '@hostbridge/shared';
 import { log } from '../log';
-import type { CallChat, ChatItem, ChatSnapshot, RoomLike } from './types';
+import type { CallChat, ChatItem, ChatSnapshot, RoomLike, StoredChatMessage } from './types';
+
+/** Saves a sent message on the server (signed-in people only). Rejects with the reason. */
+export type MessageStorer = (text: string, clientId: string) => Promise<void>;
 
 export const CHAT_MAX_ITEMS = 200;
 export const CHAT_RATE_LIMIT = { messages: 5, windowMs: 5000 } as const;
@@ -63,6 +68,9 @@ export class ChatStore implements CallChat {
   private localAnswers = false;
   private localSubtitles = false;
   private readonly listeners = new Set<() => void>();
+  private storer: MessageStorer | null = null;
+  private saving: boolean | null = null;
+  private note: string | null = null;
   private room: ChatRoom | null = null;
   private detachers: Array<() => void> = [];
   private nextId = 0;
@@ -146,8 +154,53 @@ export class ChatStore implements CallChat {
     this.localHistory = false;
     this.localSubtitles = false;
     this.localAnswers = false;
+    this.storer = null;
+    this.saving = null;
+    this.note = null;
     this.publish();
   }
+
+  /** Signed-in people save their messages (`storer`); guests pass null and chat live only. */
+  setStorage(storer: MessageStorer | null): void {
+    this.storer = storer;
+    this.saving = storer !== null;
+    this.note = null;
+    this.publish();
+  }
+
+  /** Shows (or clears) the line about a message that could not be saved. */
+  setNote(note: string | null): void {
+    if (this.note === note) return;
+    this.note = note;
+    this.publish();
+  }
+
+  /** Stored messages are merged with the live ones; a client id seen live is never shown twice. */
+  addStored = (messages: readonly StoredChatMessage[]): void => {
+    const live = this.items.flatMap((i) =>
+      i.kind === 'message' ? [{ clientId: i.clientId ?? null }] : [],
+    );
+    const seen = new Set(live.map((m) => m.clientId));
+    const fresh = mergeLiveAndStored(live, messages).filter(
+      (m): m is StoredChatMessage => 'text' in m && !seen.has(m.clientId),
+    );
+    if (fresh.length === 0) return;
+    const added: ChatItem[] = fresh
+      .sort((a, b) => a.at - b.at)
+      .map((m) => ({
+        id: this.id(),
+        kind: 'message' as const,
+        senderId: m.senderId,
+        senderName: m.senderName,
+        isLocal: m.isLocal,
+        text: m.text,
+        at: m.at,
+        clientId: m.clientId,
+      }));
+    this.items = [...this.items, ...added].slice(-CHAT_MAX_ITEMS);
+    if (!this.open) this.unread += added.filter((i) => i.kind === 'message' && !i.isLocal).length;
+    this.publish();
+  };
 
   setSubtitlesOn = (on: boolean, answers = false, history = false): void => {
     const withAnswers = on && answers;
@@ -213,8 +266,10 @@ export class ChatStore implements CallChat {
     if (clean === '') return;
     const local = this.room?.snapshotParticipants().find((p) => p.isLocal);
     const blocked = this.chatClosed === true && local?.id !== this.ownerIdentity;
+    const clientId = newClientId();
     const base = {
       id: this.id(),
+      clientId,
       kind: 'message' as const,
       senderId: local?.id ?? 'local',
       senderName: local?.name ?? 'You',
@@ -222,7 +277,7 @@ export class ChatStore implements CallChat {
       text: clean,
       at: this.now(),
     };
-    const bytes = encodeChatMessage(clean);
+    const bytes = encodeChatMessageV2(clean, clientId);
     const room = this.room;
     if (!bytes || !room || blocked) {
       this.add({ ...base, failed: true });
@@ -237,6 +292,11 @@ export class ChatStore implements CallChat {
     }
     if (this.room !== room) return; // left while sending
     this.add({ ...base, at: this.now() });
+    const storer = this.storer;
+    if (storer) {
+      // Saved in the background; the live copy is already shown. A failure only adds a note.
+      storer(clean, clientId).catch(() => undefined);
+    }
   };
 
   private receive(
@@ -261,11 +321,14 @@ export class ChatStore implements CallChat {
     // Defence in depth: while the owner has the chat closed, only the owner's messages count.
     if (this.chatClosed === true && sender.id !== this.ownerIdentity) return;
     if (!this.allow(sender.id)) return;
-    const text = decodeChatMessage(bytes);
-    if (text === null) return;
+    const packet = decodeChatPacket(bytes);
+    if (packet === null) return;
+    const { text, cid } = packet;
+    if (cid && this.items.some((i) => i.kind === 'message' && i.clientId === cid)) return;
     this.add({
       id: this.id(),
       kind: 'message',
+      ...(cid ? { clientId: cid } : {}),
       senderId: sender.id,
       senderName: sender.name || 'Guest',
       isLocal: false,
@@ -368,6 +431,8 @@ export class ChatStore implements CallChat {
       ownerIdentity: this.ownerIdentity,
       meetingStartedAt: started?.at ?? this.start,
       subtitlesOn: this.subtitlesOn,
+      ...(this.saving === null ? {} : { saving: this.saving }),
+      ...(this.note === null ? {} : { note: this.note }),
     };
     for (const listener of [...this.listeners]) listener();
   }

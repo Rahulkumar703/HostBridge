@@ -79,7 +79,7 @@ interface ChatPanelProps {
 }
 
 function ChatPanelImpl({ chat, header, isOwner = false }: ChatPanelProps) {
-  const { items, chatClosed, ownerIdentity } = useSyncExternalStore(
+  const { items, chatClosed, ownerIdentity, saving, note } = useSyncExternalStore(
     chat.subscribe,
     chat.getSnapshot,
   );
@@ -156,6 +156,18 @@ function ChatPanelImpl({ chat, header, isOwner = false }: ChatPanelProps) {
       </ul>
       {
         <div className="flex shrink-0 flex-col gap-1">
+          {saving !== undefined && (
+            <p className="text-xs text-muted">
+              {saving
+                ? 'Messages from signed-in users are saved until the room closes.'
+                : 'Guest messages are not saved.'}
+            </p>
+          )}
+          {note && (
+            <p aria-live="polite" className="text-xs text-warn">
+              {note}
+            </p>
+          )}
           {blocked && (
             <p role="status" className="text-xs text-muted">
               The owner closed the chat.

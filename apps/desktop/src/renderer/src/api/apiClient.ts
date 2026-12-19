@@ -16,7 +16,7 @@ export class ApiError extends Error {
 export interface RequestArgs {
   apiUrl: string;
   path: string;
-  method?: 'GET' | 'POST';
+  method?: 'GET' | 'POST' | 'DELETE';
   body?: unknown;
   accessToken?: string;
   signal?: AbortSignal;

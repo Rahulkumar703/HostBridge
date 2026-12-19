@@ -54,7 +54,7 @@ describe('DmStore', () => {
   it('asks only for news after the highest message it has', async () => {
     await started();
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(api.sync).toHaveBeenLastCalledWith('token', '5');
+    expect(api.sync).toHaveBeenLastCalledWith('token', '5', '0');
   });
 
   it('stops polling while the window is hidden and catches up when shown', async () => {

@@ -1,10 +1,12 @@
-import type { Conversation } from '@hostbridge/shared';
-import { callTitle } from '@hostbridge/shared';
+import type { AnyConversation } from '@hostbridge/shared';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { memo, useMemo, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
+import { callCardView } from '../lib/callCard';
 import { filterConversations } from '../lib/chatSearch';
-import { callInviteState, listTime, unreadLabel } from '../lib/dm';
+import { conversationTitle, roomAvatarInitials, senderName } from '../lib/conversations';
+import { listTime, unreadLabel } from '../lib/dm';
+import { GroupAvatar } from '../components/GroupAvatar';
 import { useDm } from '../state/dm';
 import { useStore } from '../state/store';
 import { colors, nameColor } from '../theme';
@@ -20,7 +22,7 @@ import {
 } from '../ui';
 
 function preview(
-  c: Conversation,
+  c: AnyConversation,
   myId: string,
 ): { icon?: 'call' | 'videocam' | 'call-outline'; text: string } {
   const m = c.lastMessage;
@@ -28,13 +30,11 @@ function preview(
   const mine = m.senderId === myId;
   if (m.kind === 'call_invite') {
     const video = m.callMedia === 'video';
-    const state = callInviteState(m, Date.now());
-    return {
-      icon: video ? 'videocam' : 'call',
-      text: callTitle(m.callMedia, state),
-    };
+    return { icon: video ? 'videocam' : 'call', text: callCardView(m, '', Date.now()).title };
   }
-  return { text: `${mine ? 'You: ' : ''}${m.text ?? ''}` };
+  // In a room several people talk, so say who.
+  const who = mine ? 'You: ' : c.kind === 'room' ? `${senderName(c, m.senderId)}: ` : '';
+  return { text: `${who}${m.text ?? ''}` };
 }
 
 const Row = memo(function Row({
@@ -42,17 +42,18 @@ const Row = memo(function Row({
   myId,
   onOpen,
 }: {
-  c: Conversation;
+  c: AnyConversation;
   myId: string;
-  onOpen: (c: Conversation) => void;
+  onOpen: (c: AnyConversation) => void;
 }) {
   const p = preview(c, myId);
   const count = unreadLabel(c.unread);
+  const title = conversationTitle(c);
   return (
     <Pressable
       onPress={() => onOpen(c)}
       accessibilityRole="button"
-      accessibilityLabel={`${c.peer.displayName}. ${p.text}${count ? `. ${count} unread` : ''}`}
+      accessibilityLabel={`${title}. ${p.text}${count ? `. ${count} unread` : ''}`}
       style={({ pressed }) => ({
         flexDirection: 'row',
         alignItems: 'center',
@@ -67,10 +68,14 @@ const Row = memo(function Row({
         borderColor: 'rgba(255,255,255,0.05)',
       })}
     >
-      <Avatar name={c.peer.displayName} size={46} color={nameColor(c.peer.id)} />
+      {c.kind === 'room' ? (
+        <GroupAvatar initials={roomAvatarInitials(c)} size={46} />
+      ) : (
+        <Avatar name={c.peer.displayName} size={46} color={nameColor(c.peer.id)} />
+      )}
       <View style={{ flex: 1, gap: 3 }}>
         <Text numberOfLines={1} style={{ color: colors.fg, fontSize: 16, fontWeight: '600' }}>
-          {c.peer.displayName}
+          {title}
         </Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
           {p.icon ? <Ionicons name={p.icon} size={14} color={colors.muted} /> : null}
@@ -101,7 +106,7 @@ export function ChatsScreen({
   onOpen,
   onNew,
 }: {
-  onOpen: (c: Conversation) => void;
+  onOpen: (c: AnyConversation) => void;
   onNew: () => void;
 }) {
   const dm = useDm();

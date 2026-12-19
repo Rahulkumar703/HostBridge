@@ -2,14 +2,18 @@ import { eq } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import {
-  conversationListResponseSchema,
-  conversationSchema,
+  anyConversationListResponseSchema,
+  anyConversationSchema,
   dmProfileSchema,
   markReadRequestSchema,
   messagePageQuerySchema,
   messagePageResponseSchema,
   openConversationRequestSchema,
+  recentRoomsResponseSchema,
+  roomCodeSchema,
+  roomMessageResponseSchema,
   sendMessageRequestSchema,
+  sendRoomMessageRequestSchema,
   startCallRequestSchema,
   startCallResponseSchema,
   syncQuerySchema,
@@ -30,8 +34,13 @@ import type { Logger } from '../logger';
 import { errorBody } from '../routes/errors';
 import { createRoom } from '../rooms';
 import { DM_RATE_RULES, userRateLimit } from './rate';
+import { withCalls } from './call-outcome';
+import { sendRoomMessage } from './room-chat';
+import { forgetSavedRoom, listSavedRooms } from './saved-rooms';
 import {
+  callUpdatesAfter,
   conversationSummaries,
+  currentCallCursor,
   findMembership,
   findRecentCall,
   getDiscoverable,
@@ -40,6 +49,7 @@ import {
   markRead,
   messagesAfter,
   openConversation,
+  openRoomConversationIds,
   searchUsers,
   sendMessage,
   setDiscoverable,
@@ -132,12 +142,12 @@ export function messagingRoute(
     if (result.kind === 'not_found') return c.json(notFound(), 404);
     const [conversation] = await conversationSummaries(db, userId, [result.conversationId]);
     if (!conversation) return c.json(notFound(), 404);
-    return c.json(conversationSchema.parse(conversation), result.created ? 201 : 200);
+    return c.json(anyConversationSchema.parse(conversation), result.created ? 201 : 200);
   });
 
   route.get('/conversations', async (c) =>
     c.json(
-      conversationListResponseSchema.parse({
+      anyConversationListResponseSchema.parse({
         conversations: await conversationSummaries(db, c.get('userId')),
       }),
     ),
@@ -148,7 +158,7 @@ export function messagingRoute(
     if (!conversation) return c.json(notFound(), 404);
     const query = messagePageQuerySchema.safeParse(c.req.query());
     if (!query.success) return c.json(invalid(), 400);
-    const page = await listMessages(db, conversation.id, query.data.before, query.data.limit);
+    const page = await listMessages(db, conversation, query.data.before, query.data.limit);
     return c.json(messagePageResponseSchema.parse(page));
   });
 
@@ -159,6 +169,10 @@ export function messagingRoute(
     async (c) => {
       const conversation = await member(c);
       if (!conversation) return c.json(notFound(), 404);
+      // Room chats are written from the call (POST /m/rooms/:code/messages).
+      if (conversation.kind !== 'direct') {
+        return c.json(errorBody('forbidden', 'Send room messages from the call.'), 403);
+      }
       const request = sendMessageRequestSchema.safeParse(await readJson(c));
       if (!request.success) return c.json(invalid(), 400);
       const result = await sendMessage(
@@ -194,15 +208,16 @@ export function messagingRoute(
     userRateLimit(db, DM_RATE_RULES.CALL),
     async (c) => {
       const conversation = await member(c);
-      if (!conversation) return c.json(notFound(), 404);
+      if (!conversation || conversation.kind !== 'direct') return c.json(notFound(), 404);
       const request = startCallRequestSchema.safeParse(await readJson(c));
       if (!request.success) return c.json(invalid(), 400);
       const userId = c.get('userId');
 
       const recent = await findRecentCall(db, conversation.id, userId);
       if (recent?.roomCode) {
+        const [withCall] = await withCalls(db, [recent]);
         return c.json(
-          startCallResponseSchema.parse({ roomCode: recent.roomCode, message: recent }),
+          startCallResponseSchema.parse({ roomCode: recent.roomCode, message: withCall }),
         );
       }
 
@@ -213,6 +228,11 @@ export function messagingRoute(
       const { room } = created;
       try {
         await livekit.createRoom(room.code);
+        // Remember where the call came from: its in-call messages go to this conversation.
+        await db
+          .update(rooms)
+          .set({ originConversationId: conversation.id })
+          .where(eq(rooms.id, room.id));
         const message = await insertCallInvite(
           db,
           conversation.id,
@@ -240,17 +260,33 @@ export function messagingRoute(
     const query = syncQuerySchema.safeParse(c.req.query());
     if (!query.success) return c.json(invalid(), 400);
     const userId = c.get('userId');
-    const { after, wait } = query.data;
+    const { after, callAfter, wait } = query.data;
     const deadline = Date.now() + wait * 1000;
     const signal = c.req.raw.signal;
 
     // Each check is its own short query: no database connection is held while waiting.
-    let found = await messagesAfter(db, userId, after);
-    while (found.messages.length === 0 && !signal.aborted && Date.now() < deadline) {
+    // A first sync (no callAfter) only learns the current call cursor.
+    let callCursor = callAfter ?? (await currentCallCursor(db));
+    const check = async () => {
+      const found = await messagesAfter(db, userId, after);
+      const calls =
+        callAfter === undefined
+          ? { updates: [], cursor: callCursor }
+          : await callUpdatesAfter(db, userId, callAfter);
+      return { found, calls };
+    };
+    let { found, calls } = await check();
+    while (
+      found.messages.length === 0 &&
+      calls.updates.length === 0 &&
+      !signal.aborted &&
+      Date.now() < deadline
+    ) {
       await sleep(Math.min(SYNC_CHECK_MS, Math.max(0, deadline - Date.now())), signal);
       if (signal.aborted) break;
-      found = await messagesAfter(db, userId, after);
+      ({ found, calls } = await check());
     }
+    callCursor = calls.cursor;
 
     const ids = [...new Set(found.messages.map((message) => message.conversationId))];
     const conversations = await conversationSummaries(db, userId, ids);
@@ -259,10 +295,69 @@ export function messagingRoute(
       syncResponseSchema.parse({
         messages: found.messages,
         conversations,
+        callUpdates: calls.updates,
+        callCursor,
+        roomConversationIds: await openRoomConversationIds(db, userId),
         cursor: last?.id ?? after,
         hasMore: found.hasMore,
       }),
     );
+  });
+
+  /**
+   * POST /m/rooms/:code/messages: an in-call message, stored for account users (ADR-0028).
+   * Where it goes: the 1:1 the call started from, or the room's group chat.
+   */
+  route.post(
+    '/rooms/:code/messages',
+    limitBody,
+    userRateLimit(db, DM_RATE_RULES.ROOM_SEND),
+    async (c) => {
+      const code = roomCodeSchema.safeParse(c.req.param('code'));
+      if (!code.success) return c.json(invalid(), 400);
+      const request = sendRoomMessageRequestSchema.safeParse(await readJson(c));
+      if (!request.success) return c.json(invalid(), 400);
+      const result = await sendRoomMessage(db, livekit, {
+        userId: c.get('userId'),
+        roomCode: code.data,
+        text: request.data.text,
+        clientId: request.data.clientId,
+      });
+      if (result.kind === 'not_found') return c.json(notFound(), 404);
+      if (result.kind === 'conflict') {
+        return c.json(errorBody('conflict', 'That message id was already used.'), 409);
+      }
+      if (result.kind === 'forbidden') {
+        const text =
+          result.reason === 'chat_closed'
+            ? 'The owner closed the chat.'
+            : result.reason === 'removed'
+              ? 'You were removed from this room.'
+              : 'Join the call to send messages.';
+        return c.json(errorBody('forbidden', text), 403);
+      }
+      return c.json(
+        roomMessageResponseSchema.parse({
+          conversationId: result.conversationId,
+          message: result.message,
+          stored: true,
+        }),
+        result.created ? 201 : 200,
+      );
+    },
+  );
+
+  /** GET /m/rooms/recent: rooms the account joined by code, newest first (open or ended). */
+  route.get('/rooms/recent', async (c) =>
+    c.json(recentRoomsResponseSchema.parse({ rooms: await listSavedRooms(db, c.get('userId')) })),
+  );
+
+  /** DELETE /m/rooms/recent/:code: forget a saved room. */
+  route.delete('/rooms/recent/:code', async (c) => {
+    const code = roomCodeSchema.safeParse(c.req.param('code'));
+    if (!code.success) return c.json(invalid(), 400);
+    await forgetSavedRoom(db, c.get('userId'), code.data);
+    return c.body(null, 204);
   });
 
   return route;

@@ -14,8 +14,11 @@ export function ChatPanel({
   items,
   onSend,
   onClose,
+  notice,
 }: {
   items: ChatItem[];
+  /** Whether messages are saved (signed in) or live only (guest). */
+  notice: string;
   onSend: (text: string) => boolean;
   onClose: () => void;
 }) {
@@ -37,6 +40,11 @@ export function ChatPanel({
           Chat
         </Text>
       </View>
+      <Text
+        style={{ color: colors.muted, fontSize: 12, textAlign: 'center', paddingHorizontal: 16 }}
+      >
+        {notice}
+      </Text>
       <FlatList
         ref={list}
         data={items}
@@ -44,7 +52,7 @@ export function ChatPanel({
         contentContainerStyle={{ padding: 12, gap: 6 }}
         ListEmptyComponent={
           <Text style={{ color: colors.muted, textAlign: 'center', marginTop: 40 }}>
-            Messages are only kept during the call.
+            No messages yet.
           </Text>
         }
         renderItem={({ item }) =>

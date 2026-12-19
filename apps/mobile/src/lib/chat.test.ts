@@ -1,6 +1,6 @@
-import { encodeChatMessage } from '@hostbridge/shared';
+import { encodeChatMessage, encodeChatMessageV2 } from '@hostbridge/shared';
 import { describe, expect, it } from 'vitest';
-import { appendCapped, ChatInbox } from './chat';
+import { appendCapped, ChatInbox, mergeCallChat } from './chat';
 
 const who = { identity: 'user:a', name: 'Asha' };
 
@@ -34,5 +34,32 @@ describe('chat inbox', () => {
       list = appendCapped(list, inbox.item('a', 'A', `${i}`, i, false, 'message'));
     expect(list).toHaveLength(200);
     expect(list[0]?.text).toBe('50');
+  });
+});
+
+describe('chat v2 and merge', () => {
+  const cid = '11111111-1111-4111-8111-111111111111';
+  it('accepts v2 packets and keeps the client id', () => {
+    const bytes = encodeChatMessageV2('hi', cid) as Uint8Array;
+    expect(new ChatInbox().accept(bytes, who, 1)).toMatchObject({ text: 'hi', clientId: cid });
+  });
+  it('accepts v1 packets without a client id', () => {
+    const bytes = encodeChatMessage('hi') as Uint8Array;
+    expect(new ChatInbox().accept(bytes, who, 1)?.clientId).toBeNull();
+  });
+  it('shows a message once when live and stored copies share a client id', () => {
+    const inbox = new ChatInbox();
+    const live = [
+      inbox.item('a', 'A', 'one', 10, false, 'message', cid),
+      inbox.item('a', 'A', 'v1 text', 20, false, 'message'),
+      inbox.item('', '', 'B joined', 30, false, 'system'),
+    ];
+    const stored = [
+      inbox.item('a', 'A', 'one', 11, false, 'message', cid),
+      inbox.item('b', 'B', 'two', 25, false, 'message', '22222222-2222-4222-8222-222222222222'),
+    ];
+    const merged = mergeCallChat(live, stored);
+    expect(merged.map((m) => m.text)).toEqual(['one', 'v1 text', 'two', 'B joined']);
+    expect(merged[0]?.at).toBe(11); // stored copy wins
   });
 });

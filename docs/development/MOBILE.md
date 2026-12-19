@@ -8,6 +8,7 @@ pnpm --filter @hostbridge/mobile typecheck
 pnpm --filter @hostbridge/mobile test
 pnpm --filter @hostbridge/mobile exec expo export --platform android --output-dir ../../.expo-export-test   # proves the JS bundles; delete the folder after
 ```
+Chats, room group chats, recent rooms and call cards follow [ADR-0028](../architecture/decisions/0028-room-group-chats.md); the phone code for them is in `apps/mobile/src/lib` (`conversations.ts`, `roomChat.ts`, `recentRooms.ts`, `callCard.ts`).
 
 ## Run on a phone (dev build)
 Needs Android Studio (SDK, platform-tools) and a phone with USB debugging, **or** use the release APK from GitHub (below). Expo Go does not work (native WebRTC).

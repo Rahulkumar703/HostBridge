@@ -5,16 +5,20 @@ import {
   confirmMessage,
   markFailed,
   markSending,
-  mergeConversations,
   mergeMessages,
   nextPollDelay,
   pendingMessage,
-  type Conversation,
+  applyCallUpdates,
+  type AnyConversation,
+  type DirectConversation,
   type DmCallMedia,
   type DmMessage,
   type DmPeer,
   type LocalMessage,
+  type RecentRoom,
+  type RoomMessageResponse,
 } from '@hostbridge/shared';
+import { mergeAny, visibleConversations } from './conversations';
 import { ApiError } from '../api/apiClient';
 import type { MessagingApi } from '../api/messagingClient';
 
@@ -22,7 +26,7 @@ import type { MessagingApi } from '../api/messagingClient';
 export const POLL_IN_CALL_MS = 30_000;
 
 export interface DmState {
-  conversations: Conversation[];
+  conversations: AnyConversation[];
   /** True after the first list answer (or failure). */
   loaded: boolean;
   /** A problem to show, or null. */
@@ -32,6 +36,10 @@ export interface DmState {
   hasOlder: Record<string, boolean>;
   /** Whether others can find me; null until known. */
   discoverable: boolean | null;
+  /** Saved rooms (ADR-0028); null until loaded. */
+  recentRooms: RecentRoom[] | null;
+  /** The saved rooms could not be loaded or changed. */
+  recentRoomsError: boolean;
 }
 
 /** What the screens use. The real implementation is DmStore; tests use fakes. */
@@ -50,10 +58,14 @@ export interface DmStoreApi {
   refresh(): Promise<void>;
   loadMessages(id: string): Promise<void>;
   loadOlder(id: string): Promise<void>;
-  send(conversation: Conversation, text: string): void;
-  retry(conversation: Conversation, clientId: string): void;
+  send(conversation: AnyConversation, text: string): void;
+  retry(conversation: AnyConversation, clientId: string): void;
   markRead(id: string, lastReadId: string): void;
-  open(peer: DmPeer): Promise<Conversation>;
+  open(peer: DmPeer): Promise<DirectConversation>;
+  loadRecentRooms(): Promise<void>;
+  removeRecentRoom(code: string): Promise<void>;
+  /** An in-call message the server stored: shown in its room chat. */
+  adoptRoomMessage(result: RoomMessageResponse): void;
   startCall(id: string, media: DmCallMedia): Promise<string>;
   setDiscoverable(value: boolean): Promise<void>;
   searchUsers(q: string): Promise<DmPeer[]>;
@@ -75,6 +87,8 @@ const EMPTY: DmState = {
   messages: {},
   hasOlder: {},
   discoverable: null,
+  recentRooms: null,
+  recentRoomsError: false,
 };
 
 class Unauthorized extends Error {}
@@ -88,6 +102,7 @@ export class DmStore implements DmStoreApi {
   private inCall = false;
   private active: string | null = null;
   private cursor = '0';
+  private callCursor = '0';
   private failures = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private polling = false;
@@ -131,6 +146,7 @@ export class DmStore implements DmStoreApi {
     this.running = false;
     this.userId = '';
     this.cursor = '0';
+    this.callCursor = '0';
     this.failures = 0;
     for (const key of Object.keys(this.nextBefore)) delete this.nextBefore[key];
     if (this.timer) clearTimeout(this.timer);
@@ -235,7 +251,7 @@ export class DmStore implements DmStoreApi {
     try {
       const list = await this.request((t) => this.deps.api.conversations(t));
       if (generation !== this.generation) return;
-      this.set({ conversations: list, loaded: true, error: null });
+      this.set({ conversations: visibleConversations(list), loaded: true, error: null });
       for (const c of list) {
         if (c.lastMessage && compareIds(c.lastMessage.id, this.cursor) > 0) {
           this.cursor = c.lastMessage.id;
@@ -254,14 +270,16 @@ export class DmStore implements DmStoreApi {
     try {
       let more = true;
       while (more) {
-        const res = await this.request((t) => this.deps.api.sync(t, this.cursor));
+        const res = await this.request((t) => this.deps.api.sync(t, this.cursor, this.callCursor));
         if (generation !== this.generation) return;
         this.addMessages(res.messages);
         if (compareIds(res.cursor, this.cursor) > 0) this.cursor = res.cursor;
-        if (res.conversations.length > 0) {
-          this.set({
-            conversations: mergeConversations(this.state.conversations, res.conversations),
-          });
+        this.applyCalls(res.callUpdates ?? []);
+        if (res.callCursor && compareIds(res.callCursor, this.callCursor) > 0) {
+          this.callCursor = res.callCursor;
+        }
+        if (res.conversations.length > 0 || res.roomConversationIds) {
+          this.applyConversations(res.conversations, res.roomConversationIds);
         }
         more = res.hasMore;
       }
@@ -272,6 +290,38 @@ export class DmStore implements DmStoreApi {
       this.failures += 1;
       this.set({ error: this.problem(error) });
     }
+  }
+
+  /** Call cards whose outcome changed (answered, ended). */
+  private applyCalls(updates: ReadonlyArray<{ messageId: string; call: DmMessage['call'] }>): void {
+    const real = updates.filter(
+      (u): u is { messageId: string; call: NonNullable<DmMessage['call']> } => !!u.call,
+    );
+    if (real.length === 0) return;
+    const messages: Record<string, LocalMessage[]> = {};
+    for (const [id, list] of Object.entries(this.state.messages)) {
+      messages[id] = applyCallUpdates(list, real) as LocalMessage[];
+    }
+    this.set({ messages });
+  }
+
+  /** Merges changed conversations; room chats that are no longer open disappear with their messages. */
+  private applyConversations(
+    changed: readonly AnyConversation[],
+    openRoomIds: readonly string[] | undefined,
+  ): void {
+    const merged = visibleConversations(mergeAny(this.state.conversations, changed), openRoomIds);
+    const keep = new Set(merged.map((c) => c.id));
+    const messages = { ...this.state.messages };
+    let dropped = false;
+    for (const id of Object.keys(messages)) {
+      if (!keep.has(id) && this.state.conversations.some((c) => c.id === id)) {
+        delete messages[id];
+        delete this.nextBefore[id];
+        dropped = true;
+      }
+    }
+    this.set({ conversations: merged, ...(dropped ? { messages } : {}) });
   }
 
   async loadMessages(id: string): Promise<void> {
@@ -302,19 +352,24 @@ export class DmStore implements DmStoreApi {
     }
   }
 
-  private async transmit(conversation: Conversation, text: string, clientId: string) {
+  private async transmit(conversation: AnyConversation, text: string, clientId: string) {
     const generation = this.generation;
     try {
-      const sent = await this.request((t) =>
-        this.deps.api.send(t, conversation.id, text, clientId),
-      );
+      const sent =
+        conversation.kind === 'room'
+          ? (
+              await this.request((t) =>
+                this.deps.api.sendRoomMessage(t, conversation.code, text, clientId),
+              )
+            ).message
+          : await this.request((t) => this.deps.api.send(t, conversation.id, text, clientId));
       if (generation !== this.generation) return;
       this.set({
         messages: {
           ...this.state.messages,
           [conversation.id]: confirmMessage(this.state.messages[conversation.id] ?? [], sent),
         },
-        conversations: mergeConversations(this.state.conversations, [
+        conversations: mergeAny(this.state.conversations, [
           { ...conversation, lastMessage: sent, lastMessageAt: sent.createdAt },
         ]),
       });
@@ -330,7 +385,7 @@ export class DmStore implements DmStoreApi {
     }
   }
 
-  send(conversation: Conversation, text: string): void {
+  send(conversation: AnyConversation, text: string): void {
     const pending = pendingMessage(conversation.id, this.userId, text);
     this.set({
       messages: {
@@ -344,7 +399,7 @@ export class DmStore implements DmStoreApi {
     void this.transmit(conversation, text, pending.clientId);
   }
 
-  retry(conversation: Conversation, clientId: string): void {
+  retry(conversation: AnyConversation, clientId: string): void {
     const item = this.state.messages[conversation.id]?.find((m) => m.clientId === clientId);
     if (!item?.text || item.status !== 'failed') return;
     this.set({
@@ -363,10 +418,41 @@ export class DmStore implements DmStoreApi {
     void this.request((t) => this.deps.api.markRead(t, id, lastReadId)).catch(() => undefined);
   }
 
-  async open(peer: DmPeer): Promise<Conversation> {
+  async open(peer: DmPeer): Promise<DirectConversation> {
     const conversation = await this.request((t) => this.deps.api.openConversation(t, peer.id));
-    this.set({ conversations: mergeConversations(this.state.conversations, [conversation]) });
+    this.set({ conversations: mergeAny(this.state.conversations, [conversation]) });
     return conversation;
+  }
+
+  async loadRecentRooms(): Promise<void> {
+    const generation = this.generation;
+    try {
+      const rooms = await this.request((t) => this.deps.api.recentRooms(t));
+      if (generation === this.generation) this.set({ recentRooms: rooms, recentRoomsError: false });
+    } catch {
+      if (generation === this.generation) this.set({ recentRoomsError: true });
+    }
+  }
+
+  async removeRecentRoom(code: string): Promise<void> {
+    const generation = this.generation;
+    const before = this.state.recentRooms;
+    const same = (a: string) =>
+      a.replace(/-/g, '').toUpperCase() === code.replace(/-/g, '').toUpperCase();
+    this.set({
+      recentRooms: before?.filter((r) => !same(r.code)) ?? before,
+      recentRoomsError: false,
+    });
+    try {
+      await this.request((t) => this.deps.api.removeRecentRoom(t, code));
+    } catch {
+      if (generation === this.generation) this.set({ recentRooms: before, recentRoomsError: true });
+    }
+  }
+
+  adoptRoomMessage(result: RoomMessageResponse): void {
+    this.addMessages([result.message]);
+    if (!this.state.conversations.some((c) => c.id === result.conversationId)) void this.refresh();
   }
 
   async startCall(id: string, media: DmCallMedia): Promise<string> {

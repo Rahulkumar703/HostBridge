@@ -1,19 +1,31 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, desc, eq, gt, inArray, lt, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, gt, inArray, lt, ne, or, sql } from 'drizzle-orm';
 import {
   CALL_RING_SECONDS,
   DM_CONVERSATIONS_MAX,
   DM_SEARCH_MAX_RESULTS,
   DM_SYNC_MAX_MESSAGES,
   DM_UNREAD_CAP,
-  type Conversation,
+  ROOM_MEMBERS_MAX,
+  roomTitle,
+  type AnyConversation,
+  type CallOutcome,
   type DmCallMedia,
   type DmMessage,
   type DmPeer,
 } from '@hostbridge/shared';
 import type { Database } from '../db/client';
-import { dmConversations, dmMessages, dmProfiles, dmReads, rooms, users } from '../db/schema';
+import {
+  dmConversations,
+  dmMembers,
+  dmMessages,
+  dmProfiles,
+  dmReads,
+  rooms,
+  users,
+} from '../db/schema';
 import { isOpen } from '../rooms';
+import { withCalls } from './call-outcome';
 
 type MessageRow = typeof dmMessages.$inferSelect;
 
@@ -87,60 +99,92 @@ export async function searchUsers(db: Database, callerId: string, q: string): Pr
     .limit(DM_SEARCH_MAX_RESULTS);
 }
 
+/** A room chat is only readable while its room is open (ADR-0028). */
+const conversationOpen = sql`(${dmConversations.kind} = 'direct' or (${rooms.endedAt} is null and ${rooms.expiresAt} > now()))`;
+
+export interface Membership {
+  id: string;
+  kind: 'direct' | 'room';
+  roomId: string | null;
+  /** Messages with an id up to this are hidden from this member. */
+  visibleFromId: bigint;
+}
+
 /** The conversation if the caller is a member of it, else null (the same as "does not exist"). */
 export async function findMembership(
   db: Database,
   conversationId: string,
   userId: string,
-): Promise<{ id: string; peerId: string } | null> {
+): Promise<Membership | null> {
   const [row] = await db
-    .select({ id: dmConversations.id, userA: dmConversations.userA, userB: dmConversations.userB })
-    .from(dmConversations)
+    .select({
+      id: dmConversations.id,
+      kind: dmConversations.kind,
+      roomId: dmConversations.roomId,
+      visibleFromId: dmMembers.visibleFromId,
+    })
+    .from(dmMembers)
+    .innerJoin(dmConversations, eq(dmConversations.id, dmMembers.conversationId))
+    .leftJoin(rooms, eq(rooms.id, dmConversations.roomId))
     .where(
       and(
-        eq(dmConversations.id, conversationId),
-        or(eq(dmConversations.userA, userId), eq(dmConversations.userB, userId)),
+        eq(dmMembers.conversationId, conversationId),
+        eq(dmMembers.userId, userId),
+        conversationOpen,
       ),
     )
     .limit(1);
   if (!row) return null;
-  return { id: row.id, peerId: row.userA === userId ? row.userB : row.userA };
+  return {
+    id: row.id,
+    kind: row.kind === 'room' ? 'room' : 'direct',
+    roomId: row.roomId,
+    visibleFromId: row.visibleFromId,
+  };
 }
 
 /**
  * Conversation summaries for one account, newest activity first. With `ids`, only those (that
- * the account belongs to). Unread counts only the other person's messages after the read mark.
+ * the account belongs to). Unread counts only other people's messages after the read mark and
+ * after the point the member can see from. Room chats of closed rooms are never listed.
  */
 export async function conversationSummaries(
   db: Database,
   userId: string,
   ids?: string[],
-): Promise<Conversation[]> {
+): Promise<AnyConversation[]> {
   if (ids && ids.length === 0) return [];
   const unread = sql<number>`(select count(*)::int from (
       select 1 from ${dmMessages}
       where ${dmMessages.conversationId} = ${dmConversations.id}
         and ${dmMessages.senderId} <> ${userId}
-        and ${dmMessages.id} > coalesce((select ${dmReads.lastReadId} from ${dmReads}
-          where ${dmReads.conversationId} = ${dmConversations.id} and ${dmReads.userId} = ${userId}), 0)
+        and ${dmMessages.id} > greatest(${dmMembers.visibleFromId}, coalesce((select ${dmReads.lastReadId} from ${dmReads}
+          where ${dmReads.conversationId} = ${dmConversations.id} and ${dmReads.userId} = ${userId}), 0))
       limit ${DM_UNREAD_CAP}) counted)`;
   const rows = await db
     .select({
       id: dmConversations.id,
+      kind: dmConversations.kind,
       createdAt: dmConversations.createdAt,
       lastMessageAt: dmConversations.lastMessageAt,
       peerId: users.id,
       peerName: users.displayName,
+      roomCode: rooms.code,
+      ownerId: rooms.ownerId,
+      chatClosed: rooms.chatClosed,
       unread,
     })
-    .from(dmConversations)
-    .innerJoin(
+    .from(dmMembers)
+    .innerJoin(dmConversations, eq(dmConversations.id, dmMembers.conversationId))
+    .leftJoin(rooms, eq(rooms.id, dmConversations.roomId))
+    .leftJoin(
       users,
       sql`${users.id} = case when ${dmConversations.userA} = ${userId} then ${dmConversations.userB} else ${dmConversations.userA} end`,
     )
     .where(
       and(
-        or(eq(dmConversations.userA, userId), eq(dmConversations.userB, userId)),
+        eq(dmMembers.userId, userId),
+        conversationOpen,
         ids ? inArray(dmConversations.id, ids) : undefined,
       ),
     )
@@ -148,26 +192,71 @@ export async function conversationSummaries(
     .limit(DM_CONVERSATIONS_MAX);
   if (rows.length === 0) return [];
 
+  const rowIds = rows.map((row) => row.id);
   const lastRows = await db
-    .selectDistinctOn([dmMessages.conversationId])
+    .selectDistinctOn([dmMessages.conversationId], getTableColumns(dmMessages))
     .from(dmMessages)
+    .innerJoin(
+      dmMembers,
+      and(eq(dmMembers.conversationId, dmMessages.conversationId), eq(dmMembers.userId, userId)),
+    )
     .where(
-      inArray(
-        dmMessages.conversationId,
-        rows.map((row) => row.id),
-      ),
+      and(inArray(dmMessages.conversationId, rowIds), gt(dmMessages.id, dmMembers.visibleFromId)),
     )
     .orderBy(dmMessages.conversationId, desc(dmMessages.id));
-  const last = new Map(lastRows.map((row) => [row.conversationId, toDmMessage(row)]));
+  const lastMessages = await withCalls(db, lastRows.map(toDmMessage));
+  const last = new Map(lastMessages.map((message) => [message.conversationId, message]));
 
-  return rows.map((row) => ({
-    id: row.id,
-    peer: { id: row.peerId, displayName: row.peerName },
-    lastMessage: last.get(row.id) ?? null,
-    unread: capUnread(row.unread),
-    createdAt: row.createdAt.toISOString(),
-    lastMessageAt: row.lastMessageAt?.toISOString() ?? null,
-  }));
+  const roomIds = rows.filter((row) => row.kind === 'room').map((row) => row.id);
+  const membersByRoom = new Map<string, Array<{ id: string; displayName: string }>>();
+  if (roomIds.length > 0) {
+    const memberRows = await db
+      .select({
+        conversationId: dmMembers.conversationId,
+        id: users.id,
+        displayName: users.displayName,
+      })
+      .from(dmMembers)
+      .innerJoin(users, eq(users.id, dmMembers.userId))
+      .where(inArray(dmMembers.conversationId, roomIds))
+      .orderBy(asc(dmMembers.joinedAt), asc(users.id));
+    for (const member of memberRows) {
+      const list = membersByRoom.get(member.conversationId) ?? [];
+      list.push({ id: member.id, displayName: member.displayName });
+      membersByRoom.set(member.conversationId, list);
+    }
+  }
+
+  const result: AnyConversation[] = [];
+  for (const row of rows) {
+    const common = {
+      id: row.id,
+      lastMessage: last.get(row.id) ?? null,
+      unread: capUnread(row.unread),
+      createdAt: row.createdAt.toISOString(),
+      lastMessageAt: row.lastMessageAt?.toISOString() ?? null,
+    };
+    if (row.kind === 'room' && row.roomCode && row.ownerId) {
+      const members = membersByRoom.get(row.id) ?? [];
+      result.push({
+        ...common,
+        kind: 'room',
+        code: row.roomCode,
+        title: roomTitle({ code: row.roomCode, memberCount: members.length }),
+        memberCount: members.length,
+        members: members.slice(0, ROOM_MEMBERS_MAX),
+        ownerId: row.ownerId,
+        closed: row.chatClosed ?? false,
+      });
+    } else if (row.peerId && row.peerName !== null) {
+      result.push({
+        ...common,
+        kind: 'direct',
+        peer: { id: row.peerId, displayName: row.peerName },
+      });
+    }
+  }
+  return result;
 }
 
 export type OpenResult =
@@ -187,7 +276,13 @@ export async function openConversation(
     const [row] = await db
       .select({ id: dmConversations.id })
       .from(dmConversations)
-      .where(and(eq(dmConversations.userA, userA), eq(dmConversations.userB, userB)))
+      .where(
+        and(
+          eq(dmConversations.kind, 'direct'),
+          eq(dmConversations.userA, userA),
+          eq(dmConversations.userB, userB),
+        ),
+      )
       .limit(1);
     return row?.id;
   };
@@ -203,11 +298,20 @@ export async function openConversation(
     .limit(1);
   if (!target) return { kind: 'not_found' };
 
-  const [inserted] = await db
-    .insert(dmConversations)
-    .values({ userA, userB })
-    .onConflictDoNothing({ target: [dmConversations.userA, dmConversations.userB] })
-    .returning({ id: dmConversations.id });
+  const inserted = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .insert(dmConversations)
+      .values({ userA, userB })
+      .onConflictDoNothing({ target: [dmConversations.userA, dmConversations.userB] })
+      .returning({ id: dmConversations.id });
+    if (row) {
+      await tx.insert(dmMembers).values([
+        { conversationId: row.id, userId: userA },
+        { conversationId: row.id, userId: userB },
+      ]);
+    }
+    return row;
+  });
   if (inserted) return { kind: 'ok', conversationId: inserted.id, created: true };
   const raced = await find();
   return raced ? { kind: 'ok', conversationId: raced, created: false } : { kind: 'not_found' };
@@ -216,7 +320,7 @@ export async function openConversation(
 /** A page of messages, newest first. `before` is exclusive. One extra row tells if more exist. */
 export async function listMessages(
   db: Database,
-  conversationId: string,
+  conversation: { id: string; visibleFromId: bigint },
   before: string | undefined,
   limit: number,
 ): Promise<{ messages: DmMessage[]; nextBefore: string | null }> {
@@ -225,7 +329,8 @@ export async function listMessages(
     .from(dmMessages)
     .where(
       and(
-        eq(dmMessages.conversationId, conversationId),
+        eq(dmMessages.conversationId, conversation.id),
+        gt(dmMessages.id, conversation.visibleFromId),
         before === undefined ? undefined : lt(dmMessages.id, BigInt(before)),
       ),
     )
@@ -234,7 +339,7 @@ export async function listMessages(
   const page = rows.slice(0, limit);
   const oldest = page[page.length - 1];
   return {
-    messages: page.map(toDmMessage),
+    messages: await withCalls(db, page.map(toDmMessage)),
     nextBefore: rows.length > limit && oldest ? oldest.id.toString() : null,
   };
 }
@@ -366,17 +471,86 @@ export async function messagesAfter(
   const rows = await db
     .select({ message: dmMessages })
     .from(dmMessages)
+    .innerJoin(
+      dmMembers,
+      and(eq(dmMembers.conversationId, dmMessages.conversationId), eq(dmMembers.userId, userId)),
+    )
     .innerJoin(dmConversations, eq(dmConversations.id, dmMessages.conversationId))
+    .leftJoin(rooms, eq(rooms.id, dmConversations.roomId))
     .where(
       and(
         gt(dmMessages.id, BigInt(after)),
-        or(eq(dmConversations.userA, userId), eq(dmConversations.userB, userId)),
+        gt(dmMessages.id, dmMembers.visibleFromId),
+        conversationOpen,
       ),
     )
     .orderBy(asc(dmMessages.id))
     .limit(DM_SYNC_MAX_MESSAGES + 1);
-  return {
-    messages: rows.slice(0, DM_SYNC_MAX_MESSAGES).map((row) => toDmMessage(row.message)),
-    hasMore: rows.length > DM_SYNC_MAX_MESSAGES,
-  };
+  const messages = await withCalls(
+    db,
+    rows.slice(0, DM_SYNC_MAX_MESSAGES).map((row) => toDmMessage(row.message)),
+  );
+  return { messages, hasMore: rows.length > DM_SYNC_MAX_MESSAGES };
+}
+
+const CALL_UPDATES_MAX = 100;
+
+/** The highest call revision now; a first sync starts from here. */
+export async function currentCallCursor(db: Database): Promise<string> {
+  const [row] = await db
+    .select({ value: sql<string>`coalesce(max(${rooms.callRev}), 0)::text` })
+    .from(rooms);
+  return row?.value ?? '0';
+}
+
+/** Call cards in the account's conversations whose room outcome changed after `callAfter`. */
+export async function callUpdatesAfter(
+  db: Database,
+  userId: string,
+  callAfter: string,
+): Promise<{ updates: Array<{ messageId: string; call: CallOutcome }>; cursor: string }> {
+  const rows = await db
+    .select({ message: dmMessages, callRev: rooms.callRev })
+    .from(dmMessages)
+    .innerJoin(
+      dmMembers,
+      and(eq(dmMembers.conversationId, dmMessages.conversationId), eq(dmMembers.userId, userId)),
+    )
+    .innerJoin(rooms, eq(rooms.code, dmMessages.roomCode))
+    .where(
+      and(
+        eq(dmMessages.kind, 'call_invite'),
+        gt(rooms.callRev, BigInt(callAfter)),
+        gt(dmMessages.id, dmMembers.visibleFromId),
+      ),
+    )
+    .orderBy(asc(rooms.callRev), asc(dmMessages.id))
+    .limit(CALL_UPDATES_MAX);
+  if (rows.length === 0) return { updates: [], cursor: callAfter };
+  const withCall = await withCalls(
+    db,
+    rows.map((row) => toDmMessage(row.message)),
+  );
+  const updates = withCall.flatMap((message) =>
+    message.call ? [{ messageId: message.id, call: message.call }] : [],
+  );
+  const lastRev = rows[rows.length - 1]?.callRev ?? BigInt(callAfter);
+  return { updates, cursor: lastRev.toString() };
+}
+
+/** Ids of the account's room chats whose room is still open. */
+export async function openRoomConversationIds(db: Database, userId: string): Promise<string[]> {
+  const rows = await db
+    .select({ id: dmConversations.id })
+    .from(dmMembers)
+    .innerJoin(dmConversations, eq(dmConversations.id, dmMembers.conversationId))
+    .innerJoin(rooms, eq(rooms.id, dmConversations.roomId))
+    .where(
+      and(
+        eq(dmMembers.userId, userId),
+        eq(dmConversations.kind, 'room'),
+        sql`${rooms.endedAt} is null and ${rooms.expiresAt} > now()`,
+      ),
+    );
+  return rows.map((row) => row.id);
 }

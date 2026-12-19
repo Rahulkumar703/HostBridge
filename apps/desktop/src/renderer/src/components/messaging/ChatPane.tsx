@@ -1,21 +1,30 @@
-import { lastIncomingId, type Conversation, type DmCallMedia } from '@hostbridge/shared';
+import {
+  CHAT_MAX_TEXT,
+  lastIncomingId,
+  plainRoomCode,
+  roomTitle,
+  type AnyConversation,
+  type DirectConversation,
+  type DmCallMedia,
+} from '@hostbridge/shared';
+import { senderName } from '../../messaging/conversations';
 import { useEffect } from 'react';
 import type { DmState, DmStoreApi } from '../../messaging/dmStore';
 import { BackIcon, CameraIcon, PhoneIcon } from '../Icons';
-import { Avatar } from './Avatar';
+import { Avatar, AvatarStack } from './Avatar';
 import { Composer } from './Composer';
 import { MessageList } from './MessageList';
 
 interface Props {
   store: DmStoreApi;
   state: DmState;
-  conversation: Conversation;
+  conversation: AnyConversation;
   myId: string;
   myName: string;
   /** A call is being set up: the call buttons wait. */
   callsDisabled: boolean;
   onBack(): void;
-  onCall(conversation: Conversation, media: DmCallMedia): void;
+  onCall(conversation: DirectConversation, media: DmCallMedia): void;
   onJoin(roomCode: string, media: DmCallMedia): void;
 }
 
@@ -23,7 +32,9 @@ interface Props {
 export function ChatPane({ store, state, conversation, myId, myName, ...rest }: Props) {
   const id = conversation.id;
   const messages = state.messages[id];
-  const peer = conversation.peer.displayName;
+  const room = conversation.kind === 'room' ? conversation : null;
+  const direct = conversation.kind === 'room' ? null : conversation;
+  const peer = room ? roomTitle(room) : (direct?.peer.displayName ?? '');
 
   useEffect(() => {
     store.setActive(id);
@@ -39,7 +50,7 @@ export function ChatPane({ store, state, conversation, myId, myName, ...rest }: 
 
   return (
     <section
-      aria-label={`Conversation with ${peer}`}
+      aria-label={room ? peer : `Conversation with ${peer}`}
       className="flex min-h-0 min-w-0 flex-1 flex-col"
     >
       <header className="flex shrink-0 items-center gap-3 border-b border-line px-3 py-2">
@@ -52,28 +63,48 @@ export function ChatPane({ store, state, conversation, myId, myName, ...rest }: 
         >
           <BackIcon />
         </button>
-        <Avatar name={peer} size="sm" />
+        {room ? (
+          <AvatarStack names={room.members.map((m) => m.displayName)} size="sm" />
+        ) : (
+          <Avatar name={peer} size="sm" />
+        )}
         <h2 className="min-w-0 flex-1 truncate text-lg font-semibold">{peer}</h2>
-        <button
-          type="button"
-          disabled={rest.callsDisabled}
-          onClick={() => rest.onCall(conversation, 'voice')}
-          aria-label={`Start voice call with ${peer}`}
-          title="Start voice call"
-          className="ctl-glass !h-9 !w-9 focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40 [&_svg]:size-5"
-        >
-          <PhoneIcon />
-        </button>
-        <button
-          type="button"
-          disabled={rest.callsDisabled}
-          onClick={() => rest.onCall(conversation, 'video')}
-          aria-label={`Start video call with ${peer}`}
-          title="Start video call"
-          className="ctl-glass !h-9 !w-9 focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40 [&_svg]:size-5"
-        >
-          <CameraIcon />
-        </button>
+        {room && (
+          <button
+            type="button"
+            disabled={rest.callsDisabled}
+            onClick={() => rest.onJoin(plainRoomCode(room.code), 'voice')}
+            aria-label={`Join call in ${peer}`}
+            className="btn btn-primary btn-sm focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40 [&_svg]:size-5"
+          >
+            <PhoneIcon />
+            Join call
+          </button>
+        )}
+        {direct && (
+          <button
+            type="button"
+            disabled={rest.callsDisabled}
+            onClick={() => rest.onCall(direct, 'voice')}
+            aria-label={`Start voice call with ${peer}`}
+            title="Start voice call"
+            className="ctl-glass !h-9 !w-9 focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40 [&_svg]:size-5"
+          >
+            <PhoneIcon />
+          </button>
+        )}
+        {direct && (
+          <button
+            type="button"
+            disabled={rest.callsDisabled}
+            onClick={() => rest.onCall(direct, 'video')}
+            aria-label={`Start video call with ${peer}`}
+            title="Start video call"
+            className="ctl-glass !h-9 !w-9 focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40 [&_svg]:size-5"
+          >
+            <CameraIcon />
+          </button>
+        )}
       </header>
       {state.error && (
         <p role="alert" className="alert-glass mx-3 mt-2 px-3 py-2 text-sm">
@@ -87,14 +118,22 @@ export function ChatPane({ store, state, conversation, myId, myName, ...rest }: 
         myId={myId}
         myName={myName}
         peerName={peer}
+        nameOf={room ? (senderId) => senderName(room, senderId) : undefined}
         hasOlder={state.hasOlder[id] ?? false}
         callsDisabled={rest.callsDisabled}
         onLoadOlder={() => void store.loadOlder(id)}
         onRetry={(clientId) => store.retry(conversation, clientId)}
         onJoin={rest.onJoin}
-        onCallBack={(media) => rest.onCall(conversation, media)}
+        onCallBack={(media) => {
+          if (direct) rest.onCall(direct, media);
+          else rest.onJoin(plainRoomCode(room?.code ?? ''), media);
+        }}
       />
-      <Composer name={peer} onSend={(text) => store.send(conversation, text)} />
+      <Composer
+        name={peer}
+        {...(room ? { max: CHAT_MAX_TEXT } : {})}
+        onSend={(text) => store.send(conversation, text)}
+      />
     </section>
   );
 }

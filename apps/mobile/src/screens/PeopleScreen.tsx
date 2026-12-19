@@ -8,10 +8,10 @@ import { useDm } from '../state/dm';
 import { useStore } from '../state/store';
 import { colors, nameColor } from '../theme';
 import { Avatar, EmptyState, ErrorText, Header, Page, SearchBox } from '../ui';
-import type { Conversation } from '@hostbridge/shared';
+import type { AnyConversation } from '@hostbridge/shared';
 
 /** Find other people on this server (they must be discoverable) and open a chat. */
-export function PeopleScreen({ onOpen }: { onOpen: (c: Conversation) => void }) {
+export function PeopleScreen({ onOpen }: { onOpen: (c: AnyConversation) => void }) {
   const dm = useDm();
   const { withAuth, session } = useStore();
   const [text, setText] = useState('');

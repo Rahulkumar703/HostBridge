@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { cleanChatText } from './chat';
+import { CHAT_MAX_TEXT, cleanChatText } from './chat';
 import { roomCodeSchema } from './room-code';
 
 /** Stored direct messages (ADR-0025). Separate from in-call chat (ADR-0015), which is not stored. */
@@ -66,6 +66,14 @@ export type UserSearchResponse = z.infer<typeof userSearchResponseSchema>;
 export const openConversationRequestSchema = z.strictObject({ userId: uuid });
 export type OpenConversationRequest = z.infer<typeof openConversationRequestSchema>;
 
+/** How a call ended up (set on the call card message by the server). */
+export const callOutcomeSchema = z.object({
+  answeredAt: isoTime.nullable(),
+  endedAt: isoTime.nullable(),
+  durationSeconds: z.number().min(0).nullable(),
+});
+export type CallOutcome = z.infer<typeof callOutcomeSchema>;
+
 /** One message. `text` is set for kind "text"; `roomCode` and `callMedia` for "call_invite". */
 export const dmMessageSchema = z.object({
   id: dmMessageIdSchema,
@@ -77,6 +85,8 @@ export const dmMessageSchema = z.object({
   callMedia: dmCallMediaSchema.nullable(),
   clientId: uuid,
   createdAt: isoTime,
+  /** Outcome of the call for call cards; absent or null on old payloads and text messages. */
+  call: callOutcomeSchema.nullable().optional(),
 });
 export type DmMessage = z.infer<typeof dmMessageSchema>;
 
@@ -96,6 +106,67 @@ export const conversationListResponseSchema = z.object({
   conversations: z.array(conversationSchema).max(DM_CONVERSATIONS_MAX),
 });
 export type ConversationListResponse = z.infer<typeof conversationListResponseSchema>;
+
+/** A 1:1 conversation with an explicit kind (old payloads without `kind` parse as 'direct'). */
+export const directConversationSchema = conversationSchema.extend({
+  kind: z.literal('direct').default('direct'),
+});
+export type DirectConversation = z.infer<typeof directConversationSchema>;
+
+export const ROOM_MEMBERS_MAX = 8;
+
+/** The group chat of a room (ADR-0028). */
+export const roomConversationSchema = z.object({
+  kind: z.literal('room'),
+  id: uuid,
+  code: roomCodeSchema,
+  title: z.string(),
+  memberCount: z.number().int().min(0),
+  members: z.array(dmPeerSchema).max(ROOM_MEMBERS_MAX),
+  ownerId: uuid,
+  lastMessage: dmMessageSchema.nullable(),
+  unread: z.number().int().min(0).max(DM_UNREAD_CAP),
+  createdAt: isoTime,
+  lastMessageAt: isoTime.nullable(),
+  closed: z.boolean(),
+});
+export type RoomConversation = z.infer<typeof roomConversationSchema>;
+
+/** Room chat first: it needs kind 'room'; anything else parses as direct. */
+export const anyConversationSchema = z.union([roomConversationSchema, directConversationSchema]);
+export type AnyConversation = z.infer<typeof anyConversationSchema>;
+
+export const anyConversationListResponseSchema = z.object({
+  conversations: z.array(anyConversationSchema).max(DM_CONVERSATIONS_MAX),
+});
+export type AnyConversationListResponse = z.infer<typeof anyConversationListResponseSchema>;
+
+/** Body of POST /m/rooms/:code/messages (in-call message, stored only for account users). */
+export const sendRoomMessageRequestSchema = z.strictObject({
+  text: dmTextSchema.pipe(z.string().max(CHAT_MAX_TEXT)),
+  clientId: uuid,
+});
+export type SendRoomMessageRequest = z.infer<typeof sendRoomMessageRequestSchema>;
+
+export const roomMessageResponseSchema = z.object({
+  conversationId: uuid,
+  message: dmMessageSchema,
+  stored: z.boolean(),
+});
+export type RoomMessageResponse = z.infer<typeof roomMessageResponseSchema>;
+
+/** A room the signed-in user joined before (GET /m/rooms/recent). */
+export const recentRoomSchema = z.object({
+  code: roomCodeSchema,
+  lastJoinedAt: isoTime,
+  state: z.enum(['open', 'ended']),
+  expiresAt: isoTime,
+  title: z.string().nullable().optional(),
+});
+export type RecentRoom = z.infer<typeof recentRoomSchema>;
+
+export const recentRoomsResponseSchema = z.object({ rooms: z.array(recentRoomSchema).max(50) });
+export type RecentRoomsResponse = z.infer<typeof recentRoomsResponseSchema>;
 
 /** Query of GET /m/conversations/:id/messages. `before` is a message id (newest page first). */
 export const messagePageQuerySchema = z.strictObject({
@@ -133,6 +204,8 @@ export type StartCallResponse = z.infer<typeof startCallResponseSchema>;
 /** Query of GET /m/sync: everything after the highest message id the app already has. */
 export const syncQuerySchema = z.strictObject({
   after: dmMessageIdSchema.default('0'),
+  /** Highest call-update cursor the app has. */
+  callAfter: dmMessageIdSchema.optional(),
   wait: z.coerce.number().int().min(0).max(DM_SYNC_WAIT_MAX_SECONDS).default(0),
 });
 export type SyncQuery = z.infer<typeof syncQuerySchema>;
@@ -141,7 +214,15 @@ export const syncResponseSchema = z.object({
   /** Oldest first, at most DM_SYNC_MAX_MESSAGES. */
   messages: z.array(dmMessageSchema).max(DM_SYNC_MAX_MESSAGES),
   /** Conversations that changed (new message or new read position), with fresh unread counts. */
-  conversations: z.array(conversationSchema).max(DM_CONVERSATIONS_MAX),
+  conversations: z.array(anyConversationSchema).max(DM_CONVERSATIONS_MAX),
+  /** Call cards whose outcome changed. */
+  callUpdates: z
+    .array(z.object({ messageId: dmMessageIdSchema, call: callOutcomeSchema }))
+    .optional(),
+  /** Pass as `callAfter` next time. */
+  callCursor: dmMessageIdSchema.optional(),
+  /** Ids of room chats still open; clients drop other room chats. */
+  roomConversationIds: z.array(uuid).optional(),
   /** Pass as `after` next time. */
   cursor: dmMessageIdSchema,
   /** More messages wait: ask again at once. */

@@ -1,4 +1,10 @@
-import type { Conversation, DmCallMedia, DmMessage, DmPeer } from '@hostbridge/shared';
+import {
+  dropClosedRooms,
+  type AnyConversation,
+  type DmCallMedia,
+  type DmMessage,
+  type DmPeer,
+} from '@hostbridge/shared';
 import {
   createContext,
   useCallback,
@@ -18,17 +24,22 @@ import {
   confirmMessage,
   markFailed,
   markSending,
-  mergeConversations,
   mergeMessages,
   nextPollDelay,
   pendingMessage,
   type LocalMessage,
 } from '../lib/dm';
+import {
+  applyCallUpdatesToConversations,
+  applyCallUpdatesToLists,
+  mergeAnyConversations,
+  openConversations,
+} from '../lib/conversations';
 import { dm } from '../lib/messaging';
 import { useStore } from './store';
 
 interface DmState {
-  conversations: Conversation[];
+  conversations: AnyConversation[];
   /** True after the first list answer. */
   loaded: boolean;
   error: string | null;
@@ -44,10 +55,10 @@ interface Dm extends DmState {
   setActive(id: string | null): void;
   loadMessages(id: string): Promise<void>;
   loadOlder(id: string): Promise<void>;
-  send(conversation: Conversation, text: string): void;
-  retry(conversation: Conversation, clientId: string): void;
+  send(conversation: AnyConversation, text: string): void;
+  retry(conversation: AnyConversation, clientId: string): void;
   markRead(id: string, lastReadId: string): void;
-  open(peer: DmPeer): Promise<Conversation>;
+  open(peer: DmPeer): Promise<AnyConversation>;
   startCall(id: string, media: DmCallMedia): Promise<string>;
   setDiscoverable(value: boolean): Promise<void>;
 }
@@ -58,6 +69,11 @@ export function useDm(): Dm {
   const value = useContext(Ctx);
   if (!value) throw new Error('DmProvider missing');
   return value;
+}
+
+/** For screens that also run for guests (the call): null when nobody is signed in. */
+export function useDmOptional(): Dm | null {
+  return useContext(Ctx);
 }
 
 function describe(e: unknown): string {
@@ -77,6 +93,7 @@ export function DmProvider({ children }: { children: ReactNode }) {
     me: null,
   });
   const cursor = useRef('0');
+  const callCursor = useRef<string | undefined>(undefined);
   const active = useRef<string | null>(null);
   const failures = useRef(0);
   const nextBefore = useRef<Record<string, string | null>>({});
@@ -99,7 +116,12 @@ export function DmProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     try {
       const list = await withAuth((u, t) => dm.conversations(u, t));
-      setState((s) => ({ ...s, conversations: list, loaded: true, error: null }));
+      setState((s) => ({
+        ...s,
+        conversations: openConversations(list),
+        loaded: true,
+        error: null,
+      }));
       const start = list.reduce(
         (max, c) =>
           c.lastMessage && compareIds(c.lastMessage.id, max) > 0 ? c.lastMessage.id : max,
@@ -117,14 +139,26 @@ export function DmProvider({ children }: { children: ReactNode }) {
     try {
       let more = true;
       while (more) {
-        const res = await withAuth((u, t) => dm.sync(u, t, cursor.current));
+        const res = await withAuth((u, t) => dm.sync(u, t, cursor.current, callCursor.current));
         addMessages(res.messages);
         if (compareIds(res.cursor, cursor.current) > 0) cursor.current = res.cursor;
-        if (res.conversations.length > 0) {
-          setState((s) => ({
-            ...s,
-            conversations: mergeConversations(s.conversations, res.conversations),
-          }));
+        const updates = res.callUpdates ?? [];
+        const openIds = res.roomConversationIds;
+        if (res.conversations.length > 0 || updates.length > 0 || openIds) {
+          setState((s) => {
+            let conversations = openConversations(
+              mergeAnyConversations(s.conversations, res.conversations),
+            );
+            if (openIds) conversations = dropClosedRooms(conversations, openIds);
+            return {
+              ...s,
+              conversations: applyCallUpdatesToConversations(conversations, updates),
+              messages: applyCallUpdatesToLists(s.messages, updates),
+            };
+          });
+        }
+        if (res.callCursor && compareIds(res.callCursor, callCursor.current ?? '0') > 0) {
+          callCursor.current = res.callCursor;
         }
         more = res.hasMore;
       }
@@ -207,7 +241,7 @@ export function DmProvider({ children }: { children: ReactNode }) {
   );
 
   const transmit = useCallback(
-    async (conversation: Conversation, text: string, clientId: string) => {
+    async (conversation: AnyConversation, text: string, clientId: string) => {
       try {
         const sent = await withAuth((u, t) => dm.send(u, t, conversation.id, text, clientId));
         setState((s) => ({
@@ -216,7 +250,7 @@ export function DmProvider({ children }: { children: ReactNode }) {
             ...s.messages,
             [conversation.id]: confirmMessage(s.messages[conversation.id] ?? [], sent),
           },
-          conversations: mergeConversations(s.conversations, [
+          conversations: mergeAnyConversations(s.conversations, [
             { ...conversation, lastMessage: sent, lastMessageAt: sent.createdAt },
           ]),
         }));
@@ -235,7 +269,7 @@ export function DmProvider({ children }: { children: ReactNode }) {
   );
 
   const send = useCallback(
-    (conversation: Conversation, text: string) => {
+    (conversation: AnyConversation, text: string) => {
       const pending = pendingMessage(conversation.id, userId, text);
       setState((s) => ({
         ...s,
@@ -250,7 +284,7 @@ export function DmProvider({ children }: { children: ReactNode }) {
   );
 
   const retry = useCallback(
-    (conversation: Conversation, clientId: string) => {
+    (conversation: AnyConversation, clientId: string) => {
       const item = state.messages[conversation.id]?.find((m) => m.clientId === clientId);
       if (!item?.text) return;
       setState((s) => ({
@@ -281,7 +315,7 @@ export function DmProvider({ children }: { children: ReactNode }) {
       const conversation = await withAuth((u, t) => dm.openConversation(u, t, peer.id));
       setState((s) => ({
         ...s,
-        conversations: mergeConversations(s.conversations, [conversation]),
+        conversations: mergeAnyConversations(s.conversations, [conversation]),
       }));
       return conversation;
     },

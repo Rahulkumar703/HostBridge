@@ -1,4 +1,4 @@
-import { decodeChatMessage } from '@hostbridge/shared';
+import { decodeChatPacket, mergeLiveAndStored, type DmMessage } from '@hostbridge/shared';
 
 export interface ChatItem {
   id: string;
@@ -9,6 +9,8 @@ export interface ChatItem {
   at: number;
   mine: boolean;
   kind: 'message' | 'system';
+  /** Matches the stored copy of the message (v2 packets); null for v1 and system lines. */
+  clientId: string | null;
 }
 
 export const MAX_ITEMS = 200;
@@ -17,7 +19,7 @@ const MAX_PER_WINDOW = 5;
 
 /**
  * Receive rules of ADR-0015: the sender is what LiveKit reports (never a field in the packet), the
- * packet is validated, at most 5 messages per sender per 5 seconds, at most 200 items kept.
+ * packet is validated (v1 or v2), at most 5 messages per sender per 5 seconds, at most 200 items.
  */
 export class ChatInbox {
   private recent = new Map<string, number[]>();
@@ -29,13 +31,21 @@ export class ChatInbox {
     now: number,
   ): ChatItem | null {
     if (!sender?.identity) return null;
-    const text = decodeChatMessage(payload);
-    if (text === null) return null;
+    const packet = decodeChatPacket(payload);
+    if (packet === null) return null;
     const times = (this.recent.get(sender.identity) ?? []).filter((t) => now - t < WINDOW_MS);
     if (times.length >= MAX_PER_WINDOW) return null;
     times.push(now);
     this.recent.set(sender.identity, times);
-    return this.item(sender.identity, sender.name || 'Guest', text, now, false, 'message');
+    return this.item(
+      sender.identity,
+      sender.name || 'Guest',
+      packet.text,
+      now,
+      false,
+      'message',
+      packet.cid,
+    );
   }
 
   item(
@@ -45,13 +55,40 @@ export class ChatInbox {
     at: number,
     mine: boolean,
     kind: ChatItem['kind'],
+    clientId: string | null = null,
   ): ChatItem {
     this.counter += 1;
-    return { id: `${at}-${this.counter}`, identity, name, text, at, mine, kind };
+    return { id: `${at}-${this.counter}`, identity, name, text, at, mine, kind, clientId };
   }
 }
 
 export function appendCapped(list: ChatItem[], item: ChatItem): ChatItem[] {
   const next = [...list, item];
   return next.length > MAX_ITEMS ? next.slice(next.length - MAX_ITEMS) : next;
+}
+
+/** A stored text message as an in-call chat item. */
+export function storedToItem(
+  m: DmMessage,
+  myId: string,
+  nameOf: (senderId: string) => string,
+): ChatItem {
+  return {
+    id: `stored-${m.id}`,
+    identity: m.senderId,
+    name: nameOf(m.senderId),
+    text: m.text ?? '',
+    at: Date.parse(m.createdAt),
+    mine: m.senderId === myId,
+    kind: 'message',
+    clientId: m.clientId,
+  };
+}
+
+/** Live and stored copies of one message show once (stored wins); everything stays in time order. */
+export function mergeCallChat(live: readonly ChatItem[], stored: readonly ChatItem[]): ChatItem[] {
+  const storedWithId = stored.filter(
+    (s): s is ChatItem & { clientId: string } => s.clientId !== null,
+  );
+  return mergeLiveAndStored(live, storedWithId).sort((a, b) => a.at - b.at);
 }

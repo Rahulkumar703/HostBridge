@@ -1,3 +1,5 @@
+import { memberInitials } from '@hostbridge/shared';
+
 /** A round avatar with the first letter of a name (no images: the CSP allows none). */
 export function Avatar({ name, size = 'md' }: { name: string; size?: 'sm' | 'md' }) {
   const box = size === 'sm' ? 'h-8 w-8 text-sm' : 'h-10 w-10 text-base';
@@ -20,6 +22,37 @@ export function CountBadge({ label }: { label: string }) {
       className="grid min-w-5 place-items-center rounded-full bg-accent px-1.5 text-xs font-bold text-accent-ink"
     >
       {label}
+    </span>
+  );
+}
+
+/** Up to three overlapping initials for the members of a room chat. */
+export function AvatarStack({
+  names,
+  size = 'md',
+}: {
+  names: readonly string[];
+  size?: 'sm' | 'md';
+}) {
+  const box = size === 'sm' ? 'h-7 w-7 text-[0.65rem]' : 'h-8 w-8 text-xs';
+  const shown = names.slice(0, 3);
+  return (
+    <span aria-hidden className="flex shrink-0 items-center -space-x-2.5 pr-1.5">
+      {shown.length === 0 && (
+        <span
+          className={`grid place-items-center rounded-full border border-line bg-accent/15 font-semibold text-accent ${box}`}
+        >
+          ?
+        </span>
+      )}
+      {shown.map((name, i) => (
+        <span
+          key={`${i}-${name}`}
+          className={`grid place-items-center rounded-full border border-line bg-bg font-semibold text-accent ring-2 ring-bg ${box}`}
+        >
+          {memberInitials(name)}
+        </span>
+      ))}
     </span>
   );
 }

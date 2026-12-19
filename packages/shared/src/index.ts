@@ -19,3 +19,5 @@ export * from './messaging';
 export * from './dm-logic';
 export * from './call-labels';
 export * from './emoji';
+export * from './messaging-call';
+export * from './messaging-room';

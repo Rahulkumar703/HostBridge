@@ -1,16 +1,13 @@
-import type { Conversation } from '@hostbridge/shared';
-import { callTitle, DM_TEXT_MAX } from '@hostbridge/shared';
+import type { AnyConversation } from '@hostbridge/shared';
+import { DM_TEXT_MAX, formatCallDuration } from '@hostbridge/shared';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { memo, useEffect, useMemo, useState } from 'react';
 import { FlatList, Pressable, Text, View } from 'react-native';
-import {
-  buildRows,
-  callInviteState,
-  lastIncomingId,
-  type ChatRow,
-  type LocalMessage,
-} from '../lib/dm';
+import { buildRows, lastIncomingId, type ChatRow, type LocalMessage } from '../lib/dm';
+import { callCardView, elapsedSeconds } from '../lib/callCard';
+import { conversationTitle, roomAvatarInitials, senderName } from '../lib/conversations';
+import { GroupAvatar } from '../components/GroupAvatar';
 import { groupPlaces, type GroupPlace } from '../lib/bubbleGroups';
 import type { JoinRequest } from '../lib/join';
 import { useCallActions } from '../lib/useCallActions';
@@ -23,13 +20,28 @@ import { Avatar, ErrorText, Glass, Header, IconButton, Keyboard, Page } from '..
 const clock = (iso: string) =>
   new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
+/** Row 2 of an ongoing call card: the time and a live timer. Only mounted rows tick. */
+function OngoingSub({ time, since, color }: { time: string; since: number; color: string }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <Text style={{ color, fontSize: 12 }}>
+      {`${time} \u00b7 ${formatCallDuration(elapsedSeconds(since, now))}`}
+    </Text>
+  );
+}
+
 const Bubble = memo(function Bubble({
   m,
   mine,
   now,
   place,
-  peerName,
-  peerColor,
+  senderName: name,
+  senderColor,
+  showName,
   busy,
   onJoin,
   onRetry,
@@ -39,8 +51,11 @@ const Bubble = memo(function Bubble({
   mine: boolean;
   now: number;
   place: GroupPlace;
-  peerName: string;
-  peerColor: string;
+  /** Who sent it (the other person, or a room member). */
+  senderName: string;
+  senderColor: string;
+  /** Rooms: a small name label above the first bubble of a run. */
+  showName: boolean;
   busy: boolean;
   onJoin: (m: LocalMessage) => void;
   onRetry: (m: LocalMessage) => void;
@@ -50,16 +65,17 @@ const Bubble = memo(function Bubble({
   const soft = mine ? 'rgba(26,19,7,0.6)' : colors.muted;
   let content;
   let missed = false;
+  let joinable = false;
   if (m.kind === 'call_invite') {
     const video = m.callMedia === 'video';
-    const state = callInviteState(m, now);
-    const ringing = state === 'ringing';
-    const title = callTitle(m.callMedia, state);
-    missed = !ringing;
+    const card = callCardView(m, clock(m.createdAt), now);
+    const title = card.title;
+    missed = card.state === 'missed';
+    joinable = (card.state === 'ringing' && !mine) || card.state === 'ongoing';
     content = (
       <View
         accessible={!missed}
-        accessibilityLabel={`${title}, ${clock(m.createdAt)}`}
+        accessibilityLabel={`${title}, ${card.subtitle}`}
         style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}
       >
         <View
@@ -69,7 +85,7 @@ const Bubble = memo(function Bubble({
             borderRadius: 20,
             alignItems: 'center',
             justifyContent: 'center',
-            backgroundColor: ringing
+            backgroundColor: !missed
               ? mine
                 ? 'rgba(26,19,7,0.12)'
                 : 'rgba(255,255,255,0.1)'
@@ -79,14 +95,18 @@ const Bubble = memo(function Bubble({
           <Ionicons
             name={video ? 'videocam' : 'call'}
             size={20}
-            color={ringing ? ink : colors.danger}
+            color={missed ? colors.danger : ink}
           />
         </View>
         <View style={{ flexShrink: 1 }}>
           <Text style={{ color: ink, fontSize: 16 }}>{title}</Text>
-          <Text style={{ color: soft, fontSize: 12 }}>{clock(m.createdAt)}</Text>
+          {card.ongoingSince !== null ? (
+            <OngoingSub time={clock(m.createdAt)} since={card.ongoingSince} color={soft} />
+          ) : (
+            <Text style={{ color: soft, fontSize: 12 }}>{card.subtitle}</Text>
+          )}
         </View>
-        {ringing && !mine ? (
+        {joinable ? (
           <IconButton
             icon={video ? 'videocam' : 'call'}
             label={`Join the ${video ? 'video' : 'voice'} call`}
@@ -100,17 +120,18 @@ const Bubble = memo(function Bubble({
   } else {
     content = <Text style={{ color: ink, fontSize: 16 }}>{m.text}</Text>;
   }
-  const meta = (
-    <View style={{ flexDirection: 'row', alignSelf: 'flex-end', alignItems: 'center', gap: 4 }}>
-      {m.status === 'sending' ? <Ionicons name="time-outline" size={12} color={soft} /> : null}
-      {m.status === 'failed' ? (
-        <Ionicons name="alert-circle" size={14} color={colors.danger} />
-      ) : null}
-      <Text style={{ color: soft, fontSize: 11 }}>
-        {m.status === 'failed' ? 'Not sent. Tap to retry' : clock(m.createdAt)}
-      </Text>
-    </View>
-  );
+  const meta =
+    m.kind === 'call_invite' ? null : (
+      <View style={{ flexDirection: 'row', alignSelf: 'flex-end', alignItems: 'center', gap: 4 }}>
+        {m.status === 'sending' ? <Ionicons name="time-outline" size={12} color={soft} /> : null}
+        {m.status === 'failed' ? (
+          <Ionicons name="alert-circle" size={14} color={colors.danger} />
+        ) : null}
+        <Text style={{ color: soft, fontSize: 11 }}>
+          {m.status === 'failed' ? 'Not sent. Tap to retry' : clock(m.createdAt)}
+        </Text>
+      </View>
+    );
   const pad = { paddingHorizontal: 12, paddingVertical: 8, gap: 2 } as const;
   const failed = m.status === 'failed';
   const tail = place.last;
@@ -161,21 +182,31 @@ const Bubble = memo(function Bubble({
     >
       {mine ? null : (
         <View style={{ width: 28 }} importantForAccessibility="no-hide-descendants">
-          {tail ? <Avatar name={peerName} size={28} color={peerColor} /> : null}
+          {tail ? <Avatar name={name} size={28} color={senderColor} /> : null}
         </View>
       )}
-      {bubble}
+      <View style={{ flexShrink: 1 }}>
+        {showName ? (
+          <Text
+            numberOfLines={1}
+            style={{ color: senderColor, fontSize: 12, fontWeight: '700', marginLeft: 6 }}
+          >
+            {name}
+          </Text>
+        ) : null}
+        {bubble}
+      </View>
     </View>
   );
 });
 
 /** One conversation: history, composer, and voice/video call buttons. */
 export function ChatScreen({
-  conversation,
+  conversation: opened,
   onBack,
   onJoin,
 }: {
-  conversation: Conversation;
+  conversation: AnyConversation;
   onBack: () => void;
   onJoin: (join: JoinRequest) => void;
 }) {
@@ -183,10 +214,13 @@ export function ChatScreen({
   const store = useStore();
   const calls = useCallActions(onJoin);
   const myId = store.session?.user.id ?? '';
-  const id = conversation.id;
+  const id = opened.id;
+  // The list holds the newest copy (new member count, closed room); the opened one is a fallback.
+  const conversation = dm.conversations.find((c) => c.id === id) ?? opened;
+  const room = conversation.kind === 'room' ? conversation : null;
+  const title = conversationTitle(conversation);
   const list = dm.messages[id];
   const [now, setNow] = useState(Date.now());
-  const peer = conversation.peer;
 
   useEffect(() => {
     dm.setActive(id);
@@ -209,7 +243,6 @@ export function ChatScreen({
 
   const rows = useMemo(() => buildRows(list ?? [], new Date(now)), [list, now]);
   const places = useMemo(() => groupPlaces(list ?? []), [list]);
-  const peerColor = nameColor(peer.id);
 
   function send(value: string) {
     dm.send(conversation, value);
@@ -235,11 +268,24 @@ export function ChatScreen({
         mine={item.message.senderId === myId}
         now={now}
         place={places.get(item.message.id) ?? { first: true, last: true }}
-        peerName={peer.displayName}
-        peerColor={peerColor}
+        senderName={senderName(conversation, item.message.senderId)}
+        senderColor={nameColor(item.message.senderId)}
+        showName={
+          room !== null &&
+          item.message.senderId !== myId &&
+          (places.get(item.message.id)?.first ?? true)
+        }
         busy={calls.busy}
-        onCallBack={(m) => void calls.start(id, peer.displayName, m.callMedia ?? 'voice')}
-        onJoin={(m) => void calls.joinInvite(m, peer.displayName)}
+        onCallBack={(m) =>
+          room
+            ? void calls.joinCode(room.code, title, m.callMedia ?? 'voice')
+            : void calls.start(id, title, m.callMedia ?? 'voice')
+        }
+        onJoin={(m) =>
+          room
+            ? void calls.joinCode(room.code, title, m.callMedia ?? 'voice')
+            : void calls.joinInvite(m, title)
+        }
         onRetry={(m) => dm.retry(conversation, m.clientId)}
       />
     );
@@ -249,23 +295,45 @@ export function ChatScreen({
       <Keyboard>
         <Header
           onBack={onBack}
-          title={peer.displayName}
-          left={<Avatar name={peer.displayName} size={40} color={nameColor(peer.id)} />}
+          title={title}
+          left={
+            room ? (
+              <GroupAvatar initials={roomAvatarInitials(room)} size={40} />
+            ) : (
+              <Avatar
+                name={title}
+                size={40}
+                color={nameColor(conversation.kind === 'direct' ? conversation.peer.id : id)}
+              />
+            )
+          }
           right={
-            <View style={{ flexDirection: 'row', gap: 8 }}>
-              <IconButton
-                icon="call"
-                label="Voice call"
-                disabled={calls.busy}
-                onPress={() => void calls.start(id, peer.displayName, 'voice')}
-              />
-              <IconButton
-                icon="videocam"
-                label="Video call"
-                disabled={calls.busy}
-                onPress={() => void calls.start(id, peer.displayName, 'video')}
-              />
-            </View>
+            room ? (
+              room.closed ? null : (
+                <IconButton
+                  icon="call"
+                  label="Join call"
+                  tone="gold"
+                  disabled={calls.busy}
+                  onPress={() => void calls.joinCode(room.code, title, 'voice')}
+                />
+              )
+            ) : (
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <IconButton
+                  icon="call"
+                  label="Voice call"
+                  disabled={calls.busy}
+                  onPress={() => void calls.start(id, title, 'voice')}
+                />
+                <IconButton
+                  icon="videocam"
+                  label="Video call"
+                  disabled={calls.busy}
+                  onPress={() => void calls.start(id, title, 'video')}
+                />
+              </View>
+            )
           }
         />
         {calls.error ? (

@@ -73,3 +73,36 @@ describe('messaging schemas', () => {
     expect(dmMessageSchema.safeParse({ ...message, roomCode: 'x' }).success).toBe(false);
   });
 });
+
+describe('room conversations', () => {
+  it('parses old direct payloads and room payloads', async () => {
+    const m = await import('./messaging');
+    const id = '123e4567-e89b-42d3-a456-426614174000';
+    const direct = {
+      id,
+      peer: { id, displayName: 'A' },
+      lastMessage: null,
+      unread: 0,
+      createdAt: 'x',
+      lastMessageAt: null,
+    };
+    const parsed = m.anyConversationSchema.parse(direct);
+    expect(parsed.kind).toBe('direct');
+    const room = {
+      kind: 'room',
+      id,
+      code: 'ABCDEFGHJK',
+      title: 't',
+      memberCount: 1,
+      members: [],
+      ownerId: id,
+      lastMessage: null,
+      unread: 0,
+      createdAt: 'x',
+      lastMessageAt: null,
+      closed: false,
+    };
+    expect(m.anyConversationSchema.parse(room).kind).toBe('room');
+    expect(m.syncQuerySchema.parse({ callAfter: '5' }).callAfter).toBe('5');
+  });
+});

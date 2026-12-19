@@ -1,4 +1,4 @@
-import { ROOM_CODE_LENGTH, type Conversation } from '@hostbridge/shared';
+import { ROOM_CODE_LENGTH, type AnyConversation } from '@hostbridge/shared';
 import { describe, expect, it } from 'vitest';
 import { filterConversations } from './chatSearch';
 import { codeForApi, codeInputText } from './roomCodeInput';
@@ -39,8 +39,13 @@ describe('room code input', () => {
 });
 
 describe('filterConversations', () => {
-  const make = (name: string, text: string): Conversation =>
-    ({ id: name, peer: { id: name, displayName: name }, lastMessage: { text } }) as Conversation;
+  const make = (name: string, text: string): AnyConversation =>
+    ({
+      kind: 'direct',
+      id: name,
+      peer: { id: name, displayName: name },
+      lastMessage: { text },
+    }) as AnyConversation;
   const list = [make('Asha', 'see you at lunch'), make('Ben', 'Lunch?'), make('Chen', 'ok')];
   it('matches names and message previews', () => {
     expect(filterConversations(list, 'ash').map((c) => c.id)).toEqual(['Asha']);

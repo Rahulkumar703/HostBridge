@@ -13,7 +13,7 @@ export function useCallActions(onJoin: (join: JoinRequest) => void) {
   const [error, setError] = useState<string | null>(null);
 
   const run = useCallback(
-    async (media: DmCallMedia, title: string, getCode: () => Promise<string>) => {
+    async (media: DmCallMedia, title: string | undefined, getCode: () => Promise<string>) => {
       if (busy) return;
       setBusy(true);
       setError(null);
@@ -50,5 +50,12 @@ export function useCallActions(onJoin: (join: JoinRequest) => void) {
     [run],
   );
 
-  return { start, joinInvite, busy, error, clearError: () => setError(null) };
+  /** Join a room by its code (recent rooms, room chats). */
+  const joinCode = useCallback(
+    (code: string, title: string | undefined, media: DmCallMedia = 'voice') =>
+      run(media, title, () => Promise.resolve(code)),
+    [run],
+  );
+
+  return { start, joinInvite, joinCode, busy, error, clearError: () => setError(null) };
 }
