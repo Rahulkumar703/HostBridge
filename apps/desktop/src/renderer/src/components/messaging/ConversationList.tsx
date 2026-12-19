@@ -11,10 +11,12 @@ import { Avatar, CountBadge } from './Avatar';
 function preview(message: DmMessage | null, myId: string): { text: string; call: boolean } {
   if (!message) return { text: 'No messages yet', call: false };
   if (message.kind === 'call_invite') {
-    const kind = message.callMedia === 'video' ? 'Video call' : 'Voice call';
+    const video = message.callMedia === 'video';
     const missed = callInviteState(message, Date.now()) === 'missed';
+    const kind = video ? 'Video call' : 'Voice call';
     return {
-      text: missed && message.senderId !== myId ? `Missed ${kind.toLowerCase()}` : kind,
+      text:
+        missed && message.senderId !== myId ? (video ? 'Missed video call' : 'Missed call') : kind,
       call: true,
     };
   }

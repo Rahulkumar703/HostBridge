@@ -7,6 +7,7 @@ import {
   type LocalMessage,
 } from '@hostbridge/shared';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { CameraIcon, PhoneIcon } from '../Icons';
 import { Avatar } from './Avatar';
 
 /** Messages from the same person within this time share one header. */
@@ -127,7 +128,6 @@ export function MessageList(props: Props) {
                 <InviteCard
                   message={m}
                   mine={m.senderId === myId}
-                  senderName={sender}
                   now={now}
                   disabled={callsDisabled}
                   onJoin={props.onJoin}
@@ -159,44 +159,55 @@ export function MessageList(props: Props) {
 function InviteCard({
   message,
   mine,
-  senderName,
   now,
   disabled,
   onJoin,
 }: {
   message: LocalMessage;
   mine: boolean;
-  senderName: string;
   now: number;
   disabled: boolean;
   onJoin(roomCode: string, media: DmCallMedia): void;
 }) {
   const media: DmCallMedia = message.callMedia ?? 'voice';
-  const kind = media === 'video' ? 'video call' : 'voice call';
+  const video = media === 'video';
   const ringing = callInviteState(message, now) === 'ringing' && message.roomCode !== null;
+  const title = ringing
+    ? video
+      ? 'Video call'
+      : 'Voice call'
+    : video
+      ? 'Missed video call'
+      : 'Missed call';
+  const time = clock(message.createdAt);
+  const roomCode = message.roomCode;
   return (
-    <div className="row-glass mt-1 flex max-w-sm flex-wrap items-center justify-between gap-3 rounded-field px-3 py-2">
-      <p className="text-sm">
-        {ringing ? (
-          <>
-            <span className="font-semibold">
-              {mine ? 'You started a' : `${senderName} started a`}
-            </span>{' '}
-            {kind}
-          </>
-        ) : (
-          <span className="text-muted">Missed call ({kind})</span>
-        )}
-      </p>
-      {ringing && message.roomCode && (
+    <div
+      role="group"
+      aria-label={`${title}, ${time}`}
+      className="row-glass mt-1 flex max-w-xs items-center gap-3 rounded-field px-3 py-2"
+    >
+      <span
+        data-testid={video ? 'call-icon-video' : 'call-icon-voice'}
+        className={`grid h-10 w-10 shrink-0 place-items-center rounded-full ${
+          ringing ? 'bg-accent/20 text-accent' : 'bg-danger/20 text-danger'
+        }`}
+      >
+        {video ? <CameraIcon /> : <PhoneIcon />}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className={`text-sm font-semibold ${ringing ? '' : 'text-danger'}`}>{title}</p>
+        <p className="text-xs text-muted">{time}</p>
+      </div>
+      {ringing && !mine && roomCode && (
         <button
           type="button"
           disabled={disabled}
-          onClick={() => message.roomCode && onJoin(message.roomCode, media)}
-          aria-label={`Join ${kind}`}
+          onClick={() => onJoin(roomCode, media)}
+          aria-label={`Join ${video ? 'video' : 'voice'} call`}
           className="btn btn-primary btn-sm focus-visible:outline-2 focus-visible:outline-accent"
         >
-          Join
+          <PhoneIcon />
         </button>
       )}
     </div>

@@ -1,5 +1,5 @@
 import type { Conversation } from '@hostbridge/shared';
-import { DM_TEXT_MAX } from '@hostbridge/shared';
+import { callTitle, DM_TEXT_MAX } from '@hostbridge/shared';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { memo, useEffect, useMemo, useState } from 'react';
@@ -40,18 +40,40 @@ const Bubble = memo(function Bubble({
   let content;
   if (m.kind === 'call_invite') {
     const video = m.callMedia === 'video';
-    const ringing = callInviteState(m, now) === 'ringing';
+    const state = callInviteState(m, now);
+    const ringing = state === 'ringing';
+    const title = callTitle(m.callMedia, state);
     content = (
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-        <Ionicons
-          name={ringing ? (video ? 'videocam' : 'call') : 'call-outline'}
-          size={22}
-          color={ringing ? ink : colors.danger}
-        />
-        <Text style={{ color: ink, fontSize: 16, flexShrink: 1 }}>
-          {ringing ? (video ? 'Video call' : 'Voice call') : 'Missed call'}
-        </Text>
-        {ringing ? (
+      <View
+        accessible
+        accessibilityLabel={`${title}, ${clock(m.createdAt)}`}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}
+      >
+        <View
+          style={{
+            width: 40,
+            height: 40,
+            borderRadius: 20,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: ringing
+              ? mine
+                ? 'rgba(26,19,7,0.12)'
+                : 'rgba(255,255,255,0.1)'
+              : 'rgba(255,90,90,0.16)',
+          }}
+        >
+          <Ionicons
+            name={video ? 'videocam' : 'call'}
+            size={20}
+            color={ringing ? ink : colors.danger}
+          />
+        </View>
+        <View style={{ flexShrink: 1 }}>
+          <Text style={{ color: ink, fontSize: 16 }}>{title}</Text>
+          <Text style={{ color: soft, fontSize: 12 }}>{clock(m.createdAt)}</Text>
+        </View>
+        {ringing && !mine ? (
           <IconButton
             icon={video ? 'videocam' : 'call'}
             label={`Join the ${video ? 'video' : 'voice'} call`}

@@ -1,4 +1,5 @@
 import type { Conversation } from '@hostbridge/shared';
+import { callTitle } from '@hostbridge/shared';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { memo, useMemo, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
@@ -27,10 +28,10 @@ function preview(
   const mine = m.senderId === myId;
   if (m.kind === 'call_invite') {
     const video = m.callMedia === 'video';
-    const missed = !mine && callInviteState(m, Date.now()) === 'missed';
+    const state = callInviteState(m, Date.now());
     return {
       icon: video ? 'videocam' : 'call',
-      text: missed ? 'Missed call' : video ? 'Video call' : 'Voice call',
+      text: callTitle(m.callMedia, state),
     };
   }
   return { text: `${mine ? 'You: ' : ''}${m.text ?? ''}` };

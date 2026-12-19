@@ -10,7 +10,7 @@ Statement kinds: (original requirement), (decision) = chosen, (recommendation) =
 - (fact) The backend (`/m/*`, ADR-0025) and the phone client already exist. The renderer already calls the API with the Bearer token and the CSP allows the selected API origin, so no main, preload or IPC change is needed.
 
 ## Decision
-- (decision) When signed in, the home screen is a three-column layout: rail (Direct Messages, Rooms, Find people, Settings), conversation sidebar, conversation pane. Signed-out and guest flows, the call view, settings and window behaviour are unchanged. `App` takes an optional `dm` store; without it the old signed-in home renders (this keeps older tests valid).
+- (decision) When signed in, the home screen is a three-column layout: rail (Direct Messages, Rooms, Settings), conversation sidebar, conversation pane. Signed-out and guest flows, the call view, settings and window behaviour are unchanged. `App` takes an optional `dm` store; without it the old signed-in home renders (this keeps older tests valid).
 - (decision) Renderer data layer: `api/messagingClient.ts` (shared Zod schemas, `apiRequest`) and `messaging/dmStore.ts`, a plain class used with `useSyncExternalStore` (same style as `CallSession` and `AuthSession`).
 - (decision) Same polling as the phone: `GET /m/sync?after=<maxId>`, every 3 s with a conversation open, every 10 s on the list, 30 s while in a call, exponential backoff on errors (cap 60 s). **No timer runs** while the window is hidden (page not visible or main reports the window hidden), or when signed out. Becoming visible again syncs at once. On 401: refresh the access token once (`AuthSession.refreshAccessToken`), retry once, then sign out.
 - (decision) Shared logic moved from `apps/mobile/src/lib/dm.ts` to `packages/shared/src/dm-logic.ts` (merge and dedupe, unread, date rows, ring and missed rule, backoff, pending messages, search rule) with its tests. The phone keeps `lib/dm.ts` as a thin re-export so its screens did not change.
@@ -29,3 +29,8 @@ Statement kinds: (original requirement), (decision) = chosen, (recommendation) =
 
 ## Not verified
 - How any of it looks (no run of the app), 640 x 420 layout, keyboard and screen-reader use, a real desktop-to-phone conversation, memory and CPU with polling, the polling pause when the window is hidden with the real hide key.
+
+## Amendment (global search)
+- (decision) The separate Find people view and rail item are removed. The sidebar box "Find or start a conversation" filters existing conversations locally by name and last-message text and, from 2 characters (debounced), adds a People section from `GET /m/users?q=`. People who already have a conversation are not repeated; choosing one opens or creates the conversation and clears the box. Empty text is the same for hidden and missing people (no hint about opt-out). "Let others find me" stays in Settings.
+
+- Amendment: call invitations render as a two-row card (round phone or camera icon, title, local time). Titles are "Voice call" or "Video call" while ringing, then "Missed call" or "Missed video call". Join shows only while ringing and only for the receiver.

@@ -6,6 +6,8 @@ import { ANA, CONV, ME, conv, fakeApi, msg, type FakeMessagingApi } from '../../
 import { MessagingHome } from './MessagingHome';
 import { DiscoverySwitch } from './DiscoverySwitch';
 
+const BOB = '44444444-4444-4444-8444-444444444444';
+const CONV2 = '55555555-5555-4555-8555-555555555555';
 let api: FakeMessagingApi;
 let store: DmStore;
 const onCall = vi.fn();
@@ -76,14 +78,6 @@ describe('conversation list and rail', () => {
     expect(screen.getByText('Video call')).toBeTruthy();
   });
 
-  it('filters the list from the search box', async () => {
-    await show();
-    fireEvent.change(screen.getByLabelText('Find or start a conversation'), {
-      target: { value: 'zed' },
-    });
-    expect(screen.getByText('No conversation matches.')).toBeTruthy();
-  });
-
   it('switches to the rooms pane from the rail', async () => {
     await show();
     fireEvent.click(screen.getByRole('button', { name: 'Rooms' }));
@@ -91,50 +85,86 @@ describe('conversation list and rail', () => {
   });
 });
 
-describe('finding people', () => {
-  async function toPeople() {
-    await show();
-    fireEvent.click(
-      within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', {
-        name: 'Find people',
-      }),
-    );
-  }
+describe('global search in the sidebar', () => {
+  const box = () => screen.getByLabelText('Find or start a conversation');
+  const type = (value: string) => fireEvent.change(box(), { target: { value } });
 
-  it('waits for 2 characters and debounces the search', async () => {
-    await toPeople();
-    const box = screen.getByLabelText('Search people by name or email');
-    fireEvent.change(box, { target: { value: 'a' } });
+  it('has only Direct Messages, Rooms and Settings on the rail', async () => {
+    await show();
+    const names = within(screen.getByRole('navigation', { name: 'Main' }))
+      .getAllByRole('button')
+      .map((b) => b.getAttribute('title'));
+    expect(names).toEqual(['Direct Messages', 'Rooms', 'Settings']);
+  });
+
+  it('filters conversations by name and by last message text, without a server call', async () => {
+    await show();
+    type('hello');
+    expect(screen.getByRole('button', { name: /^Ana/ })).toBeTruthy();
+    type('zed');
+    expect(screen.getByText('No conversations match')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Ana/ })).toBeNull();
+    type('an');
+    expect(screen.getByRole('button', { name: /^Ana/ })).toBeTruthy();
+    expect(api.searchUsers).not.toHaveBeenCalled();
+  });
+
+  it('shows People only from 2 characters, after the debounce', async () => {
+    api.searchUsers.mockResolvedValue([{ id: BOB, displayName: 'Bob C' }]);
+    await show();
+    type('b');
     await act(() => vi.advanceTimersByTimeAsync(1000));
     expect(api.searchUsers).not.toHaveBeenCalled();
-    fireEvent.change(box, { target: { value: 'an' } });
-    fireEvent.change(box, { target: { value: 'ana' } });
+    expect(screen.queryByRole('region', { name: 'People' })).toBeNull();
+    type('bo');
+    type('bob');
+    expect(screen.getByText('Searching…')).toBeTruthy();
     await act(() => vi.advanceTimersByTimeAsync(200));
     expect(api.searchUsers).not.toHaveBeenCalled();
     await act(() => vi.advanceTimersByTimeAsync(300));
     expect(api.searchUsers).toHaveBeenCalledTimes(1);
-    expect(api.searchUsers).toHaveBeenCalledWith('token', 'ana');
+    expect(api.searchUsers).toHaveBeenCalledWith('token', 'bob');
+    expect(screen.getByRole('button', { name: 'Message Bob C' })).toBeTruthy();
   });
 
-  it('opens a conversation from a result with the Message button', async () => {
-    api.searchUsers.mockResolvedValue([{ id: ANA, displayName: 'Ana B' }]);
-    await toPeople();
-    fireEvent.change(screen.getByLabelText('Search people by name or email'), {
-      target: { value: 'ana' },
-    });
+  it('shows a person once: not again in People when they already have a conversation', async () => {
+    api.searchUsers.mockResolvedValue([
+      { id: ANA, displayName: 'Ana' },
+      { id: BOB, displayName: 'Bob An' },
+    ]);
+    await show();
+    type('an');
     await act(() => vi.advanceTimersByTimeAsync(500));
-    fireEvent.click(screen.getByRole('button', { name: 'Message Ana B' }));
-    await flush();
-    expect(api.openConversation).toHaveBeenCalledWith('token', ANA);
-    expect(screen.getByRole('textbox', { name: 'Message Ana' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Message Ana' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Message Bob An' })).toBeTruthy();
   });
 
-  it('shows a message when the search fails', async () => {
+  it('opens a person conversation and clears the search', async () => {
+    api.searchUsers.mockResolvedValue([{ id: BOB, displayName: 'Bob C' }]);
+    api.openConversation.mockResolvedValue(
+      conv({ id: CONV2, peer: { id: BOB, displayName: 'Bob C' } }),
+    );
+    await show();
+    type('bob');
+    await act(() => vi.advanceTimersByTimeAsync(500));
+    fireEvent.click(screen.getByRole('button', { name: 'Message Bob C' }));
+    await flush();
+    expect(api.openConversation).toHaveBeenCalledWith('token', BOB);
+    expect((box() as HTMLInputElement).value).toBe('');
+    expect(screen.getByRole('textbox', { name: 'Message Bob C' })).toBeTruthy();
+  });
+
+  it('says No people found with the same words whoever is missing', async () => {
+    await show();
+    type('zed');
+    await act(() => vi.advanceTimersByTimeAsync(500));
+    expect(screen.getByText('No people found')).toBeTruthy();
+  });
+
+  it('shows an error row when the search fails', async () => {
     api.searchUsers.mockRejectedValue(new Error('x'));
-    await toPeople();
-    fireEvent.change(screen.getByLabelText('Search people by name or email'), {
-      target: { value: 'ana' },
-    });
+    await show();
+    type('ana');
     await act(() => vi.advanceTimersByTimeAsync(500));
     expect(screen.getByRole('alert').textContent).toContain('Could not search');
   });
@@ -222,6 +252,8 @@ describe('call invitation cards', () => {
     api.messages.mockResolvedValue({ messages: [invite(10)], nextBefore: null });
     await show();
     await openChat();
+    expect(screen.getByText('Video call', { selector: 'p.text-sm' })).toBeTruthy();
+    expect(screen.getByTestId('call-icon-video')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Join video call' }));
     expect(onJoin).toHaveBeenCalledWith('ABCDEFGHJK', 'video');
   });
@@ -230,7 +262,9 @@ describe('call invitation cards', () => {
     api.messages.mockResolvedValue({ messages: [invite(90)], nextBefore: null });
     await show();
     await openChat();
-    expect(screen.getByText(/Missed call/)).toBeTruthy();
+    expect(screen.getByText('Missed video call')).toBeTruthy();
+    expect(screen.getByRole('group', { name: /^Missed video call, / })).toBeTruthy();
+    expect(screen.getByTestId('call-icon-video')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Join/ })).toBeNull();
   });
 
@@ -241,7 +275,7 @@ describe('call invitation cards', () => {
     expect(screen.getByRole('button', { name: 'Join video call' })).toBeTruthy();
     await act(() => vi.advanceTimersByTimeAsync(6000));
     expect(screen.queryByRole('button', { name: 'Join video call' })).toBeNull();
-    expect(screen.getByText(/Missed call/)).toBeTruthy();
+    expect(screen.getByText('Missed video call')).toBeTruthy();
   });
 });
 

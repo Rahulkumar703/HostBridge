@@ -1,20 +1,20 @@
 import {
-  DM_SEARCH_MIN_CHARS,
+  searchQuery,
   totalUnread,
   unreadLabel,
   type Conversation,
   type DmCallMedia,
   type DmPeer,
 } from '@hostbridge/shared';
-import { useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { DmStoreApi } from '../../messaging/dmStore';
-import { ChatIcon, GearIcon, SearchIcon, UsersIcon, UserPlusIcon } from '../Icons';
+import { ChatIcon, GearIcon, SearchIcon, UsersIcon } from '../Icons';
 import { ChatPane } from './ChatPane';
 import { ConversationList } from './ConversationList';
 import { CountBadge } from './Avatar';
-import { PeopleSearch } from './PeopleSearch';
+import { PeopleResults } from './PeopleResults';
 
-type View = 'dm' | 'rooms' | 'people';
+type View = 'dm' | 'rooms';
 
 interface Props {
   store: DmStoreApi;
@@ -67,28 +67,30 @@ export function MessagingHome(props: Props) {
   const [view, setView] = useState<View>('dm');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [filter, setFilter] = useState('');
-  const [peopleQuery, setPeopleQuery] = useState('');
   const [openError, setOpenError] = useState<string | null>(null);
 
   const unread = unreadLabel(totalUnread(state.conversations));
   const needle = filter.trim().toLowerCase();
   const shown = needle
-    ? state.conversations.filter((c) => c.peer.displayName.toLowerCase().includes(needle))
+    ? state.conversations.filter(
+        (c) =>
+          c.peer.displayName.toLowerCase().includes(needle) ||
+          (c.lastMessage?.text ?? '').toLowerCase().includes(needle),
+      )
     : state.conversations;
+  const peopleQuery = searchQuery(filter);
+  const knownIds = useMemo(
+    () => new Set(state.conversations.map((c) => c.peer.id)),
+    [state.conversations],
+  );
   const selected = state.conversations.find((c) => c.id === selectedId) ?? null;
-
-  function goPeople(query: string) {
-    setPeopleQuery(query);
-    setOpenError(null);
-    setView('people');
-  }
 
   async function message(peer: DmPeer) {
     try {
       const conversation = await store.open(peer);
       setOpenError(null);
       setSelectedId(conversation.id);
-      setView('dm');
+      setFilter('');
     } catch {
       setOpenError('Could not open the conversation. Check your connection, then try again.');
     }
@@ -110,9 +112,6 @@ export function MessagingHome(props: Props) {
         </RailButton>
         <RailButton label="Rooms" active={view === 'rooms'} onClick={() => setView('rooms')}>
           <UsersIcon />
-        </RailButton>
-        <RailButton label="Find people" active={view === 'people'} onClick={() => goPeople('')}>
-          <UserPlusIcon />
         </RailButton>
         <span className="flex-1" />
         <RailButton label="Settings" onClick={props.onOpenSettings}>
@@ -142,16 +141,6 @@ export function MessagingHome(props: Props) {
                 className="field-glass !py-2 !pl-9 text-sm focus-visible:outline-2 focus-visible:outline-accent"
               />
             </div>
-            <button
-              type="button"
-              onClick={() => goPeople(needle.length >= DM_SEARCH_MIN_CHARS ? filter.trim() : '')}
-              className="flex items-center gap-2 rounded-field px-2 py-2 text-left text-sm font-medium text-accent hover:bg-fg/5 focus-visible:outline-2 focus-visible:outline-accent [&_svg]:size-5"
-            >
-              <UserPlusIcon />
-              {needle.length >= DM_SEARCH_MIN_CHARS
-                ? `Find people matching “${filter.trim()}”`
-                : 'Find people'}
-            </button>
             <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin]">
               {state.error && (
                 <p role="alert" className="alert-glass mb-2 px-3 py-2 text-sm">
@@ -161,13 +150,18 @@ export function MessagingHome(props: Props) {
                 </p>
               )}
               {!state.loaded && <p className="px-2 text-sm text-muted">Loading conversations…</p>}
-              {state.loaded && state.conversations.length === 0 && !state.error && (
-                <p className="px-2 text-sm text-muted">
-                  No conversations yet. Use Find people to start one.
+              {openError && (
+                <p role="alert" className="alert-glass mb-2 px-3 py-2 text-sm">
+                  {openError}
                 </p>
               )}
-              {state.loaded && state.conversations.length > 0 && shown.length === 0 && (
-                <p className="px-2 text-sm text-muted">No conversation matches.</p>
+              {state.loaded && state.conversations.length === 0 && !state.error && !needle && (
+                <p className="px-2 text-sm text-muted">
+                  No conversations yet. Search for a name above to start one.
+                </p>
+              )}
+              {state.loaded && needle && shown.length === 0 && (
+                <p className="px-2 text-sm text-muted">No conversations match</p>
               )}
               {shown.length > 0 && (
                 <ConversationList
@@ -175,6 +169,14 @@ export function MessagingHome(props: Props) {
                   selectedId={selectedId}
                   myId={myId}
                   onSelect={setSelectedId}
+                />
+              )}
+              {peopleQuery && (
+                <PeopleResults
+                  store={store}
+                  query={peopleQuery}
+                  knownIds={knownIds}
+                  onMessage={(peer) => void message(peer)}
                 />
               )}
             </div>
@@ -198,16 +200,6 @@ export function MessagingHome(props: Props) {
             </div>
           )}
         </>
-      )}
-
-      {view === 'people' && (
-        <PeopleSearch
-          key={peopleQuery}
-          store={store}
-          initialQuery={peopleQuery}
-          disabledReason={openError}
-          onMessage={(peer) => void message(peer)}
-        />
       )}
 
       {view === 'rooms' && (
