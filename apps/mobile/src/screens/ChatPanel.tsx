@@ -1,17 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  FlatList,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { FlatList, Text, TextInput, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import type { ChatItem } from '../lib/chat';
 import { colors, nameColor } from '../theme';
-import { Glass } from '../ui';
+import { Glass, IconButton, Keyboard } from '../ui';
 
 const time = (at: number) =>
   new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -38,16 +30,9 @@ export function ChatPanel({
   }
 
   return (
-    <KeyboardAvoidingView
-      style={{ flex: 1, backgroundColor: 'rgba(11,11,13,0.96)' }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
+    <Keyboard style={{ backgroundColor: 'rgba(11,11,13,0.96)' }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', padding: 16, gap: 12 }}>
-        <Pressable onPress={onClose} hitSlop={12}>
-          <Text style={{ color: colors.accent, fontSize: 16, fontWeight: '600' }}>
-            ‹ Back to call
-          </Text>
-        </Pressable>
+        <IconButton icon="arrow-back" label="Back to call" tone="plain" onPress={onClose} />
         <Text style={{ color: colors.fg, fontSize: 18, fontWeight: '700', marginLeft: 'auto' }}>
           Chat
         </Text>
@@ -134,19 +119,8 @@ export function ChatPanel({
             }}
           />
         </Glass>
-        <Pressable
-          onPress={send}
-          style={{ width: 48, height: 48, borderRadius: 24, overflow: 'hidden' }}
-          accessibilityLabel="Send"
-        >
-          <LinearGradient
-            colors={['rgba(246,222,168,0.95)', 'rgba(205,160,80,0.85)']}
-            style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}
-          >
-            <Text style={{ color: colors.accentInk, fontSize: 20, fontWeight: '800' }}>➤</Text>
-          </LinearGradient>
-        </Pressable>
+        <IconButton icon="send" label="Send" tone="gold" size={48} onPress={send} />
       </View>
-    </KeyboardAvoidingView>
+    </Keyboard>
   );
 }

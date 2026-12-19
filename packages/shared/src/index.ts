@@ -15,3 +15,4 @@ export * from './rooms';
 export * from './subtitles';
 export * from './subtitle-cloud';
 export * from './update';
+export * from './messaging';

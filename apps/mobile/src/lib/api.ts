@@ -23,7 +23,7 @@ export class ApiFailure extends Error {
 
 const TIMEOUT_MS = 10_000;
 
-async function call<T>(
+export async function call<T>(
   apiUrl: string,
   path: string,
   schema: z.ZodType<T> | null,

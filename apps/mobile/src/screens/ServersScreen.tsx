@@ -1,10 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { apiUrlFor, checkHealth, type HealthState } from '../lib/servers';
 import { useStore } from '../state/store';
 import { colors } from '../theme';
-import { Backdrop, ErrorText, Field, Glass, GoldButton, GlassButton, Title } from '../ui';
+import {
+  Backdrop,
+  ErrorText,
+  Field,
+  Glass,
+  GlassButton,
+  GoldButton,
+  Header,
+  IconButton,
+  Keyboard,
+} from '../ui';
 
 /** Server tiles (same idea as the desktop's ADR-0023): pick one, add by address, check health. */
 export function ServersScreen({ onDone }: { onDone?: () => void }) {
@@ -65,98 +76,142 @@ export function ServersScreen({ onDone }: { onDone?: () => void }) {
     }
   }
 
+  const dotColor = (state: HealthState) =>
+    state === 'online' ? colors.ok : state === 'offline' ? colors.danger : colors.warn;
+
   return (
     <Backdrop>
       <SafeAreaView style={{ flex: 1 }}>
-        <ScrollView contentContainerStyle={{ padding: 20, gap: 16 }}>
-          <Title sub="Pick the HostBridge server to use. Tailscale must be on for private addresses.">
-            Server
-          </Title>
-          {store.servers.map((s) => {
-            const state = health[s.id] ?? 'checking';
-            const active = store.selected?.id === s.id;
-            return (
-              <Pressable key={s.id} onPress={() => void store.select(s.id).then(onDone)}>
-                <Glass
-                  style={{
-                    padding: 18,
-                    borderColor: active ? colors.accent : colors.glassBorder,
-                  }}
-                >
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                    <View
+        <Keyboard>
+          <Header
+            title="Choose a server"
+            sub="Tailscale must be on for private addresses."
+            onBack={onDone && store.selected ? onDone : undefined}
+          />
+          <ScrollView
+            contentContainerStyle={{ padding: 16, gap: 12 }}
+            keyboardShouldPersistTaps="handled"
+          >
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+              {store.servers.map((s) => {
+                const state = health[s.id] ?? 'checking';
+                const active = store.selected?.id === s.id;
+                const word =
+                  state === 'online' ? 'Online' : state === 'offline' ? 'Offline' : 'Checking';
+                return (
+                  <Pressable
+                    key={s.id}
+                    style={{ width: '47.5%' }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${s.address}, ${word}${active ? ', in use' : ''}`}
+                    onPress={() => void store.select(s.id).then(onDone)}
+                  >
+                    <Glass
                       style={{
-                        width: 12,
-                        height: 12,
-                        borderRadius: 6,
-                        backgroundColor:
-                          state === 'online'
-                            ? colors.ok
-                            : state === 'offline'
-                              ? colors.danger
-                              : colors.warn,
+                        padding: 14,
+                        gap: 10,
+                        minHeight: 140,
+                        borderColor: active ? colors.accent : colors.glassBorder,
+                        borderWidth: active ? 2 : 1,
                       }}
-                    />
-                    <View style={{ flex: 1 }}>
-                      <Text style={{ color: colors.fg, fontSize: 17, fontWeight: '600' }}>
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                        <Ionicons name="server" size={26} color={colors.accent} />
+                        <View style={{ flex: 1 }} />
+                        {active ? (
+                          <Ionicons name="checkmark-circle" size={22} color={colors.accent} />
+                        ) : null}
+                      </View>
+                      <Text
+                        numberOfLines={2}
+                        style={{ color: colors.fg, fontSize: 16, fontWeight: '600' }}
+                      >
                         {s.address}
                       </Text>
-                      <Text style={{ color: colors.muted, fontSize: 13 }}>
-                        {state === 'online'
-                          ? 'Online'
-                          : state === 'offline'
-                            ? 'Offline'
-                            : 'Checking'}
-                        {active ? ' · in use' : ''}
-                      </Text>
-                    </View>
-                    <Pressable onPress={() => void check(s.id, s.address)} hitSlop={10}>
-                      <Text style={{ color: colors.accent }}>Refresh</Text>
-                    </Pressable>
-                    <Pressable
-                      hitSlop={10}
-                      onPress={() =>
-                        Alert.alert('Remove server', `Remove ${s.address}?`, [
-                          { text: 'Cancel', style: 'cancel' },
-                          {
-                            text: 'Remove',
-                            style: 'destructive',
-                            onPress: () => void store.remove(s.id),
-                          },
-                        ])
-                      }
-                    >
-                      <Text style={{ color: colors.danger }}>Remove</Text>
-                    </Pressable>
-                  </View>
-                </Glass>
-              </Pressable>
-            );
-          })}
-          {adding ? (
-            <Glass style={{ padding: 18, gap: 14 }}>
-              <Field
-                label="Server address"
-                placeholder="100.64.0.5 or my-pc.tailnet.ts.net"
-                value={address}
-                onChangeText={setAddress}
-                keyboardType="url"
-              />
-              <ErrorText>{error}</ErrorText>
-              <GoldButton label="Check and add" onPress={() => void submit()} busy={busy} />
-              <GlassButton label="Cancel" onPress={() => setAdding(false)} />
-            </Glass>
-          ) : (
-            <Pressable onPress={() => setAdding(true)}>
-              <Glass style={{ padding: 22, alignItems: 'center' }}>
-                <Text style={{ color: colors.accent, fontSize: 17, fontWeight: '600' }}>
-                  + Add a server
-                </Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <View
+                          style={{
+                            width: 10,
+                            height: 10,
+                            borderRadius: 5,
+                            backgroundColor: dotColor(state),
+                          }}
+                        />
+                        <Text style={{ color: colors.muted, fontSize: 13, flex: 1 }}>{word}</Text>
+                        <IconButton
+                          icon="refresh"
+                          label={`Check ${s.address}`}
+                          tone="plain"
+                          size={34}
+                          onPress={() => void check(s.id, s.address)}
+                        />
+                        <IconButton
+                          icon="trash-outline"
+                          label={`Remove ${s.address}`}
+                          tone="plain"
+                          size={34}
+                          onPress={() =>
+                            Alert.alert('Remove server', `Remove ${s.address}?`, [
+                              { text: 'Cancel', style: 'cancel' },
+                              {
+                                text: 'Remove',
+                                style: 'destructive',
+                                onPress: () => void store.remove(s.id),
+                              },
+                            ])
+                          }
+                        />
+                      </View>
+                    </Glass>
+                  </Pressable>
+                );
+              })}
+              {adding ? null : (
+                <Pressable
+                  style={{ width: '47.5%' }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Add a server"
+                  onPress={() => setAdding(true)}
+                >
+                  <Glass
+                    style={{
+                      minHeight: 140,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 8,
+                      borderStyle: 'dashed',
+                    }}
+                  >
+                    <Ionicons name="add-circle" size={40} color={colors.accent} />
+                    <Text style={{ color: colors.accent, fontSize: 15, fontWeight: '600' }}>
+                      Add a server
+                    </Text>
+                  </Glass>
+                </Pressable>
+              )}
+            </View>
+            {adding ? (
+              <Glass style={{ padding: 18, gap: 14 }}>
+                <Field
+                  label="Server address"
+                  placeholder="100.64.0.5 or my-pc.tailnet.ts.net"
+                  value={address}
+                  onChangeText={setAddress}
+                  keyboardType="url"
+                  autoFocus
+                />
+                <ErrorText>{error}</ErrorText>
+                <GoldButton
+                  icon="checkmark"
+                  label="Check and add"
+                  onPress={() => void submit()}
+                  busy={busy}
+                />
+                <GlassButton label="Cancel" onPress={() => setAdding(false)} />
               </Glass>
-            </Pressable>
-          )}
-          {onDone && store.selected ? <GlassButton label="Back" onPress={onDone} /> : null}
-        </ScrollView>
+            ) : null}
+          </ScrollView>
+        </Keyboard>
       </SafeAreaView>
     </Backdrop>
   );

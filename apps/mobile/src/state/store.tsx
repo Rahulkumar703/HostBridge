@@ -5,6 +5,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -14,6 +15,7 @@ import { addServer, apiUrlFor, parseSavedServers, type SavedServer } from '../li
 
 const K_SERVERS = 'hb.servers';
 const K_SELECTED = 'hb.selected';
+const K_ONBOARDED = 'hb.onboarded';
 const refreshKey = (serverId: string) => `hb.rt.${serverId}`;
 
 interface Session {
@@ -28,6 +30,10 @@ interface Store {
   apiUrl: string | null;
   session: Session | null;
   guestName: string;
+  onboarded: boolean;
+  finishOnboarding(): void;
+  /** Run an API call with the access token; on 401 refresh once, then sign out. */
+  withAuth<T>(run: (apiUrl: string, accessToken: string) => Promise<T>): Promise<T>;
   displayName: string;
   add(address: string): Promise<'ok' | 'invalid' | 'duplicate' | 'full'>;
   remove(id: string): Promise<void>;
@@ -52,6 +58,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [guestName, setGuestNameState] = useState('');
+  const [onboarded, setOnboarded] = useState(true);
+  const sessionRef = useRef<Session | null>(null);
+  const refreshing = useRef<Promise<Session | null> | null>(null);
+  sessionRef.current = session;
 
   const selected = servers.find((s) => s.id === selectedId) ?? null;
   const apiUrl = selected ? apiUrlFor(selected.address) : null;
@@ -83,6 +93,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setServers(list);
       setSelectedId(current?.id ?? null);
       setGuestNameState((await getItem('hb.guest')) ?? '');
+      setOnboarded((await getItem(K_ONBOARDED)) === '1');
       setReady(true);
       void restore(current);
     })();
@@ -135,6 +146,49 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [selected],
   );
 
+  // One refresh at a time: refresh tokens rotate, so two parallel refreshes would break each other.
+  const refreshSession = useCallback(async (): Promise<Session | null> => {
+    if (!selected || !apiUrl) return null;
+    refreshing.current ??= (async () => {
+      try {
+        const token = await getItem(refreshKey(selected.id));
+        if (!token) return null;
+        const auth = await api.refresh(apiUrl, token);
+        await setItem(refreshKey(selected.id), auth.refreshToken);
+        const next = { user: auth.user, accessToken: auth.accessToken };
+        setSession(next);
+        return next;
+      } catch (error) {
+        if (error instanceof ApiFailure && error.code === 'unauthorized') {
+          await removeItem(refreshKey(selected.id));
+        }
+        return null;
+      } finally {
+        refreshing.current = null;
+      }
+    })();
+    return refreshing.current;
+  }, [selected, apiUrl]);
+
+  const withAuth = useCallback(
+    async <T,>(run: (url: string, token: string) => Promise<T>): Promise<T> => {
+      const current = sessionRef.current;
+      if (!apiUrl || !current) throw new ApiFailure('unauthorized', 'Sign in required.', 401);
+      try {
+        return await run(apiUrl, current.accessToken);
+      } catch (error) {
+        if (!(error instanceof ApiFailure) || error.status !== 401) throw error;
+        const next = await refreshSession();
+        if (!next) {
+          setSession(null);
+          throw error;
+        }
+        return run(apiUrl, next.accessToken);
+      }
+    },
+    [apiUrl, refreshSession],
+  );
+
   const value = useMemo<Store>(
     () => ({
       ready,
@@ -143,6 +197,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       apiUrl,
       session,
       guestName,
+      onboarded,
+      finishOnboarding: () => {
+        setOnboarded(true);
+        void setItem(K_ONBOARDED, '1');
+      },
+      withAuth,
       displayName: session?.user.displayName ?? guestName,
       add,
       remove,
@@ -168,7 +228,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         void setItem('hb.guest', name);
       },
     }),
-    [ready, servers, selected, apiUrl, session, guestName, add, remove, select, finish],
+    [
+      ready,
+      servers,
+      selected,
+      apiUrl,
+      session,
+      guestName,
+      onboarded,
+      withAuth,
+      add,
+      remove,
+      select,
+      finish,
+    ],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

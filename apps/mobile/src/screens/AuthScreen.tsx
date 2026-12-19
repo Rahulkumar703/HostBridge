@@ -1,13 +1,20 @@
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ApiFailure } from '../lib/api';
 import { useStore } from '../state/store';
 import { colors } from '../theme';
-import { Backdrop, ErrorText, Field, Glass, GlassButton, GoldButton, Title } from '../ui';
+import { Backdrop, ErrorText, Field, Glass, GlassButton, GoldButton, Keyboard } from '../ui';
 
-/** Sign in, create an account, or continue as a guest (guests only need a name, decision D-08). */
-export function AuthScreen({ onGuest, onServers }: { onGuest: () => void; onServers: () => void }) {
+/** Sign in or create an account. Chat needs an account; a room code still works without one. */
+export function AuthScreen({
+  onJoinCode,
+  onServers,
+}: {
+  onJoinCode: () => void;
+  onServers: () => void;
+}) {
   const store = useStore();
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
@@ -32,15 +39,34 @@ export function AuthScreen({ onGuest, onServers }: { onGuest: () => void; onServ
   return (
     <Backdrop>
       <SafeAreaView style={{ flex: 1 }}>
-        <KeyboardAvoidingView
-          style={{ flex: 1 }}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        >
+        <Keyboard>
           <ScrollView
             contentContainerStyle={{ padding: 20, gap: 18 }}
             keyboardShouldPersistTaps="handled"
           >
-            <Title sub={store.selected?.address ?? ''}>HostBridge</Title>
+            <View style={{ alignItems: 'center', gap: 6, paddingTop: 16 }}>
+              <View
+                style={{
+                  width: 72,
+                  height: 72,
+                  borderRadius: 36,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: 'rgba(232,201,135,0.14)',
+                  borderWidth: 1,
+                  borderColor: 'rgba(232,201,135,0.4)',
+                }}
+              >
+                <Ionicons name="chatbubbles" size={34} color={colors.accent} />
+              </View>
+              <Text
+                accessibilityRole="header"
+                style={{ color: colors.fg, fontSize: 28, fontWeight: '700' }}
+              >
+                {mode === 'login' ? 'Welcome back' : 'Create your account'}
+              </Text>
+              <Text style={{ color: colors.muted }}>{store.selected?.address ?? ''}</Text>
+            </View>
             <Glass style={{ padding: 18, gap: 14 }}>
               {mode === 'register' ? (
                 <Field
@@ -59,6 +85,7 @@ export function AuthScreen({ onGuest, onServers }: { onGuest: () => void; onServ
               <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry />
               <ErrorText>{error}</ErrorText>
               <GoldButton
+                icon={mode === 'login' ? 'log-in' : 'person-add'}
                 label={mode === 'login' ? 'Sign in' : 'Create account'}
                 onPress={() => void submit()}
                 busy={busy}
@@ -71,11 +98,11 @@ export function AuthScreen({ onGuest, onServers }: { onGuest: () => void; onServ
               </Text>
             </Glass>
             <View style={{ gap: 10 }}>
-              <GlassButton label="Join as a guest" onPress={onGuest} />
-              <GlassButton label="Change server" onPress={onServers} />
+              <GlassButton icon="keypad" label="Join a call with a code" onPress={onJoinCode} />
+              <GlassButton icon="server" label="Change server" onPress={onServers} />
             </View>
           </ScrollView>
-        </KeyboardAvoidingView>
+        </Keyboard>
       </SafeAreaView>
     </Backdrop>
   );

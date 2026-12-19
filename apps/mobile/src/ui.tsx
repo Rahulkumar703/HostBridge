@@ -1,7 +1,9 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
   Pressable,
   StyleSheet,
   Text,
@@ -48,13 +50,200 @@ export function Glass({
   );
 }
 
+export type IconName = ComponentProps<typeof Ionicons>['name'];
+
+/** Moves content above the Android keyboard (the app is edge-to-edge, so padding is needed). */
+export function Keyboard({
+  children,
+  style,
+}: {
+  children: ReactNode;
+  style?: StyleProp<ViewStyle>;
+}) {
+  return (
+    <KeyboardAvoidingView behavior="padding" style={[{ flex: 1 }, style]}>
+      {children}
+    </KeyboardAvoidingView>
+  );
+}
+
+/** Round icon button. `tone` gold = main action, danger = red, glass = quiet. */
+export function IconButton({
+  icon,
+  label,
+  onPress,
+  tone = 'glass',
+  size = 44,
+  active,
+  disabled,
+  badge,
+  style,
+}: {
+  icon: IconName;
+  label: string;
+  onPress: () => void;
+  tone?: 'glass' | 'gold' | 'danger' | 'plain';
+  size?: number;
+  active?: boolean;
+  disabled?: boolean;
+  badge?: number;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const gold = tone === 'gold' || active;
+  const bg =
+    tone === 'danger'
+      ? colors.danger
+      : gold
+        ? 'rgba(232,201,135,0.92)'
+        : tone === 'plain'
+          ? 'transparent'
+          : colors.glassStrong;
+  const fg = tone === 'danger' ? '#fff' : gold ? colors.accentInk : colors.fg;
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      hitSlop={8}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ selected: active, disabled }}
+      style={({ pressed }) => [
+        {
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: bg,
+          borderWidth: tone === 'plain' ? 0 : 1,
+          borderColor: colors.glassBorder,
+          opacity: disabled ? 0.4 : pressed ? 0.75 : 1,
+        },
+        style,
+      ]}
+    >
+      <Ionicons name={icon} size={size * 0.5} color={fg} />
+      <CountBadge count={badge ?? 0} />
+    </Pressable>
+  );
+}
+
+/** Small gold count bubble ("99+" when large). Hidden for 0. */
+export function CountBadge({ count, style }: { count: number; style?: StyleProp<ViewStyle> }) {
+  if (count <= 0) return null;
+  return (
+    <View style={[styles.badge, style]}>
+      <Text style={styles.badgeText}>{count >= 99 ? '99+' : count}</Text>
+    </View>
+  );
+}
+
+/** Top bar: optional back arrow, title (with optional sub line), actions on the right. */
+export function Header({
+  title,
+  sub,
+  onBack,
+  left,
+  right,
+}: {
+  title: string;
+  sub?: string;
+  onBack?: () => void;
+  left?: ReactNode;
+  right?: ReactNode;
+}) {
+  return (
+    <View style={styles.header}>
+      {onBack ? <IconButton icon="arrow-back" label="Back" tone="plain" onPress={onBack} /> : null}
+      {left}
+      <View style={{ flex: 1 }}>
+        <Text style={styles.headerTitle} numberOfLines={1} accessibilityRole="header">
+          {title}
+        </Text>
+        {sub ? (
+          <Text style={styles.headerSub} numberOfLines={1}>
+            {sub}
+          </Text>
+        ) : null}
+      </View>
+      {right}
+    </View>
+  );
+}
+
+/** Rounded glass search box with a magnifier and a clear button. */
+export function SearchBox({
+  value,
+  onChangeText,
+  placeholder,
+  autoFocus,
+}: {
+  value: string;
+  onChangeText: (text: string) => void;
+  placeholder: string;
+  autoFocus?: boolean;
+}) {
+  return (
+    <View style={styles.search}>
+      <Ionicons name="search" size={20} color={colors.muted} />
+      <TextInput
+        value={value}
+        onChangeText={onChangeText}
+        placeholder={placeholder}
+        placeholderTextColor="#6d6d78"
+        accessibilityLabel={placeholder}
+        autoFocus={autoFocus}
+        autoCapitalize="none"
+        autoCorrect={false}
+        returnKeyType="search"
+        style={{ flex: 1, color: colors.fg, fontSize: 16, paddingVertical: 10 }}
+      />
+      {value ? (
+        <Pressable onPress={() => onChangeText('')} hitSlop={10} accessibilityLabel="Clear search">
+          <Ionicons name="close-circle" size={20} color={colors.muted} />
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+/** Centered icon, title and hint, for empty lists. */
+export function EmptyState({
+  icon,
+  title,
+  hint,
+  children,
+}: {
+  icon: IconName;
+  title: string;
+  hint?: string;
+  children?: ReactNode;
+}) {
+  return (
+    <View style={{ alignItems: 'center', gap: 10, padding: 32 }}>
+      <View style={styles.emptyIcon}>
+        <Ionicons name={icon} size={36} color={colors.accent} />
+      </View>
+      <Text style={{ color: colors.fg, fontSize: 18, fontWeight: '700', textAlign: 'center' }}>
+        {title}
+      </Text>
+      {hint ? (
+        <Text style={{ color: colors.muted, fontSize: 14, textAlign: 'center' }}>{hint}</Text>
+      ) : null}
+      {children}
+    </View>
+  );
+}
+
 export function GoldButton({
   label,
   onPress,
   busy,
   disabled,
   style,
+  icon,
 }: {
+  icon?: IconName;
   label: string;
   onPress: () => void;
   busy?: boolean;
@@ -76,7 +265,10 @@ export function GoldButton({
         {busy ? (
           <ActivityIndicator color={colors.accentInk} />
         ) : (
-          <Text style={styles.goldText}>{label}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            {icon ? <Ionicons name={icon} size={20} color={colors.accentInk} /> : null}
+            <Text style={styles.goldText}>{label}</Text>
+          </View>
         )}
       </LinearGradient>
     </Pressable>
@@ -88,7 +280,9 @@ export function GlassButton({
   onPress,
   danger,
   style,
+  icon,
 }: {
+  icon?: IconName;
   label: string;
   onPress: () => void;
   danger?: boolean;
@@ -105,7 +299,12 @@ export function GlassButton({
         style,
       ]}
     >
-      <Text style={[styles.ghostText, danger && { color: colors.danger }]}>{label}</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        {icon ? (
+          <Ionicons name={icon} size={20} color={danger ? colors.danger : colors.fg} />
+        ) : null}
+        <Text style={[styles.ghostText, danger && { color: colors.danger }]}>{label}</Text>
+      </View>
     </Pressable>
   );
 }
@@ -223,6 +422,48 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 13,
     fontSize: 16,
+  },
+  badge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 20,
+    height: 20,
+    paddingHorizontal: 5,
+    borderRadius: 10,
+    backgroundColor: colors.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badgeText: { color: colors.accentInk, fontSize: 11, fontWeight: '800' },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  headerTitle: { color: colors.fg, fontSize: 20, fontWeight: '700' },
+  headerSub: { color: colors.muted, fontSize: 13 },
+  search: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 16,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(0,0,0,0.35)',
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+  },
+  emptyIcon: {
+    width: 76,
+    height: 76,
+    borderRadius: 38,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(232,201,135,0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(232,201,135,0.3)',
   },
   error: { color: colors.danger, fontSize: 14 },
   title: { color: colors.fg, fontSize: 28, fontWeight: '700' },

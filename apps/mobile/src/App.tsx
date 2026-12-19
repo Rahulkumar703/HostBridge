@@ -1,23 +1,80 @@
+import type { Conversation } from '@hostbridge/shared';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { useFonts } from 'expo-font';
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, BackHandler, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { useEffect } from 'react';
+import type { JoinRequest } from './lib/join';
+import { totalUnread } from './lib/dm';
 import { AuthScreen } from './screens/AuthScreen';
 import { CallScreen } from './screens/CallScreen';
-import { HomeScreen, type JoinRequest } from './screens/HomeScreen';
+import { ChatScreen } from './screens/ChatScreen';
+import { ChatsScreen } from './screens/ChatsScreen';
+import { JoinCodeScreen } from './screens/JoinCodeScreen';
+import { OnboardingScreen } from './screens/OnboardingScreen';
+import { PeopleScreen } from './screens/PeopleScreen';
 import { ServersScreen } from './screens/ServersScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
+import { TabBar, type Tab } from './screens/TabBar';
+import { DmProvider, useDm } from './state/dm';
 import { StoreProvider, useStore } from './state/store';
 import { colors } from './theme';
 
-type Page = 'main' | 'servers' | 'settings';
+// Keep the native splash up until the store and the icon font are ready.
+void SplashScreen.preventAutoHideAsync();
 
-function Root() {
+type Page = 'main' | 'servers' | 'joincode';
+
+/** Signed-in app: tabs, or one open chat. */
+function Main({
+  onJoin,
+  onServers,
+  onJoinCode,
+  tab,
+  setTab,
+  chat,
+  setChat,
+}: {
+  onJoin: (join: JoinRequest) => void;
+  onServers: () => void;
+  onJoinCode: () => void;
+  tab: Tab;
+  setTab: (tab: Tab) => void;
+  chat: Conversation | null;
+  setChat: (c: Conversation | null) => void;
+}) {
+  const dm = useDm();
+  if (chat) return <ChatScreen conversation={chat} onBack={() => setChat(null)} onJoin={onJoin} />;
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.bg }}>
+      <View style={{ flex: 1 }}>
+        {tab === 'chats' ? (
+          <ChatsScreen onOpen={setChat} onNew={() => setTab('people')} />
+        ) : tab === 'people' ? (
+          <PeopleScreen onOpen={setChat} onJoinCode={onJoinCode} />
+        ) : (
+          <SettingsScreen onServers={onServers} onJoinCode={onJoinCode} />
+        )}
+      </View>
+      <TabBar tab={tab} onChange={setTab} unread={totalUnread(dm.conversations)} />
+    </View>
+  );
+}
+
+function Screens() {
   const store = useStore();
   const [page, setPage] = useState<Page>('main');
-  const [guest, setGuest] = useState(false);
+  const [tab, setTab] = useState<Tab>('chats');
+  const [chat, setChat] = useState<Conversation | null>(null);
   const [call, setCall] = useState<JoinRequest | null>(null);
+
+  // A different account or server must not keep an open chat.
+  const userId = store.session?.user.id;
+  useEffect(() => {
+    setChat(null);
+  }, [userId, store.selected?.id]);
 
   // Android back button: leave sub-pages, never close the app mid-call by accident.
   useEffect(() => {
@@ -27,34 +84,68 @@ function Root() {
         setPage('main');
         return true;
       }
+      if (chat) {
+        setChat(null);
+        return true;
+      }
+      if (store.session && tab !== 'chats') {
+        setTab('chats');
+        return true;
+      }
       return false;
     });
     return () => sub.remove();
-  }, [call, page]);
+  }, [call, page, chat, tab, store.session]);
 
-  if (!store.ready) {
+  if (call) return <CallScreen join={call} onLeave={() => setCall(null)} />;
+  if (!store.onboarded) return <OnboardingScreen onDone={store.finishOnboarding} />;
+  if (!store.selected || page === 'servers') {
+    return <ServersScreen onDone={store.selected ? () => setPage('main') : undefined} />;
+  }
+  if (page === 'joincode') {
+    return <JoinCodeScreen onJoin={setCall} onBack={() => setPage('main')} />;
+  }
+  if (!store.session) {
+    return (
+      <AuthScreen onJoinCode={() => setPage('joincode')} onServers={() => setPage('servers')} />
+    );
+  }
+  return (
+    <Main
+      onJoin={setCall}
+      onServers={() => setPage('servers')}
+      onJoinCode={() => setPage('joincode')}
+      tab={tab}
+      setTab={setTab}
+      chat={chat}
+      setChat={setChat}
+    />
+  );
+}
+
+function Root() {
+  const store = useStore();
+  const [fontsLoaded, fontError] = useFonts(Ionicons.font);
+  const ready = store.ready && (fontsLoaded || fontError !== null);
+
+  useEffect(() => {
+    if (ready) void SplashScreen.hideAsync();
+  }, [ready]);
+
+  if (!ready) {
     return (
       <View style={{ flex: 1, backgroundColor: colors.bg, justifyContent: 'center' }}>
         <ActivityIndicator color={colors.accent} />
       </View>
     );
   }
-  if (call) return <CallScreen join={call} onLeave={() => setCall(null)} />;
-  if (!store.selected || page === 'servers') {
-    return <ServersScreen onDone={store.selected ? () => setPage('main') : undefined} />;
-  }
-  if (page === 'settings') {
-    return <SettingsScreen onBack={() => setPage('main')} onServers={() => setPage('servers')} />;
-  }
-  if (!store.session && !guest) {
-    return <AuthScreen onGuest={() => setGuest(true)} onServers={() => setPage('servers')} />;
-  }
-  return (
-    <HomeScreen
-      onJoin={setCall}
-      onServers={() => setPage('servers')}
-      onSettings={() => setPage('settings')}
-    />
+  // Messages live as long as the account is signed in, also while a call or a sub-page is open.
+  return store.session && store.selected ? (
+    <DmProvider key={`${store.selected.id}-${store.session.user.id}`}>
+      <Screens />
+    </DmProvider>
+  ) : (
+    <Screens />
   );
 }
 

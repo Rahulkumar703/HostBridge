@@ -3,14 +3,14 @@ import { useKeepAwake } from 'expo-keep-awake';
 import { Track, type Participant } from 'livekit-client';
 import type { ComponentProps } from 'react';
 import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useCall } from '../lib/useCall';
 import { useStore } from '../state/store';
 import { colors, nameColor, radius } from '../theme';
-import { Avatar, Backdrop, Glass } from '../ui';
+import { Avatar, Backdrop, Glass, GlassButton, IconButton } from '../ui';
 import { ChatPanel } from './ChatPanel';
-import type { JoinRequest } from './HomeScreen';
+import type { JoinRequest } from '../lib/join';
 
 type TrackRef = ComponentProps<typeof VideoTrack>['trackRef'];
 
@@ -55,63 +55,6 @@ function Tile({ p, source }: { p: Participant; source: Track.Source }) {
   );
 }
 
-function RoundButton({
-  label,
-  on,
-  danger,
-  badge,
-  onPress,
-}: {
-  label: string;
-  on?: boolean;
-  danger?: boolean;
-  badge?: number;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityLabel={label}
-      style={{
-        minWidth: 56,
-        height: 56,
-        paddingHorizontal: 8,
-        borderRadius: 28,
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: danger ? colors.danger : on ? 'rgba(232,201,135,0.9)' : colors.glassStrong,
-        borderWidth: 1,
-        borderColor: colors.glassBorder,
-      }}
-    >
-      <Text
-        style={{
-          color: danger || on ? colors.accentInk : colors.fg,
-          fontSize: 12,
-          fontWeight: '700',
-        }}
-      >
-        {label}
-      </Text>
-      {badge ? (
-        <View
-          style={{
-            position: 'absolute',
-            top: -4,
-            right: -2,
-            backgroundColor: colors.accent,
-            borderRadius: 10,
-            minWidth: 20,
-            alignItems: 'center',
-          }}
-        >
-          <Text style={{ color: colors.accentInk, fontSize: 11, fontWeight: '800' }}>{badge}</Text>
-        </View>
-      ) : null}
-    </Pressable>
-  );
-}
-
 export function CallScreen({ join, onLeave }: { join: JoinRequest; onLeave: () => void }) {
   useKeepAwake();
   const store = useStore();
@@ -142,11 +85,7 @@ export function CallScreen({ join, onLeave }: { join: JoinRequest; onLeave: () =
           {call.error ? (
             <Text style={{ color: colors.danger, textAlign: 'center' }}>{call.error}</Text>
           ) : null}
-          <Pressable onPress={onLeave}>
-            <Text style={{ color: colors.accent, fontSize: 17, fontWeight: '600' }}>
-              Back to home
-            </Text>
-          </Pressable>
+          <GlassButton icon="arrow-back" label="Back" onPress={onLeave} />
         </SafeAreaView>
       </Backdrop>
     );
@@ -165,7 +104,7 @@ export function CallScreen({ join, onLeave }: { join: JoinRequest; onLeave: () =
           <>
             <View style={{ padding: 14, flexDirection: 'row', alignItems: 'center' }}>
               <Text style={{ color: colors.fg, fontWeight: '700', fontSize: 16, flex: 1 }}>
-                {call.phase === 'connecting' ? 'Connecting...' : join.code}
+                {call.phase === 'connecting' ? 'Connecting...' : (join.title ?? join.code)}
               </Text>
               <Text style={{ color: colors.muted }}>{call.participants.length} in call</Text>
             </View>
@@ -186,33 +125,51 @@ export function CallScreen({ join, onLeave }: { join: JoinRequest; onLeave: () =
                   alignItems: 'center',
                 }}
               >
-                <RoundButton
-                  label={call.micOn ? 'Mic' : 'Muted'}
-                  on={call.micOn}
+                <IconButton
+                  icon={call.micOn ? 'mic' : 'mic-off'}
+                  label={call.micOn ? 'Mute microphone' : 'Unmute microphone'}
+                  size={56}
+                  active={call.micOn}
                   onPress={call.toggleMic}
                 />
-                <RoundButton
-                  label={call.camOn ? 'Cam' : 'Cam off'}
-                  on={call.camOn}
+                <IconButton
+                  icon={call.camOn ? 'videocam' : 'videocam-off'}
+                  label={call.camOn ? 'Turn camera off' : 'Turn camera on'}
+                  size={56}
+                  active={call.camOn}
                   onPress={call.toggleCam}
                 />
-                {call.camOn ? <RoundButton label="Flip" onPress={call.flipCamera} /> : null}
-                <RoundButton
-                  label={call.speakerOn ? 'Speaker' : 'Ear'}
-                  on={call.speakerOn}
+                {call.camOn ? (
+                  <IconButton
+                    icon="camera-reverse"
+                    label="Flip camera"
+                    size={56}
+                    onPress={call.flipCamera}
+                  />
+                ) : null}
+                <IconButton
+                  icon={call.speakerOn ? 'volume-high' : 'ear'}
+                  label={call.speakerOn ? 'Use the earpiece' : 'Use the speaker'}
+                  size={56}
+                  active={call.speakerOn}
                   onPress={call.toggleSpeaker}
                 />
-                <RoundButton
-                  label="Chat"
+                <IconButton
+                  icon="chatbubble"
+                  label="Call chat"
+                  size={56}
                   badge={call.unread}
                   onPress={() => {
                     call.markRead();
                     setChatOpen(true);
                   }}
                 />
-                <RoundButton
-                  label="Leave"
-                  danger
+                <IconButton
+                  icon="call"
+                  label="Leave the call"
+                  tone="danger"
+                  size={56}
+                  style={{ transform: [{ rotate: '135deg' }] }}
                   onPress={() => {
                     call.leave();
                     onLeave();

@@ -3,13 +3,13 @@
     "name": "HostBridge",
     "slug": "hostbridge",
     "scheme": "hostbridge",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "orientation": "portrait",
     "backgroundColor": "#0b0b0d",
     "newArchEnabled": true,
     "android": {
       "package": "com.hostbridge.app",
-      "versionCode": 100,
+      "versionCode": 200,
       "permissions": [
         "android.permission.CAMERA",
         "android.permission.RECORD_AUDIO",
@@ -19,7 +19,12 @@
         "android.permission.BLUETOOTH",
         "android.permission.BLUETOOTH_CONNECT",
         "android.permission.REQUEST_INSTALL_PACKAGES"
-      ]
+      ],
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-foreground.png",
+        "monochromeImage": "./assets/adaptive-monochrome.png",
+        "backgroundColor": "#0b0b0d"
+      }
     },
     "plugins": [
       [
@@ -35,7 +40,17 @@
       "expo-status-bar",
       "@livekit/react-native-expo-plugin",
       "@config-plugins/react-native-webrtc",
-      "./plugins/with-release-signing"
-    ]
+      "./plugins/with-release-signing",
+      "expo-font",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#0b0b0d",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 180
+        }
+      ]
+    ],
+    "icon": "./assets/icon.png"
   }
 }

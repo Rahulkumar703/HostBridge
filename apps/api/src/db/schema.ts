@@ -1,11 +1,15 @@
+import { sql } from 'drizzle-orm';
 import {
+  bigint,
   boolean,
+  check,
   index,
   integer,
   pgTable,
   primaryKey,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
@@ -129,3 +133,87 @@ export const rateLimits = pgTable(
 
 export type User = typeof users.$inferSelect;
 export type Room = typeof rooms.$inferSelect;
+
+// ---- Stored direct messages (ADR-0025). Separate from in-call chat, which is never stored. ----
+
+/** Per-account messaging settings. No row means the defaults (discoverable). */
+export const dmProfiles = pgTable('dm_profiles', {
+  userId: uuid('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  discoverable: boolean('discoverable').notNull().default(true),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+});
+
+/** One conversation per pair of accounts. `userA` is always the smaller id (see check). */
+export const dmConversations = pgTable(
+  'dm_conversations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userA: uuid('user_a')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    userB: uuid('user_b')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: time('created_at').notNull().defaultNow(),
+    lastMessageAt: time('last_message_at'),
+  },
+  (table) => [
+    check('dm_conversations_order', sql`${table.userA} < ${table.userB}`),
+    unique('dm_conversations_pair_unique').on(table.userA, table.userB),
+    index('dm_conversations_a_idx').on(table.userA, table.lastMessageAt.desc()),
+    index('dm_conversations_b_idx').on(table.userB, table.lastMessageAt.desc()),
+  ],
+);
+
+/** Stored messages. Plain text at rest (ADR-0025). The id only grows, so it works as a cursor. */
+export const dmMessages = pgTable(
+  'dm_messages',
+  {
+    id: bigint('id', { mode: 'bigint' }).primaryKey().generatedAlwaysAsIdentity(),
+    conversationId: uuid('conversation_id')
+      .notNull()
+      .references(() => dmConversations.id, { onDelete: 'cascade' }),
+    senderId: uuid('sender_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** text, call_invite */
+    kind: text('kind').notNull(),
+    body: text('body'),
+    roomCode: text('room_code'),
+    /** voice, video (call_invite only) */
+    callMedia: text('call_media'),
+    /** Chosen by the sender's app; sending it again returns the same message. */
+    clientId: uuid('client_id').notNull(),
+    createdAt: time('created_at').notNull().defaultNow(),
+  },
+  (table) => [
+    check('dm_messages_kind', sql`${table.kind} in ('text', 'call_invite')`),
+    check(
+      'dm_messages_shape',
+      sql`(${table.kind} = 'text' and ${table.body} is not null and char_length(${table.body}) between 1 and 2000 and ${table.roomCode} is null and ${table.callMedia} is null)
+        or (${table.kind} = 'call_invite' and ${table.roomCode} is not null and ${table.callMedia} in ('voice', 'video') and (${table.body} is null or char_length(${table.body}) between 1 and 2000))`,
+    ),
+    unique('dm_messages_sender_client_unique').on(table.senderId, table.clientId),
+    index('dm_messages_conversation_idx').on(table.conversationId, table.id),
+  ],
+);
+
+/** How far each person has read in each conversation. */
+export const dmReads = pgTable(
+  'dm_reads',
+  {
+    conversationId: uuid('conversation_id')
+      .notNull()
+      .references(() => dmConversations.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    lastReadId: bigint('last_read_id', { mode: 'bigint' })
+      .notNull()
+      .default(sql`0`),
+    updatedAt: time('updated_at').notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.conversationId, table.userId] })],
+);
