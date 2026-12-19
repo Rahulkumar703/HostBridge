@@ -29,7 +29,8 @@ test.describe('call layout in the real app', () => {
 
     // The in-app header (logo, avatar, gear) is underneath the video; the title bar is above it.
     const where = await a.page.evaluate((bar) => {
-      const under = document.elementFromPoint(20, bar + 20);
+      // Probe mid-width: the fixed privacy indicator pill intentionally floats at the top left.
+      const under = document.elementFromPoint(innerWidth / 2, bar + 20);
       const top = document.elementFromPoint(20, 10);
       return {
         belowBarIsTile: !!under?.closest(
@@ -57,7 +58,6 @@ test.describe('call layout in the real app', () => {
     await a.page.getByRole('button', { name: 'Lock view' }).click();
     await a.page.mouse.move(300, 300);
     await a.page.mouse.move(320, 320);
-    // Locked: the bar fades out and stays out while the mouse moves.
     const opacityOf = () =>
       bar.evaluate((el) => {
         let node: Element | null = el;
@@ -68,13 +68,15 @@ test.describe('call layout in the real app', () => {
         }
         return o;
       });
-    await expect.poll(opacityOf).toBe(0);
+    // Locked: the call chrome is removed from view (display: none) and stays so on mouse moves.
+    await expect(bar).toBeHidden();
     await a.page.mouse.move(360, 360);
     await a.page.waitForTimeout(500);
-    expect(await opacityOf()).toBe(0);
+    await expect(bar).toBeHidden();
 
     await a.page.getByRole('button', { name: 'Unlock view' }).click();
     await a.page.mouse.move(340, 340);
+    await expect(bar).toBeVisible();
     await expect.poll(opacityOf).toBe(1);
   });
 });

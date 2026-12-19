@@ -107,10 +107,15 @@ function saveHeight(value: number): void {
 
 /** The tallest the drawer can be: the call area minus what sits below it (the control bar). */
 function panelMax(section: HTMLElement | null): number {
-  const parent = section?.parentElement;
-  if (!section || !parent) return DEFAULT_HEIGHT;
+  // Skip wrappers with display:contents (the lock wrapper): they have no box of their own.
+  let node: HTMLElement | null = section;
+  while (node?.parentElement && getComputedStyle(node.parentElement).display === 'contents') {
+    node = node.parentElement;
+  }
+  const parent = node?.parentElement;
+  if (!node || !parent) return DEFAULT_HEIGHT;
   let below = 0;
-  for (let el = section.nextElementSibling; el; el = el.nextElementSibling) {
+  for (let el = node.nextElementSibling; el; el = el.nextElementSibling) {
     below += (el as HTMLElement).offsetHeight || 0;
   }
   return Math.max(MIN_HEIGHT, parent.clientHeight - below - 8);

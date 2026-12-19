@@ -223,10 +223,12 @@ export default function App({ session, auth, rooms }: AppProps) {
   participantsRef.current = state.participants;
   const subtitleNameOf = useCallback((sourceId: string) => {
     if (sourceKind(sourceId) === 'ai') return 'AI';
-    if (sourceId === COMPUTER_SOURCE_ID) return 'Computer sound';
-    const person = participantsRef.current.find((p) => p.id === sourceParticipantId(sourceId));
-    const name = person?.name ?? 'Guest';
-    return sourceKind(sourceId) === 'share' ? `${name} (screen sound)` : name;
+    // Your own computer sound is yours: it carries your name (the screen icon shows what it is).
+    const person =
+      sourceId === COMPUTER_SOURCE_ID
+        ? participantsRef.current.find((p) => p.isLocal)
+        : participantsRef.current.find((p) => p.id === sourceParticipantId(sourceId));
+    return person?.name ?? 'Guest';
   }, []);
   const subtitlePrefs = useSubtitlePrefs();
   const localId = state.participants.find((p) => p.isLocal)?.id;

@@ -120,7 +120,7 @@ describe('history IPC', () => {
     await call(HISTORY_IPC.append, good, { code: CODE, session: 's', entries: [entry] });
     expect(await call(HISTORY_IPC.summary, good, { code: CODE })).toMatchObject({ count: 1 });
     expect(await call(HISTORY_IPC.copy, good, { code: CODE })).toEqual({ count: 1 });
-    expect(h.writeText).toHaveBeenCalledWith(expect.stringContaining('A: hi'));
+    expect(h.writeText).toHaveBeenCalledWith(expect.stringContaining('A (mic): hi'));
     await call(HISTORY_IPC.prune, good, { liveCodes: [] });
     expect(await call(HISTORY_IPC.get, good, { code: CODE })).toEqual([]);
     await call(HISTORY_IPC.append, good, { code: CODE, session: 's', entries: [entry] });
@@ -139,7 +139,7 @@ describe('history IPC', () => {
     h.save.mockResolvedValueOnce({ canceled: false, filePath: out });
     expect(await call(HISTORY_IPC.export, good, { code: CODE })).toMatchObject({ saved: true });
     const { readFile } = await import('node:fs/promises');
-    expect(await readFile(out, 'utf8')).toContain('A: hi');
+    expect(await readFile(out, 'utf8')).toContain('A (mic): hi');
     expect(h.save.mock.calls.at(-1)?.[1]).toMatchObject({
       defaultPath: expect.stringMatching(/hostbridge-room-ABCDEFGHJK\.txt$/),
     });
@@ -157,7 +157,7 @@ describe('history IPC', () => {
     expect(await call(HISTORY_IPC.get, good, { code: CODE, session: 'a' })).toEqual([a]);
     expect(await call(HISTORY_IPC.copy, good, { code: CODE, session: 'b' })).toEqual({ count: 1 });
     const text = h.writeText.mock.calls.at(-1)?.[0] as string;
-    expect(text).toContain('Meeting started');
+    expect(text).not.toContain('Meeting started');
     expect(text).toContain('second');
     expect(text).not.toContain('first');
     const out = join(dir, 'one.txt');

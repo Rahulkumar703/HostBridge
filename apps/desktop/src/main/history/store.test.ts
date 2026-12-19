@@ -167,14 +167,13 @@ describe('history store', () => {
   });
 
   it('formats lines and answers as plain text', () => {
-    const text = formatHistory(CODE, [
+    const text = formatHistory([
       entry(1, 'hello'),
       { t: clock, kind: 'answer', who: 'AI', src: 'mic', text: 'Yes.', q: 'Is it?', model: 'm1' },
     ]);
-    expect(text).toContain(`HostBridge room ${CODE}`);
-    expect(text).toContain('Ann: hello');
+    expect(text).toContain('Ann (mic): hello');
     expect(text).toContain('Question: Is it?');
-    expect(text).toContain('Answer (m1): Yes.');
+    expect(text).toContain('Answer: Yes.');
   });
 
   it('lists sessions newest first and reads or deletes one session only', async () => {

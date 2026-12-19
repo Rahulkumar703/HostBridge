@@ -62,6 +62,8 @@ test('starts with secure defaults and shows app info', async () => {
   expect(exposure.bridgeKeys).toEqual([
     'subtitles', // grouped subtitle methods (port handoff, start, stop, status)
     'answers', // grouped realtime-answer methods (settings, keys, answer this)
+    'history', // grouped room-history methods
+    'updates', // grouped auto-update methods
     'openLogs', // opens the fixed log folder; takes nothing from the page
     'openExternalLink', // opens a help page from a fixed list, by id only
     'log', // one-way log line to the main process (schema-checked)
@@ -98,8 +100,8 @@ test('starts with secure defaults and shows app info', async () => {
     'setShortcut',
     'getKeyEnabled',
     'setKeyEnabled',
-    'selectCaptureSource',
     'armComputerSound',
+    'selectCaptureSource',
   ]);
 });
 

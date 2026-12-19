@@ -1,7 +1,10 @@
 import { expect, test, type Locator } from '@playwright/test';
 import { joinCall, launchClient, ownerCreatesRoom } from './helpers';
 
-// Tiles keep a video shape (16:9) when the window is small and a sidebar is open. Needs the services.
+// Sidebar tiles keep a video shape (16:9) when the window is small and a sidebar is open. The stage
+// (grid or pinned person) deliberately fills its cell since the glass redesign (FitCell `fill`), so
+// there the tile box follows the cell, and the picture inside must keep its shape (object-fit:
+// contain, never stretched or cropped). Needs the services.
 async function ratio(tile: Locator): Promise<number> {
   const box = await tile.boundingBox();
   if (!box) throw new Error('tile has no box');
@@ -27,19 +30,26 @@ for (const [width, height] of [
       await expect(a.page.getByLabel(/^(Video of |Your video)/)).toHaveCount(2);
       const expected = 16 / 9;
       const near = (value: number) => expect(Math.abs(value / expected - 1)).toBeLessThan(0.05);
+      // Stage tiles: the box fills its cell; the video keeps its own shape inside.
+      const keepsShape = async (tile: Locator) => {
+        await expect(tile.locator('video').first()).toHaveCSS('object-fit', 'contain');
+        const box = await tile.boundingBox();
+        expect(box?.width ?? 0).toBeGreaterThan(100);
+        expect(box?.height ?? 0).toBeGreaterThan(60);
+      };
       const bob = a.page.locator('figure[aria-label="Video of Bob"]');
 
-      near(await ratio(bob)); // grid, no sidebar
+      await keepsShape(bob); // grid, no sidebar
       for (const name of ['Chat', /^Show participants/] as const) {
         await a.page.getByRole('button', { name }).click();
         await a.page.waitForTimeout(400);
-        near(await ratio(bob.first())); // grid with the sidebar open
+        await keepsShape(bob.first()); // grid with the sidebar open
       }
       await a.page.getByRole('button', { name: 'Pin Bob' }).first().click();
       await a.page.waitForTimeout(400);
       const pinned = a.page.getByLabel('Pinned person').locator('figure').first();
       const pinnedRatio = await ratio(pinned);
-      near(pinnedRatio);
+      await keepsShape(pinned);
       const small = a.page
         .getByRole('complementary', { name: 'Participants' })
         .locator('figure')

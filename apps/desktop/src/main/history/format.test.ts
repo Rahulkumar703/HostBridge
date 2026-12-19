@@ -1,18 +1,28 @@
 import { describe, expect, it } from 'vitest';
 import { fileStamp, formatHistory } from './format';
 
-const e = { t: 0, kind: 'line', who: 'A', src: 'mic', text: 'hi' } as const;
-
 describe('formatHistory', () => {
-  it('has no meeting line for a whole room', () => {
-    expect(formatHistory('ABCDEFGHJK', [e])).not.toContain('Meeting started');
+  it('writes only the name with (mic) or (screen), then the text', () => {
+    const text = formatHistory([
+      { t: 1, kind: 'line', who: 'Ann', src: 'mic', text: 'Hello.' },
+      { t: 2, kind: 'line', who: 'Ann', src: 'share', text: 'Movie sound' },
+    ]);
+    expect(text).toBe('Ann (mic): Hello.\nAnn (screen): Movie sound\n');
   });
 
-  it('adds a local meeting start line under the room line', () => {
-    const t = new Date(2026, 11, 8, 20, 29, 5).getTime();
-    const lines = formatHistory('ABCDEFGHJK', [e], t).split('\n');
-    expect(lines[0]).toBe('HostBridge room ABCDEFGHJK');
-    expect(lines[1]).toBe('Meeting started 2026-12-08 20:29');
-    expect(fileStamp(t)).toBe('20261208-2029');
+  it('has no header, times or meeting line', () => {
+    const text = formatHistory([{ t: 5, kind: 'line', who: 'A', src: 'mic', text: 'hi' }]);
+    expect(text).not.toMatch(/HostBridge room|Meeting started|\[\d{2}:/);
+  });
+
+  it('keeps answers as plain Question and Answer lines', () => {
+    const text = formatHistory([
+      { t: 1, kind: 'answer', who: 'AI', src: 'mic', q: 'What is X?', text: 'X is Y.', model: 'm' },
+    ]);
+    expect(text).toBe('Question: What is X?\nAnswer: X is Y.\n');
+  });
+
+  it('makes a file stamp from a local time', () => {
+    expect(fileStamp(new Date(2026, 11, 8, 20, 29, 5).getTime())).toBe('20261208-2029');
   });
 });

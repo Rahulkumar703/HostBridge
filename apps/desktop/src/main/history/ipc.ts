@@ -96,7 +96,7 @@ export function registerHistoryIpc(
   handle(win, HISTORY_IPC.copy, historyRoomSchema, async ({ code, session }) => {
     const entries = await store.read(needAccount(), code, session);
     if (entries.length > 0) {
-      clipboard.writeText(formatHistory(code, entries, session ? entries[0]?.t : undefined));
+      clipboard.writeText(formatHistory(entries));
     }
     return { count: entries.length };
   });
@@ -115,7 +115,7 @@ export function registerHistoryIpc(
       filters: [{ name: 'Text', extensions: ['txt'] }],
     });
     if (result.canceled || !result.filePath) return { saved: false, count: entries.length };
-    await writeFile(result.filePath, formatHistory(code, entries, startedAt), 'utf8');
+    await writeFile(result.filePath, formatHistory(entries), 'utf8');
     log.info('history', 'exported', { entries: entries.length });
     return { saved: true, count: entries.length };
   });
