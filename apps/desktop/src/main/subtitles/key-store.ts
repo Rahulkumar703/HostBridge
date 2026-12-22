@@ -12,6 +12,7 @@ import {
   type SubtitleCloudState,
 } from '@hostbridge/shared';
 import type { SafeStorageLike } from '../secure-store';
+import { pickKey } from '../answers/keys';
 import type { CloudFailure } from './cloud-errors';
 
 const COOLDOWN_MS = 65_000;
@@ -30,7 +31,9 @@ export interface KeyManager {
   move(id: string, direction: 'up' | 'down'): Promise<void>;
   /** Clears exhausted, invalid and cooldown marks. */
   recheck(): Promise<void>;
-  /** The first usable key in the user's order, or null. The secret stays in main. */
+  /** Round-robin per session start (default) or off (first ready key in order). */
+  setRotation(on: boolean): void;
+  /** The next usable key (or the first when rotation is off), or null. The secret stays in main. */
   acquire(): Promise<{ id: string; secret: string } | null>;
   /** True when at least one key is not exhausted or invalid. */
   hasUsable(): Promise<boolean>;
@@ -54,6 +57,9 @@ export function createKeyManager(
 ): KeyManager {
   let keys: KeyRecord[] | null = null;
   let activeId: string | undefined;
+  let rotate = true;
+  /** Index of the key picked for the last session start (round-robin); in memory only. */
+  let cursor = -1;
   let chain: Promise<unknown> = Promise.resolve();
   let lastSave = 0;
   let dirty = false;
@@ -171,6 +177,7 @@ export function createKeyManager(
         const i = list.findIndex((x) => x.id === id);
         if (i < 0) throw new Error('Unknown key');
         list.splice(i, 1);
+        if (i <= cursor) cursor--;
         if (activeId === id) activeId = undefined;
       }),
     move: (id, direction) =>
@@ -192,10 +199,14 @@ export function createKeyManager(
           delete k.cooldownUntil;
         }
       }),
+    setRotation(on) {
+      rotate = on;
+    },
     async acquire() {
       const list = await load();
       refresh(list);
-      const k = list.find((x) => x.state === 'ready');
+      const k = pickKey(list, rotate, cursor, (x) => x.state === 'ready');
+      if (k && rotate) cursor = list.indexOf(k);
       activeId = k?.id;
       changed();
       return k ? { id: k.id, secret: k.secret } : null;

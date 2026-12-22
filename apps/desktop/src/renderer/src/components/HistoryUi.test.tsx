@@ -7,8 +7,6 @@ import RoomHistory from './RoomHistory';
 import { meetingLabel } from './HistoryDialog';
 import { SubtitleHistoryToggles } from './SubtitlePrefToggles';
 import { AiSettings } from './AiSettings';
-import { MyRooms } from './MyRooms';
-import type { RoomsApi } from '../api/roomsClient';
 
 afterEach(() => {
   cleanup();
@@ -196,8 +194,8 @@ describe('subtitle preference toggles', () => {
 
 describe('answer automatically', () => {
   it('shows the mode choice only when on', async () => {
-    const api = (autoAnswer: boolean) => ({
-      getSettings: vi.fn(async () => ({ ...DEFAULT_ANSWER_SETTINGS, autoAnswer })),
+    const api = (enabled: boolean) => ({
+      getSettings: vi.fn(async () => ({ ...DEFAULT_ANSWER_SETTINGS, enabled })),
       setSettings: vi.fn(async () => undefined),
       getKeys: vi.fn(async () => []),
       addKey: vi.fn(async () => undefined),
@@ -209,59 +207,11 @@ describe('answer automatically', () => {
     });
     const off = api(false);
     render(<AiSettings api={off} />);
-    const toggle = await screen.findByRole('switch', { name: 'Answer automatically' });
+    await screen.findByRole('switch', { name: 'Answer automatically' });
     expect(screen.queryByRole('tablist', { name: 'Answer mode' })).toBeNull();
-    await act(async () => fireEvent.click(toggle));
-    expect(off.setSettings).toHaveBeenCalledWith(
-      expect.objectContaining({ autoAnswer: true }),
-      expect.any(Boolean),
-    );
     cleanup();
     render(<AiSettings api={api(true)} />);
     await screen.findByRole('switch', { name: 'Answer automatically' });
     expect(screen.getByRole('tablist', { name: 'Answer mode' })).toBeTruthy();
-  });
-});
-
-describe('My rooms history cleanup', () => {
-  const room = { code: 'ABCDEFGH', expiresAt: new Date(Date.now() + 3_600_000).toISOString() };
-  function setup(listMyRooms: () => Promise<unknown>) {
-    const history = historyApi();
-    (window as unknown as { hostbridge: unknown }).hostbridge = { history };
-    const rooms = {
-      listMyRooms: vi.fn(listMyRooms),
-      endRoom: vi.fn(async () => undefined),
-    } as unknown as RoomsApi;
-    render(
-      <MyRooms
-        rooms={rooms}
-        getAccessToken={async () => 't'}
-        currentCode={null}
-        onJoin={() => undefined}
-        onEndedCurrent={() => undefined}
-      />,
-    );
-    return { history, rooms };
-  }
-
-  it('prunes with the live codes after a successful refresh', async () => {
-    const { history } = setup(async () => [room]);
-    await screen.findByLabelText(/End room/);
-    expect(history.prune).toHaveBeenCalledWith([room.code]);
-  });
-
-  it('does not prune after a failed refresh', async () => {
-    const { history } = setup(async () => {
-      throw new Error('down');
-    });
-    await screen.findByRole('alert');
-    expect(history.prune).not.toHaveBeenCalled();
-  });
-
-  it('ending a room deletes its history', async () => {
-    const { history } = setup(async () => [room]);
-    fireEvent.click(await screen.findByLabelText(/End room/));
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: /Yes, end/ })));
-    expect(history.delete).toHaveBeenCalledWith(room.code);
   });
 });

@@ -16,6 +16,14 @@ import type { SubtitlesApi } from '../hooks/useSubtitles';
 import type { SubtitleStatus } from '../subtitles/types';
 import { sourceKind, sourceParticipantId } from '../subtitles/types';
 import { buildTimeline } from '../subtitles/timeline';
+import { computePanelMax, followPanelMax, MIN_PANEL_HEIGHT } from '../subtitles/panelHeight';
+import {
+  groupUnits,
+  pickUnit,
+  planScroll,
+  SUBTITLES_QUESTION_NAV,
+  type QuestionDirection,
+} from '../subtitles/questionUnits';
 import { AnswerEntry } from './AnswerEntry';
 import {
   CaptionsIcon,
@@ -81,7 +89,7 @@ const NO_ANSWERS: readonly AnswerCard[] = [];
 export const SUBTITLES_JUMP_LATEST = 'hostbridge:subtitles-jump-latest';
 
 /** Panel height in px: a drawer that can be dragged anywhere between these and the full call area. */
-const MIN_HEIGHT = 104;
+const MIN_HEIGHT = MIN_PANEL_HEIGHT;
 const DEFAULT_HEIGHT = 144;
 const KEY_STEP = 32;
 /** The last chosen drawer height (a number only) is kept here, so it comes back after hide and show. */
@@ -107,18 +115,23 @@ function saveHeight(value: number): void {
 
 /** The tallest the drawer can be: the call area minus what sits below it (the control bar). */
 function panelMax(section: HTMLElement | null): number {
-  // Skip wrappers with display:contents (the lock wrapper): they have no box of their own.
-  let node: HTMLElement | null = section;
-  while (node?.parentElement && getComputedStyle(node.parentElement).display === 'contents') {
-    node = node.parentElement;
-  }
+  const node = panelNode(section);
   const parent = node?.parentElement;
   if (!node || !parent) return DEFAULT_HEIGHT;
   let below = 0;
   for (let el = node.nextElementSibling; el; el = el.nextElementSibling) {
     below += (el as HTMLElement).offsetHeight || 0;
   }
-  return Math.max(MIN_HEIGHT, parent.clientHeight - below - 8);
+  return computePanelMax(parent.clientHeight, below);
+}
+
+/** Skip wrappers with display:contents (the lock wrapper): they have no box of their own. */
+function panelNode(section: HTMLElement | null): HTMLElement | null {
+  let node: HTMLElement | null = section;
+  while (node?.parentElement && getComputedStyle(node.parentElement).display === 'contents') {
+    node = node.parentElement;
+  }
+  return node;
 }
 
 /**
@@ -231,11 +244,22 @@ export function SubtitleBar({
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const listRef = useRef<HTMLUListElement>(null);
   const stick = useRef(true);
+  const pinScrolled = useRef<string | null>(null);
   const colorOf = useSpeakerColors();
   useEffect(() => () => clearTimeout(timer.current), []);
   const lines = subtitles.lines;
   const answered = answerList ?? NO_ANSWERS;
   const items = useMemo(() => buildTimeline(lines, answered), [lines, answered]);
+  const segments = useMemo(() => groupUnits(items), [items]);
+  const indexOf = useMemo(() => new Map(items.map((item, i) => [item.key, i])), [items]);
+  // The newest question unit stays pinned (question at the top) until the reader moves on.
+  const [pinnedKey, setPinnedKey] = useState<string | null>(null);
+  const pinned = useRef<string | null>(null);
+  const lastUnit = useRef<string | null>(null);
+  const setPin = useCallback((key: string | null) => {
+    pinned.current = key;
+    setPinnedKey(key);
+  }, []);
 
   // The one live region (the header status) says "Answer ready" once per answer and "Copied".
   const [announce, setAnnounce] = useState('');
@@ -255,37 +279,135 @@ export function SubtitleBar({
     }
   }, [answered, say]);
 
+  /** Scrolls the list so the unit with this key starts at the top. */
+  const scrollToUnit = useCallback((key: string) => {
+    const list = listRef.current;
+    const el = list?.querySelector<HTMLElement>(`[data-unit="${CSS.escape(key)}"]`);
+    if (list && el) list.scrollTop = el.offsetTop;
+  }, []);
+
   // Follow the newest text unless the reader scrolled up (or always, when the user chose that).
+  // A new question unit is pinned with its question at the top and is NOT followed to the bottom
+  // while its answer streams (planScroll decides; the reader scrolls down by hand).
   useLayoutEffect(() => {
     const list = listRef.current;
     if (!list) return;
-    if (scrollToLatest) stick.current = true;
-    if (stick.current) list.scrollTop = list.scrollHeight;
+    const newest = [...segments].reverse().find((seg) => seg.unit)?.key ?? null;
+    const inList = (key: string | null) =>
+      key !== null && !!list.querySelector(`[data-unit="${CSS.escape(key)}"]`);
+    const plan = planScroll({
+      newestUnit: newest,
+      previousNewest: lastUnit.current,
+      pinned: pinned.current,
+      pinScrolled: pinScrolled.current,
+      stick: stick.current,
+      scrollToLatest,
+      pinnedInList: inList(pinned.current) || inList(newest),
+    });
+    lastUnit.current = newest;
+    if (plan.pin !== pinned.current) setPin(plan.pin);
+    if (plan.scroll === 'unit' && plan.pin) {
+      pinScrolled.current = plan.pin;
+      scrollToUnit(plan.pin);
+    } else if (plan.scroll === 'bottom') {
+      list.scrollTop = list.scrollHeight;
+    }
     setFaded(list.scrollTop > 2);
-  }, [items, scrollToLatest]);
+  }, [items, segments, scrollToLatest, setPin, scrollToUnit]);
+
+  // After the pinned unit got its full height, put its question at the top.
+  useLayoutEffect(() => {
+    if (pinnedKey) scrollToUnit(pinnedKey);
+  }, [pinnedKey, scrollToUnit]);
 
   const onScroll = useCallback(() => {
     const list = listRef.current;
     if (!list) return;
     const near = list.scrollHeight - list.scrollTop - list.clientHeight < 8;
-    stick.current = near;
-    setAtBottom(near);
+    // A pinned unit keeps following off: the reader sees it from its question.
+    const key = pinned.current;
+    const el = key ? list.querySelector<HTMLElement>(`[data-unit="${CSS.escape(key)}"]`) : null;
+    const atPinTop = el !== null && Math.abs(el.offsetTop - list.scrollTop) < 8;
+    stick.current = key ? atPinTop : near;
+    setAtBottom(key ? atPinTop : near);
     setFaded(list.scrollTop > 2);
   }, []);
   const jump = useCallback(() => {
     const list = listRef.current;
     if (!list) return;
     stick.current = true;
-    list.scrollTop = list.scrollHeight;
+    // Go to the newest question's top (its answer below it); plain lines go to the end.
+    const newest = lastUnit.current;
+    if (newest && list.querySelector(`[data-unit="${CSS.escape(newest)}"]`)) {
+      pinScrolled.current = newest;
+      setPin(newest);
+      scrollToUnit(newest);
+    } else {
+      pinScrolled.current = null;
+      if (pinned.current) setPin(null);
+      list.scrollTop = list.scrollHeight;
+    }
     setAtBottom(true);
     setFaded(list.scrollTop > 2);
-  }, []);
+  }, [setPin, scrollToUnit]);
 
   // The answer shortcut asks the list to show the newest entry.
   useEffect(() => {
     window.addEventListener(SUBTITLES_JUMP_LATEST, jump);
     return () => window.removeEventListener(SUBTITLES_JUMP_LATEST, jump);
   }, [jump]);
+
+  // The question keys: previous and next question unit (see navigateQuestion).
+  useEffect(() => {
+    const go = (event: Event) => {
+      const list = listRef.current;
+      if (!list) return;
+      const direction = (event as CustomEvent<QuestionDirection>).detail;
+      const units = Array.from(list.querySelectorAll<HTMLElement>('[data-unit]'));
+      const target = pickUnit(
+        units.map((el) => el.offsetTop),
+        list.scrollTop,
+        direction,
+      );
+      if (target === null) {
+        jump(); // no later question: back to the newest line
+        return;
+      }
+      stick.current = false;
+      const key = units.find((el) => el.offsetTop === target)?.dataset.unit ?? null;
+      pinScrolled.current = key;
+      setPin(key === lastUnit.current ? key : null);
+      list.scrollTop = target;
+      setFaded(target > 2);
+    };
+    window.addEventListener(SUBTITLES_QUESTION_NAV, go);
+    return () => window.removeEventListener(SUBTITLES_QUESTION_NAV, go);
+  }, [jump, setPin]);
+
+  // The available height changes when the window resizes or the control bar appears or hides
+  // (locked view): re-measure, and let a drawer that filled the area keep filling it.
+  const lastMax = useRef(0);
+  useEffect(() => {
+    const node = panelNode(sectionRef.current);
+    const parent = node?.parentElement;
+    if (!node || !parent || typeof ResizeObserver === 'undefined') return;
+    const update = () => {
+      const next = panelMax(sectionRef.current);
+      const previous = lastMax.current || next;
+      lastMax.current = next;
+      if (next === previous) return;
+      setHeight((current) => {
+        const value = followPanelMax(current, previous, next, DEFAULT_HEIGHT);
+        if (value !== current) saveHeight(value);
+        return value;
+      });
+    };
+    lastMax.current = panelMax(sectionRef.current);
+    const observer = new ResizeObserver(update);
+    observer.observe(parent);
+    for (let el = node.nextElementSibling; el; el = el.nextElementSibling) observer.observe(el);
+    return () => observer.disconnect();
+  }, [subtitles.enabled]);
 
   // Tell the call view when the drawer fills the call area, so it can hide the tiles and sidebar.
   useEffect(() => {
@@ -383,7 +505,7 @@ export function SubtitleBar({
         el?.style.setProperty('height', `${height}px`);
       }}
       aria-label="Subtitles"
-      className={`glass relative flex max-h-[calc(100%-4.5rem)] min-h-[6.5rem] shrink flex-col gap-1 overflow-hidden rounded-card px-3 py-2 ${dragging ? '' : 'transition-[height] duration-300 ease-out'} ${className}`}
+      className={`glass relative flex max-h-full min-h-[6.5rem] shrink flex-col gap-1 overflow-hidden rounded-card px-3 py-2 ${dragging ? '' : 'transition-[height] duration-300 ease-out'} ${className}`}
     >
       {/* Drag (or arrow keys) to resize; double-click puts the default height back. */}
       <div
@@ -470,7 +592,7 @@ export function SubtitleBar({
       )}
       {answerText && <ProblemRow message={answerText.message} {...settingsFor(answerText, 'ai')} />}
       {subtitles.status.state === 'on' && (
-        <p className="flex shrink-0 items-center gap-1.5 text-xs text-muted">
+        <p className="flex h-4 shrink-0 items-center gap-1.5 truncate text-xs text-muted">
           {subtitles.listening.length > 0 ? (
             <>
               <span aria-hidden className="dot animate-pulse" />
@@ -486,86 +608,103 @@ export function SubtitleBar({
         onScroll={onScroll}
         aria-label="Subtitle lines"
         tabIndex={0}
-        className={`sub-scroll min-h-0 flex-1 overflow-x-hidden overflow-y-auto ${faded ? 'sub-fade' : ''} ${items.length === 0 ? 'hidden' : ''}`}
+        className={`sub-scroll relative min-h-0 flex-1 snap-y snap-proximity overflow-x-hidden overflow-y-auto ${faded ? 'sub-fade' : ''} ${items.length === 0 ? 'hidden' : ''}`}
       >
-        {items.map((item, index) => {
-          if (item.type === 'answer') {
+        {segments.map((segment) => {
+          const rows = segment.items.map((item) => {
+            const index = indexOf.get(item.key) ?? 0;
+            if (item.type === 'answer') {
+              return (
+                <li key={item.key} className="mt-2 first:mt-0">
+                  <AnswerEntry
+                    answer={item.answer}
+                    onCancel={(id) => onCancelAnswer?.(id)}
+                    onCopy={copyAnswer}
+                    {...(onOpenSettings ? { onOpenSettings } : {})}
+                  />
+                </li>
+              );
+            }
+            const line = item.line;
+            const prev = items[index - 1];
+            const same = prev?.type === 'line' && prev.line.sourceId === line.sourceId;
+            const share = sourceKind(line.sourceId) === 'share';
+            const tone = `sub-c${colorOf(line.sourceId)}`;
+            const mark = subtitles.autoCopiedId === line.id;
             return (
-              <li key={item.key} className="mt-2 first:mt-0">
-                <AnswerEntry
-                  answer={item.answer}
-                  onCancel={(id) => onCancelAnswer?.(id)}
-                  onCopy={copyAnswer}
-                  {...(onOpenSettings ? { onOpenSettings } : {})}
-                />
-              </li>
-            );
-          }
-          const line = item.line;
-          const prev = items[index - 1];
-          const same = prev?.type === 'line' && prev.line.sourceId === line.sourceId;
-          const share = sourceKind(line.sourceId) === 'share';
-          const tone = `sub-c${colorOf(line.sourceId)}`;
-          const mark = subtitles.autoCopiedId === line.id;
-          return (
-            <li key={item.key} className={`flex gap-2 ${same ? '' : 'mt-2 first:mt-0'}`}>
-              {/* A chat-style speaker badge on the first line of each run: mic or shared screen. */}
-              <span
-                role={same ? undefined : 'img'}
-                aria-hidden={same ? true : undefined}
-                aria-label={same ? undefined : share ? 'Shared screen' : 'Microphone'}
-                title={share ? 'Shared screen' : 'Microphone'}
-                className={`${tone} mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-white/10 [&_svg]:size-4 ${same ? 'invisible' : ''}`}
-              >
-                {share ? <ScreenIcon /> : <MicIcon />}
-              </span>
-              <div className="min-w-0 flex-1">
-                {!same && (
-                  <p className={`${tone} text-xs leading-tight font-semibold`}>
-                    {nameOf(line.sourceId)}
-                  </p>
-                )}
-                {line.final ? (
-                  <div className="flex items-start gap-1">
-                    <button
-                      type="button"
-                      onClick={() => copyLine(line.id)}
-                      title="Click to copy this line"
-                      className="flex min-w-0 flex-1 items-start gap-2 rounded-field px-1 text-left text-lg leading-snug break-words text-fg transition hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-accent"
-                    >
-                      <span className="min-w-0 flex-1">{line.text}</span>
-                      {copiedId === line.id ? (
-                        <span className="pill-glass inline-flex shrink-0 items-center gap-1 px-2 text-xs text-fg [&_svg]:h-3 [&_svg]:w-3">
-                          <CheckIcon />
-                          Copied
-                        </span>
-                      ) : (
-                        mark && (
-                          <span className="shrink-0 pt-1 text-xs text-muted">
-                            <span aria-hidden>• </span>Auto-copied
-                          </span>
-                        )
-                      )}
-                    </button>
-                    {onAnswer && line.seq !== undefined && (
+              <li key={item.key} className={`flex gap-2 ${same ? '' : 'mt-2 first:mt-0'}`}>
+                {/* A chat-style speaker badge on the first line of each run: mic or shared screen. */}
+                <span
+                  role={same ? undefined : 'img'}
+                  aria-hidden={same ? true : undefined}
+                  aria-label={same ? undefined : share ? 'Shared screen' : 'Microphone'}
+                  title={share ? 'Shared screen' : 'Microphone'}
+                  className={`${tone} mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-white/10 [&_svg]:size-4 ${same ? 'invisible' : ''}`}
+                >
+                  {share ? <ScreenIcon /> : <MicIcon />}
+                </span>
+                <div className="min-w-0 flex-1">
+                  {!same && (
+                    <p className={`${tone} text-xs leading-tight font-semibold`}>
+                      {nameOf(line.sourceId)}
+                    </p>
+                  )}
+                  {line.final ? (
+                    <div className="flex items-start gap-1">
                       <button
                         type="button"
-                        onClick={() => onAnswer(`${line.sourceId}:${line.seq}`)}
-                        disabled={answerBusy}
-                        aria-label="Answer this line"
-                        title="Answer this line"
-                        className="ctl-glass mt-1 !h-6 !w-6 shrink-0 text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40 [&_svg]:size-3.5"
+                        onClick={() => copyLine(line.id)}
+                        title="Click to copy this line"
+                        className="flex min-w-0 flex-1 items-start gap-2 rounded-field px-1 text-left text-lg leading-snug break-words text-fg transition hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-accent"
                       >
-                        <SparkIcon />
+                        <span className="min-w-0 flex-1">{line.text}</span>
+                        {copiedId === line.id ? (
+                          <span className="pill-glass inline-flex shrink-0 items-center gap-1 px-2 text-xs text-fg [&_svg]:h-3 [&_svg]:w-3">
+                            <CheckIcon />
+                            Copied
+                          </span>
+                        ) : (
+                          mark && (
+                            <span className="shrink-0 pt-1 text-xs text-muted">
+                              <span aria-hidden>• </span>Auto-copied
+                            </span>
+                          )
+                        )}
                       </button>
-                    )}
-                  </div>
-                ) : (
-                  <p className="px-1 text-lg leading-snug break-words text-fg opacity-70">
-                    {line.text}
-                  </p>
-                )}
-              </div>
+                      {onAnswer && line.seq !== undefined && (
+                        <button
+                          type="button"
+                          onClick={() => onAnswer(`${line.sourceId}:${line.seq}`)}
+                          disabled={answerBusy}
+                          aria-label="Answer this line"
+                          title="Answer this line"
+                          className="ctl-glass mt-1 !h-6 !w-6 shrink-0 text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40 [&_svg]:size-3.5"
+                        >
+                          <SparkIcon />
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="px-1 text-lg leading-snug break-words text-fg opacity-70">
+                      {line.text}
+                    </p>
+                  )}
+                </div>
+              </li>
+            );
+          });
+          if (!segment.unit) return rows;
+          // Trailing space (min-h-full) only after the LAST segment, never between units.
+          const pinned = pinnedKey === segment.key && segment === segments[segments.length - 1];
+          return (
+            <li
+              key={segment.key}
+              data-unit={segment.key}
+              className={`snap-start border-t border-white/10 pt-2 mt-2 first:mt-0 first:border-t-0 first:pt-0 ${pinned ? 'min-h-full' : ''}`}
+            >
+              <ul aria-label="Question and answer" className="grid">
+                {rows}
+              </ul>
             </li>
           );
         })}

@@ -21,6 +21,20 @@ import type {
 } from './keymap';
 
 /** IPC channel names, `domain:action`. Every channel needs a schema here before it is used. */
+/** Call alert switches (ADR-0029): the popup starts on, notifications and hidden check off. */
+export const alertPrefsSchema = z.object({
+  popup: z.boolean(),
+  notifications: z.boolean(),
+  hiddenCheck: z.boolean(),
+});
+export type AlertPrefsValue = z.infer<typeof alertPrefsSchema>;
+/** Defaults for a person who never saved: the call popup is on (ADR-0029 amendment), the rest off. */
+export const DEFAULT_ALERT_PREFS: AlertPrefsValue = {
+  popup: true,
+  notifications: false,
+  hiddenCheck: false,
+};
+
 export const IPC = {
   getAppInfo: 'app:getInfo',
   getConfig: 'app:getConfig',
@@ -28,6 +42,8 @@ export const IPC = {
   setEnvironmentSelection: 'environment:setSelection',
   checkServerAddress: 'environment:checkAddress',
   checkServer: 'environment:checkServer',
+  getAlertPrefs: 'alerts:get',
+  setAlertPrefs: 'alerts:set',
   addServer: 'environment:addServer',
   removeServer: 'environment:removeServer',
   restartApp: 'app:restart',
@@ -283,6 +299,10 @@ export interface HostBridgeApi {
   checkServerAddress(address: string): Promise<CheckServerAddressResult>;
   /** Asks the health API of the built-in or a saved server (by id) if it answers. */
   checkServer(serverId: string): Promise<CheckServerAddressResult>;
+  /** Reads the call alert switches (all OFF by default, ADR-0029). */
+  getAlertPrefs(): Promise<AlertPrefsValue>;
+  /** Saves the call alert switches; main applies the notification permission from them. */
+  setAlertPrefs(prefs: AlertPrefsValue): Promise<AlertPrefsValue>;
   /** Saves a server address (checked first unless `force`). Returns the new list. */
   addServer(address: string, force: boolean): Promise<ServerListResult>;
   /** Removes a saved server (the selection falls back to the built-in one). Returns the new list. */

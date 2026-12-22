@@ -73,6 +73,8 @@ test('starts with secure defaults and shows app info', async () => {
     'setEnvironmentSelection',
     'checkServerAddress',
     'checkServer',
+    'getAlertPrefs',
+    'setAlertPrefs',
     'addServer',
     'removeServer',
     'restartApp',

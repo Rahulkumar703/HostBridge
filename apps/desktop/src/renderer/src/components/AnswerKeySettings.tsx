@@ -25,6 +25,10 @@ import { GetKeyHelp, KEY_HELP } from './GetKeyHelp';
 import { AiKeysSkeleton } from './skeletons/SettingsSkeletons';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { Dialog } from './ui/Dialog';
+import { Toggle } from './ui/Toggle';
+
+export const ROTATE_HINT =
+  'Spreads answers across your keys so one key hits its limit later. Off uses them in the order shown.';
 
 export type AnswerKeysApi = Pick<
   AnswersApi,
@@ -346,7 +350,16 @@ function AddKeyDialog({
 }
 
 /** All saved AI keys as tiles (every provider), a + tile to add one, and one reset button. */
-export function AnswerKeySettings({ api }: { api: AnswerKeysApi }) {
+export function AnswerKeySettings({
+  api,
+  rotate,
+  onRotate,
+}: {
+  api: AnswerKeysApi;
+  /** Round-robin switches per provider; the section shows them when given. */
+  rotate?: Record<AnswerProviderId, boolean>;
+  onRotate?(provider: AnswerProviderId, on: boolean): void;
+}) {
   const [keys, setKeys] = useState<KeyMap | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -462,6 +475,19 @@ export function AnswerKeySettings({ api }: { api: AnswerKeysApi }) {
             </button>
           </li>
         </ul>
+      )}
+      {rotate && onRotate && (
+        <div className="glass rounded-field px-4">
+          {AI_PROVIDER_LIST.map((p) => (
+            <Toggle
+              key={p}
+              label={`Rotate ${AI_PROVIDERS[p].name} keys`}
+              description={ROTATE_HINT}
+              checked={rotate[p]}
+              onChange={(on) => onRotate(p, on)}
+            />
+          ))}
+        </div>
       )}
       <p className="text-xs text-muted">
         Keys are tried from the top within a provider; the key is shown only once, when you add it.{' '}

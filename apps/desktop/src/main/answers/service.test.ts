@@ -40,6 +40,7 @@ function fakeManager(keys: FakeKey[], now: () => number) {
       if (failure.kind === 'exhausted') k.until = now() + (failure.resetInMs ?? 3_600_000);
     },
     recordUse: async () => undefined,
+    setRotation: () => undefined,
     nextAvailableAt: async () => {
       const times = keys.flatMap((k) =>
         k.until !== undefined && k.state !== 'ready' ? [k.until] : [],

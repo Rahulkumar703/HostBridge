@@ -21,6 +21,14 @@ const LABELS: Record<KeymapAction, { name: string; hint: string }> = {
     hint: 'Answers the latest line from others. While in a call with answers on.',
   },
   toggleSubtitles: { name: 'Subtitles on or off', hint: 'While in a call.' },
+  previousQuestion: {
+    name: 'Previous question and answer',
+    hint: 'Scrolls the subtitle list up to the question before. While in a call with subtitles on.',
+  },
+  nextQuestion: {
+    name: 'Next question and answer',
+    hint: 'Scrolls the subtitle list down to the next question. While in a call with subtitles on.',
+  },
   moveToCorner: { name: 'Move to the next corner', hint: 'Works from any app.' },
   cycleSize: { name: 'Switch window size', hint: 'Small, medium, large. Works from any app.' },
   nudgeLeft: { name: 'Move window left', hint: 'Works from any app.' },

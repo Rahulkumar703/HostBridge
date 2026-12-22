@@ -11,7 +11,8 @@ export default defineConfig({
   globalSetup: './e2e-call/global-setup.ts',
   webServer: {
     command: 'pnpm --filter @hostbridge/api dev',
-    url: 'http://127.0.0.1:8787/health',
+    // Set HOSTBRIDGE_E2E_API when the services are published on another address (preprod/Tailscale).
+    url: `${process.env['HOSTBRIDGE_E2E_API'] ?? 'http://127.0.0.1:8787'}/health`,
     reuseExistingServer: true,
     timeout: 30_000,
     cwd: '../..',

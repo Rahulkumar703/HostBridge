@@ -4,6 +4,7 @@ import {
   DEFAULT_SUBTITLE_PREFS,
   HISTORY_LIMITS,
   historyAppendSchema,
+  historyEntrySchema,
   historyPruneSchema,
   subtitlePrefsSchema,
 } from './history';
@@ -17,6 +18,25 @@ describe('history schemas', () => {
     const { subtitleOthers, ...rest } = DEFAULT_SUBTITLE_PREFS;
     expect(Object.values(rest).every((v) => v === false)).toBe(true);
     expect(subtitleOthers).toBe(true);
+  });
+
+  it('turns key rotation on for old answer settings without it', () => {
+    const old = {
+      enabled: true,
+      mode: 'questions',
+      includeShareAudio: true,
+      providerOrder: ['groq', 'gemini'],
+    };
+    expect(answerSettingsSchema.parse(old).rotateKeys).toEqual({
+      gemini: true,
+      groq: true,
+      subtitles: true,
+    });
+    expect(answerSettingsSchema.parse({ ...old, rotateKeys: { groq: false } }).rotateKeys).toEqual({
+      gemini: true,
+      groq: false,
+      subtitles: true,
+    });
   });
 
   it('parses old answer settings without autoAnswer as off', () => {
@@ -46,5 +66,13 @@ describe('history schemas', () => {
     const codes = Array.from({ length: 51 }, () => 'ABCDEFGHJK');
     expect(historyPruneSchema.safeParse({ liveCodes: codes }).success).toBe(false);
     expect(historyPruneSchema.safeParse({ liveCodes: codes.slice(1) }).success).toBe(true);
+  });
+});
+
+describe('answer links', () => {
+  it('accepts qid and qt on entries and ignores an old saveAnswers key', () => {
+    expect(subtitlePrefsSchema.parse({ saveAnswers: false })).toEqual(DEFAULT_SUBTITLE_PREFS);
+    const e = { t: 1, kind: 'answer', who: 'AI', src: 'mic', text: 'a', qid: 3, qt: 2 };
+    expect(historyEntrySchema.parse(e)).toMatchObject({ qid: 3, qt: 2 });
   });
 });

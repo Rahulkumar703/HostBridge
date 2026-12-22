@@ -18,6 +18,21 @@ import type { SafeStorageLike } from '../secure-store';
 export const EXHAUSTED_RECHECK_MS = 3_600_000;
 export const DEFAULT_COOLDOWN_MS = 60_000;
 
+/** The next usable key after `cursor` (wrapping) when rotating, else the first usable one. */
+export function pickKey<T>(
+  list: readonly T[],
+  rotate: boolean,
+  cursor: number,
+  usable: (item: T) => boolean,
+): T | undefined {
+  if (!rotate) return list.find(usable);
+  for (let n = 1; n <= list.length; n++) {
+    const item = list[(((cursor + n) % list.length) + list.length) % list.length];
+    if (item !== undefined && usable(item)) return item;
+  }
+  return undefined;
+}
+
 /** The verdict on a key after a failed call (RA-22 to RA-24). */
 export type KeyFailure =
   | { kind: 'cooldown'; ms?: number }
@@ -38,6 +53,8 @@ export interface AnswerKeyManager {
   acquire(
     skip?: ReadonlySet<string>,
   ): Promise<{ id: string; label: string; secret: string } | null>;
+  /** Round-robin on (default) or off (the first ready key in the shown order). */
+  setRotation(on: boolean): void;
   /** Whether the provider has any key at all. */
   hasKeys(): Promise<boolean>;
   report(id: string, failure: KeyFailure): Promise<void>;
@@ -63,6 +80,9 @@ export function createAnswerKeyManager(
 ): AnswerKeyManager {
   let keys: AnswerKeyRecord[] | null = null;
   let chain: Promise<unknown> = Promise.resolve();
+  let rotate = true;
+  /** Index of the key used last (round-robin); in memory only. */
+  let cursor = -1;
   const listeners = new Set<() => void>();
 
   const serial = <T>(job: () => Promise<T>): Promise<T> => {
@@ -197,7 +217,9 @@ export function createAnswerKeyManager(
       }),
     remove: (id) =>
       mutate((list) => {
-        list.splice(list.indexOf(find(list, id)), 1);
+        const i = list.indexOf(find(list, id));
+        list.splice(i, 1);
+        if (i <= cursor) cursor--; // the cursor keeps pointing just before the same next key
       }),
     setEnabled: (id, enabled) =>
       mutate((list) => {
@@ -225,10 +247,19 @@ export function createAnswerKeyManager(
           delete k.until;
         }
       }),
+    setRotation(on) {
+      rotate = on;
+    },
     async acquire(skip) {
       const list = await load();
       refresh(list);
-      const k = list.find((x) => x.enabled && x.state === 'ready' && !skip?.has(x.id));
+      const k = pickKey(
+        list,
+        rotate,
+        cursor,
+        (x) => x.enabled && x.state === 'ready' && !skip?.has(x.id),
+      );
+      if (k && rotate) cursor = list.indexOf(k);
       return k ? { id: k.id, label: k.label, secret: k.secret } : null;
     },
     async hasKeys() {

@@ -42,6 +42,53 @@ beforeEach(async () => {
 afterEach(() => rm(dir, { recursive: true, force: true }));
 
 describe('answer key manager', () => {
+  async function three() {
+    const m = make();
+    await m.add('One', A);
+    await m.add('Two', B);
+    await m.add('Three', C);
+    const ids = (await m.views()).map((v) => v.id);
+    return { m, ids };
+  }
+  const secrets = async (m: ReturnType<typeof make>, count: number, skip?: Set<string>) => {
+    const out: (string | undefined)[] = [];
+    for (let i = 0; i < count; i++) out.push((await m.acquire(skip))?.label);
+    return out;
+  };
+
+  it('rotates round-robin over ready keys', async () => {
+    const { m } = await three();
+    expect(await secrets(m, 4)).toEqual(['One', 'Two', 'Three', 'One']);
+  });
+
+  it('never picks cooldown, invalid, disabled or skipped keys while rotating', async () => {
+    const { m, ids } = await three();
+    await m.report(ids[0] as string, { kind: 'cooldown' });
+    await m.setEnabled(ids[1] as string, false);
+    expect(await secrets(m, 2)).toEqual(['Three', 'Three']);
+    await m.report(ids[2] as string, { kind: 'invalid' });
+    expect(await m.acquire()).toBeNull();
+    await m.recheck();
+    expect((await m.acquire(new Set([ids[0] as string])))?.label).not.toBe('One');
+  });
+
+  it('keeps the first-ready order when rotation is off', async () => {
+    const { m, ids } = await three();
+    m.setRotation(false);
+    expect(await secrets(m, 3)).toEqual(['One', 'One', 'One']);
+    await m.report(ids[0] as string, { kind: 'cooldown' });
+    expect(await secrets(m, 2)).toEqual(['Two', 'Two']);
+  });
+
+  it('keeps its place when a key is removed', async () => {
+    const { m, ids } = await three();
+    await secrets(m, 2); // Two used last
+    await m.remove(ids[1] as string);
+    expect(await secrets(m, 2)).toEqual(['Three', 'One']);
+    await m.remove(ids[0] as string); // One used last and removed
+    expect(await secrets(m, 1)).toEqual(['Three']);
+  });
+
   it('shows the provider-reported daily quota until its reset time passes', async () => {
     const m = make();
     await m.add('One', A);

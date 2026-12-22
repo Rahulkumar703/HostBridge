@@ -130,3 +130,16 @@ describe('meeting metadata', () => {
     expect(mergeMeetingMetadata('', { startedBy: '   ', startedAt: 5 })).toBeNull();
   });
 });
+
+describe('chat packet v2', () => {
+  const cid = '123e4567-e89b-42d3-a456-426614174000';
+  it('round-trips v2 and reads v1', async () => {
+    const { encodeChatMessageV2, decodeChatPacket, encodeChatMessage } = await import('./chat');
+    const v2 = encodeChatMessageV2(' hi ', cid);
+    expect(v2 && decodeChatPacket(v2)).toEqual({ text: 'hi', cid });
+    const v1 = encodeChatMessage('yo');
+    expect(v1 && decodeChatPacket(v1)).toEqual({ text: 'yo', cid: null });
+    expect(encodeChatMessageV2('', cid)).toBeNull();
+    expect(decodeChatPacket(new Uint8Array([1, 2]))).toBeNull();
+  });
+});

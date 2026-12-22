@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { describeFailure, type AnswerProviderId, type FailureText } from '@hostbridge/shared';
 import type { AnswerCard } from '../hooks/useAnswers';
 import { CheckIcon, SparkIcon } from './Icons';
+import { Markdown } from './Markdown';
 import { ProblemRow } from './ProblemRow';
 
 const PROVIDER_NAMES: Record<AnswerProviderId, string> = { gemini: 'Gemini', groq: 'Groq' };
@@ -111,9 +112,7 @@ export function AnswerEntry({
       {answer.text === '' ? (
         answering && <div aria-hidden className="skeleton-glass h-2 w-full" />
       ) : (
-        <p className="text-lg leading-snug break-words whitespace-pre-wrap text-fg">
-          {answer.text}
-        </p>
+        <Markdown text={answer.text} />
       )}
       {answer.state === 'failed' && failure !== null && (
         <ProblemRow

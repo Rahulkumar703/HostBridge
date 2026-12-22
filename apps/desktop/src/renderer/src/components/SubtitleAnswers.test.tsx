@@ -59,10 +59,13 @@ describe('answers in the subtitle list', () => {
     const items = within(screen.getByRole('list', { name: 'Subtitle lines' })).getAllByRole(
       'listitem',
     );
-    expect(items).toHaveLength(3);
-    expect(items[0]?.textContent).toContain('What is DNS?');
-    expect(items[1]?.textContent).toContain('It maps names.');
-    expect(items[2]?.textContent).toContain('Thanks.');
+    // The question and its answer form one unit (an extra outer item that snaps as one).
+    const rows = items.filter((li) => !li.hasAttribute('data-unit'));
+    expect(items.filter((li) => li.hasAttribute('data-unit'))).toHaveLength(1);
+    expect(rows).toHaveLength(3);
+    expect(rows[0]?.textContent).toContain('What is DNS?');
+    expect(rows[1]?.textContent).toContain('It maps names.');
+    expect(rows[2]?.textContent).toContain('Thanks.');
   });
 
   it('has one live region; it says Answer ready once and Copied', async () => {

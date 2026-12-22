@@ -3,21 +3,14 @@ import type { HistoryApi, HistorySessionSummary } from '@hostbridge/shared';
 import { MeetingListSkeleton } from './skeletons/RoomSkeletons';
 import { TrashIcon } from './Icons';
 import { ConfirmDialog } from './ui/ConfirmDialog';
-import { HistoryDialog, meetingLabel } from './HistoryDialog';
+import { HistoryDialog } from './HistoryDialog';
+import { MeetingPreview } from './MeetingPreview';
+import { ShareButton, ShareSubtitlesDialog, useShareStore } from './ShareSubtitlesDialog';
 
 export type RoomHistoryApi = Pick<
   HistoryApi,
   'sessions' | 'get' | 'copy' | 'exportTxt' | 'delete' | 'getSubtitlePrefs'
 >;
-
-function summaryText(m: HistorySessionSummary): string {
-  const lines = m.count - m.answers;
-  const minutes = Math.round((m.end - m.start) / 60_000);
-  const parts = [`${lines} ${lines === 1 ? 'line' : 'lines'}`];
-  parts.push(`${m.answers} ${m.answers === 1 ? 'answer' : 'answers'}`);
-  if (minutes >= 1) parts.push(`${minutes} min`);
-  return parts.join(' · ');
-}
 
 /** The saved meetings of one room the user owns. Loaded only when opened. */
 export default function RoomHistory({ code, api }: { code: string; api: RoomHistoryApi }) {
@@ -27,6 +20,8 @@ export default function RoomHistory({ code, api }: { code: string; api: RoomHist
   const [open, setOpen] = useState<HistorySessionSummary | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [sharing, setSharing] = useState<HistorySessionSummary | null>(null);
+  const shareStore = useShareStore();
 
   const load = useCallback(() => {
     let current = true;
@@ -82,15 +77,15 @@ export default function RoomHistory({ code, api }: { code: string; api: RoomHist
             className="grid max-h-64 gap-1.5 overflow-x-hidden overflow-y-auto"
           >
             {meetings.map((m) => (
-              <li key={m.session}>
+              <li key={m.session} className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setOpen(m)}
-                  className="row-glass flex w-full flex-wrap items-baseline justify-between gap-x-3 rounded-field px-3 py-2 text-left text-sm focus-visible:outline-2 focus-visible:outline-accent"
+                  className="row-glass block min-w-0 flex-1 rounded-field px-3 py-2 text-left transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-accent"
                 >
-                  <span className="font-semibold">{meetingLabel(m.start)}</span>
-                  <span className="text-xs text-muted">{summaryText(m)}</span>
+                  <MeetingPreview code={code} meeting={m} api={api} />
                 </button>
+                <ShareButton onClick={() => setSharing(m)} />
               </li>
             ))}
           </ul>
@@ -117,6 +112,15 @@ export default function RoomHistory({ code, api }: { code: string; api: RoomHist
             </ConfirmDialog>
           )}
         </>
+      )}
+      {sharing && shareStore && (
+        <ShareSubtitlesDialog
+          code={code}
+          meeting={sharing}
+          api={api}
+          store={shareStore}
+          onClose={() => setSharing(null)}
+        />
       )}
       {open && (
         <HistoryDialog

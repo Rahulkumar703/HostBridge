@@ -5,9 +5,24 @@ import {
   RoomEvent,
   Track,
   TrackEvent,
+  VideoPreset,
   VideoPresets,
+  type LocalVideoTrack,
   type Participant,
+  type RemoteTrackPublication,
 } from 'livekit-client';
+import type { CameraQuality, ViewerQuality } from '@hostbridge/shared';
+import {
+  cameraCapture,
+  cameraEncoding,
+  screenCapture,
+  screenEncoding,
+  screenLowerLayer,
+  toVideoQuality,
+  DEFAULT_SCREEN_CHOICE,
+  type ScreenChoice,
+  type TileSource,
+} from './videoQuality';
 import { errorData, log } from '../log';
 import {
   MediaFailureError,
@@ -117,22 +132,31 @@ async function guardDevice(what: string, action: () => Promise<unknown>): Promis
   }
 }
 
-/** Screen shares: 5 to 15 fps, "detail" hint, at most 1080p and about 1.5 Mbps. */
-const SHARE_CAPTURE = {
-  contentHint: 'detail',
-  resolution: { width: 1920, height: 1080, frameRate: 15 },
-} as const;
+/**
+ * Screen shares: "detail" hint. The default choice is 1080p at 15 fps and about 1.5 Mbps; a higher
+ * choice (ADR-0031) is opt-in. Capture and encoding both come from videoQuality.ts.
+ */
+function shareCapture(choice: ScreenChoice) {
+  return { contentHint: 'detail', resolution: screenCapture(choice) } as const;
+}
 /**
  * Computer sound is on by default. restrictOwnAudio keeps this app's own sound (the other people
  * in the call) out of the capture, so they do not hear themselves back.
  */
 const SHARE_AUDIO = { restrictOwnAudio: true } as const;
-const SHARE_PUBLISH = {
-  screenShareEncoding: { maxBitrate: 1_500_000, maxFramerate: 15 },
-  simulcast: false,
-} as const;
+/** Simulcast: the full layer plus one cheap lower layer for viewers who pick Low (dynacast skips unused ones). */
+function sharePublish(choice: ScreenChoice) {
+  const lower = screenLowerLayer(choice);
+  return {
+    screenShareEncoding: screenEncoding(choice),
+    screenShareSimulcastLayers: [
+      new VideoPreset(lower.width, lower.height, lower.maxBitrate, lower.maxFramerate),
+    ],
+    simulcast: true,
+  };
+}
 
-const CAMERA_PRESETS = {
+const RESOLUTION_PRESETS = {
   '360p': VideoPresets.h360,
   '720p': VideoPresets.h720,
   '1080p': VideoPresets.h1080,
@@ -269,6 +293,28 @@ export function createLiveKitRoom(): RoomLike {
   });
   const emitter = room as unknown as LooseEmitter;
 
+  // Your own quality choices. The camera ones are written to the room defaults (used the next time
+  // the camera starts); the screen one is read when a share starts.
+  let cameraResolution: VideoResolution = '720p';
+  let cameraQuality: CameraQuality = 'auto';
+  let screenChoice: ScreenChoice = DEFAULT_SCREEN_CHOICE;
+  const applyCameraDefaults = (): void => {
+    const base = RESOLUTION_PRESETS[cameraResolution];
+    const capture = cameraCapture(cameraQuality);
+    room.options.videoCaptureDefaults = {
+      ...room.options.videoCaptureDefaults,
+      resolution: capture ?? base.resolution,
+    };
+    room.options.publishDefaults = {
+      ...room.options.publishDefaults,
+      videoEncoding: cameraEncoding(cameraQuality) ?? base.encoding,
+    };
+  };
+  const restartCameraTrack = async (): Promise<void> => {
+    await room.localParticipant.setCameraEnabled(false);
+    await room.localParticipant.setCameraEnabled(true);
+  };
+
   // autoSubscribe is off: audio and camera are subscribed here, a screen share only on request.
   const subscribeUnlessShare = (publication: SubscribablePublication): void => {
     if (isShareSource(publication.source)) return;
@@ -337,8 +383,8 @@ export function createLiveKitRoom(): RoomLike {
         try {
           await room.localParticipant.setScreenShareEnabled(
             true,
-            { ...SHARE_CAPTURE, audio: withAudio ? SHARE_AUDIO : false },
-            SHARE_PUBLISH,
+            { ...shareCapture(screenChoice), audio: withAudio ? SHARE_AUDIO : false },
+            sharePublish(screenChoice),
           );
         } catch (error) {
           // Never leave half a share behind (for example the video published but not its sound):
@@ -398,22 +444,55 @@ export function createLiveKitRoom(): RoomLike {
       }),
     setVideoResolution: (resolution: VideoResolution, restartCamera: boolean) =>
       guardDevice('set video resolution', async () => {
-        const preset = CAMERA_PRESETS[resolution];
         // Used the next time the camera starts: capture size and the top publish encoding.
         // Simulcast stays on, the SDK derives the lower layers from the capture size.
-        room.options.videoCaptureDefaults = {
-          ...room.options.videoCaptureDefaults,
-          resolution: preset.resolution,
-        };
-        room.options.publishDefaults = {
-          ...room.options.publishDefaults,
-          videoEncoding: preset.encoding,
-        };
-        if (restartCamera) {
-          await room.localParticipant.setCameraEnabled(false);
-          await room.localParticipant.setCameraEnabled(true);
-        }
+        cameraResolution = resolution;
+        applyCameraDefaults();
+        if (restartCamera) await restartCameraTrack();
       }),
+    setCameraQuality: (quality: CameraQuality, restart: boolean) =>
+      guardDevice('set camera quality', async () => {
+        cameraQuality = quality;
+        applyCameraDefaults();
+        if (restart) await restartCameraTrack();
+      }),
+    setScreenQuality: async (choice: ScreenChoice, sharing: boolean) => {
+      screenChoice = choice;
+      if (!sharing) return 'live';
+      // Live: change the running capture and the top encoding. Browsers do not always allow it
+      // (the picked window or screen decides), so any failure means "next share".
+      try {
+        const publication = room.localParticipant.getTrackPublication(Track.Source.ScreenShare);
+        const track = publication?.track as LocalVideoTrack | undefined;
+        if (!track?.mediaStreamTrack) return 'next';
+        await track.mediaStreamTrack.applyConstraints(screenCapture(choice));
+        const sender = track.sender;
+        if (sender) {
+          const { maxBitrate, maxFramerate } = screenEncoding(choice);
+          const parameters = sender.getParameters();
+          for (const encoding of parameters.encodings ?? []) {
+            // Only the full-size layer follows the choice; the lower simulcast layer stays cheap.
+            if (encoding.scaleResolutionDownBy && encoding.scaleResolutionDownBy > 1) continue;
+            encoding.maxBitrate = maxBitrate;
+            encoding.maxFramerate = maxFramerate;
+          }
+          await sender.setParameters(parameters);
+        }
+        log.info('share', 'quality changed live', { choice });
+        return 'live';
+      } catch (error) {
+        log.warn('share', 'quality applies on the next share', errorData(error));
+        return 'next';
+      }
+    },
+    setViewerQuality: (participantId: string, source: TileSource, quality: ViewerQuality) => {
+      const publication = room.remoteParticipants
+        .get(participantId)
+        ?.getTrackPublication(source === 'camera' ? Track.Source.Camera : Track.Source.ScreenShare);
+      // Only a subscribed remote video can be steered; with adaptive stream the SDK still lowers
+      // the layer to the tile size, so this is the highest layer wanted, not a fixed one.
+      (publication as RemoteTrackPublication | undefined)?.setVideoQuality(toVideoQuality(quality));
+    },
     setMicrophoneEnabled: (enabled) =>
       guardDevice(`microphone ${enabled ? 'on' : 'off'}`, () =>
         room.localParticipant.setMicrophoneEnabled(enabled),

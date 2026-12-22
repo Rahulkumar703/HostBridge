@@ -7,6 +7,7 @@ import type { Logger } from './logger';
 import { authRoute } from './routes/auth';
 import { errorBody } from './routes/errors';
 import type { LiveKitGateway } from './livekit-gateway';
+import { messagingRoute } from './messaging/route';
 import { roomsRoute } from './routes/rooms';
 import { webhookRoute } from './routes/webhook';
 
@@ -26,7 +27,7 @@ export function createApp(config: AppConfig, deps: AppDeps): Hono {
     '*',
     cors({
       origin: (origin) => (config.allowedOrigins.includes(origin) ? origin : null),
-      allowMethods: ['GET', 'POST', 'OPTIONS'],
+      allowMethods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
       allowHeaders: ['Content-Type', 'Authorization'],
       maxAge: 600,
     }),
@@ -63,6 +64,7 @@ export function createApp(config: AppConfig, deps: AppDeps): Hono {
   app.route('/', roomsRoute(config, deps.db, deps.logger, deps.livekit));
   app.route('/', webhookRoute(config, deps.db, deps.logger, deps.livekit));
   app.route('/', authRoute(config, deps.db, deps.logger));
+  app.route('/m', messagingRoute(config, deps.db, deps.logger, deps.livekit));
 
   app.notFound((c) => c.json(errorBody('not_found', 'Not found.'), 404));
   // Generic message only: never echo error details or input to the caller.

@@ -4,16 +4,21 @@ import { buildCsp } from './csp';
 import { getDevUrl, isAllowedPermission, isTrustedUrl } from './trust';
 
 /** Session-wide security: permissions, CSP header, navigation and new-window rules. */
-export function applySecurity(config: RuntimeConfig): void {
+export function applySecurity(
+  config: RuntimeConfig,
+  /** True only while the user has switched desktop notifications on (ADR-0029); off by default. */
+  notificationsOn: () => boolean = () => false,
+): void {
   const devUrl = getDevUrl(app.isPackaged);
   const ses = session.defaultSession;
 
-  // Deny everything except camera/mic and display capture for the app's own pages (SEC-04).
+  // Deny everything except camera/mic and display capture for the app's own pages (SEC-04), plus
+  // 'notifications' for the app's own pages while the user setting is on (ADR-0029).
   ses.setPermissionRequestHandler((_webContents, permission, callback, details) => {
-    callback(isAllowedPermission(permission, details.requestingUrl, devUrl));
+    callback(isAllowedPermission(permission, details.requestingUrl, devUrl, notificationsOn()));
   });
   ses.setPermissionCheckHandler((_webContents, permission, requestingOrigin) =>
-    isAllowedPermission(permission, requestingOrigin, devUrl),
+    isAllowedPermission(permission, requestingOrigin, devUrl, notificationsOn()),
   );
 
   // CSP for the app's own pages (SEC-03).

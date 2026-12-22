@@ -160,3 +160,13 @@ What the official LiveKit docs require (read on 2026-12-02):
 - Docker Desktop on Windows: start the daemon; UDP port publishing for LiveKit's single media port from the host app (`127.0.0.1:7882`); `ws://localhost` signaling from the secure app origin; LiveKit reaching the API webhook at `host.docker.internal`.
 - Docker Desktop license terms for your use (not researched).
 - Connection counts with `pg` from Vercel functions (ADR-0010 option A).
+
+## Addendum 2026-12-21: syntax highlighting for AI answer code blocks
+
+- **Decision (approved by the user for this task):** `prismjs` 1.30.0 (exact pin), license MIT, plus `@types/prismjs` 1.26.6 (dev, types only). Used in `apps/desktop` renderer only.
+- **Why:** fenced code in AI answers needs editor-style highlighting. `Prism.tokenize` returns data, which React renders as spans (no HTML string, no `dangerouslySetInnerHTML`). Token colours come from CSS classes in `index.css` (no inline styles), so the CSP is unchanged. No network at runtime.
+- **Alternatives:** `prism-react-renderer` 2.4.1 (MIT) bundles a Prism without Java, SQL or bash, so it would need `prismjs` anyway plus a global-Prism workaround; rejected as an extra dependency. `highlight.js` and `shiki` not chosen (shiki is heavier and loads WASM/grammars).
+- **Loading:** dynamic import (`components/code/prism.ts`), only the grammars for java, js, jsx, ts, tsx, sql, json, bash, python, markup (html/xml), css, yaml. Plain monospace block shows until it loads; unknown languages stay plain.
+- **Size (`pnpm --filter @hostbridge/desktop build`):** main chunk `index-*.js` 955.58 kB before, 957.83 kB after (+2.25 kB, the code block component). Lazy chunks about 37 kB total (core 7.45, bash 6.14, javascript 4.64, sql 3.26, markup 2.84, java 2.76, jsx 2.41, python 2.11, yaml 1.97, typescript 1.29, css 1.23, clike 0.70, json 0.44, tsx 0.30, loader 1.46), fetched only when an answer has a known-language code block.
+- **Audit:** `pnpm audit --prod` reports 3 moderate advisories, none for prismjs.
+- **Source:** Context7 `/prismjs/prism` and `/formidablelabs/prism-react-renderer`, 2026-12-21; versions from `npm view`.

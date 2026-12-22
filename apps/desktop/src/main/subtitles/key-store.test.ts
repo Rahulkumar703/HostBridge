@@ -102,6 +102,37 @@ describe('key store', () => {
     expect(states).toEqual(['exhausted', 'invalid', 'ready']);
   });
 
+  it('rotates per session start, skips unusable keys and keeps order when off', async () => {
+    const m = make();
+    await m.add('A', KEY_A);
+    await m.add('B', KEY_B);
+    await m.add('C', KEY_C);
+    const [, b] = (await m.state()).keys;
+    const pick = async () => (await m.acquire())?.secret;
+    expect([await pick(), await pick(), await pick(), await pick()]).toEqual([
+      KEY_A,
+      KEY_B,
+      KEY_C,
+      KEY_A,
+    ]);
+    await m.report(b?.id as string, 'invalid');
+    expect([await pick(), await pick()]).toEqual([KEY_C, KEY_A]);
+    m.setRotation(false);
+    expect([await pick(), await pick()]).toEqual([KEY_A, KEY_A]);
+  });
+
+  it('keeps the rotation place when the last used key is removed', async () => {
+    const m = make();
+    await m.add('A', KEY_A);
+    await m.add('B', KEY_B);
+    await m.add('C', KEY_C);
+    const [, b] = (await m.state()).keys;
+    await m.acquire();
+    await m.acquire(); // B used last
+    await m.remove(b?.id as string);
+    expect((await m.acquire())?.secret).toBe(KEY_C);
+  });
+
   it('puts a rate-limited key on a one-minute cooldown, then reuses it', async () => {
     const m = make();
     await m.add('A', KEY_A);

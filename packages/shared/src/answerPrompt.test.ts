@@ -4,7 +4,7 @@ import { ANSWER_CONTEXT_LIMITS, DEFAULT_ANSWER_INSTRUCTIONS, answerContextSchema
 describe('DEFAULT_ANSWER_INSTRUCTIONS', () => {
   it('is non-empty, plain text and under the instructions limit', () => {
     expect(DEFAULT_ANSWER_INSTRUCTIONS.length).toBeGreaterThan(2500);
-    expect(DEFAULT_ANSWER_INSTRUCTIONS.length).toBeLessThan(4600);
+    expect(DEFAULT_ANSWER_INSTRUCTIONS.length).toBeLessThan(6000);
     expect(DEFAULT_ANSWER_INSTRUCTIONS.length).toBeLessThanOrEqual(
       ANSWER_CONTEXT_LIMITS.instructions,
     );

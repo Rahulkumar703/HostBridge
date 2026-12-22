@@ -44,6 +44,25 @@ export function cleanChatText(text: string): string {
   return out.trim();
 }
 
+/**
+ * Like cleanChatText but keeps line breaks (for subtitle cards that carry Markdown answers): CRLF
+ * becomes LF, other unwanted characters go, three or more line breaks become two, then trims.
+ */
+export function cleanMultilineText(text: string): string {
+  let out = '';
+  for (const char of text.replace(/\r\n?/g, '\n')) {
+    const code = char.codePointAt(0) ?? 0;
+    if (code === 10 || !isUnwanted(code)) out += char;
+  }
+  // Per-line trim keeps this linear (a regex over a long run of spaces can backtrack badly).
+  return out
+    .split('\n')
+    .map((l) => l.trimEnd())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 /** What travels: only a version and the text. The sender comes from LiveKit, never from here. */
 export const chatMessageSchema = z.strictObject({
   v: z.literal(1),
@@ -69,6 +88,35 @@ export function decodeChatMessage(bytes: Uint8Array): string | null {
   }
   const parsed = chatMessageSchema.safeParse(value);
   return parsed.success ? parsed.data.text : null;
+}
+
+/** Version 2 adds a client id so the stored copy of a message can be matched to the live one. */
+export const chatMessageV2Schema = z.strictObject({
+  v: z.literal(2),
+  text: z.string().transform(cleanChatText).pipe(z.string().min(1).max(CHAT_MAX_TEXT)),
+  cid: z.string().uuid(),
+});
+export type ChatMessageV2 = z.infer<typeof chatMessageV2Schema>;
+
+export function encodeChatMessageV2(text: string, cid: string): Uint8Array | null {
+  const parsed = chatMessageV2Schema.safeParse({ v: 2, text, cid });
+  if (!parsed.success) return null;
+  return new TextEncoder().encode(JSON.stringify(parsed.data));
+}
+
+/** Accepts v1 (cid null) and v2 packets; null when it must be dropped. */
+export function decodeChatPacket(bytes: Uint8Array): { text: string; cid: string | null } | null {
+  if (bytes.byteLength > CHAT_MAX_BYTES) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  } catch {
+    return null;
+  }
+  const v2 = chatMessageV2Schema.safeParse(value);
+  if (v2.success) return { text: v2.data.text, cid: v2.data.cid };
+  const v1 = chatMessageSchema.safeParse(value);
+  return v1.success ? { text: v1.data.text, cid: null } : null;
 }
 
 export const MEETING_NAME_MAX = 64;

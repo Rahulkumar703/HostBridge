@@ -1,3 +1,6 @@
+import type { CameraQuality, SubtitleCard, ViewerQuality } from '@hostbridge/shared';
+import type { ScreenChoice, TileSource } from './videoQuality';
+
 export type ConnectionStatus =
   'idle' | 'connecting' | 'connected' | 'reconnecting' | 'disconnected' | 'failed';
 
@@ -62,6 +65,8 @@ export class MediaFailureError extends Error {
 export interface AttachableTrack {
   attach(element: HTMLMediaElement): unknown;
   detach(element: HTMLMediaElement): unknown;
+  /** The browser track behind it (real LiveKit tracks have it); used only for the stats chip. */
+  mediaStreamTrack?: MediaStreamTrack;
 }
 
 export interface ParticipantView {
@@ -156,6 +161,8 @@ export type ChatItem =
       at: number;
       /** Your own message that could not be sent. */
       failed?: boolean;
+      /** Matches the stored copy of the message (ADR-0028); absent for v1 packets. */
+      clientId?: string;
     }
   | {
       id: string;
@@ -163,6 +170,18 @@ export type ChatItem =
       name: string;
       /** Epoch milliseconds of the join or leave. Show with formatClockIST. */
       at: number;
+    }
+  /** A block of subtitle lines sent into the chat (ADR-0030), live or from the stored copy. */
+  | {
+      id: string;
+      kind: 'subtitle-card';
+      senderId: string;
+      senderName: string;
+      isLocal: boolean;
+      card: SubtitleCard;
+      at: number;
+      /** Matches the stored copy (the packet's cid). */
+      clientId: string;
     }
   /** The owner closed or reopened the chat (shown to everyone). */
   | { id: string; kind: 'chat-closed' | 'chat-opened'; at: number }
@@ -194,6 +213,23 @@ export interface ChatSnapshot {
   meetingStartedAt: number | null;
   /** Ids of the other people whose subtitles are on. The array is replaced only when it changes. */
   subtitlesOn: readonly string[];
+  /** Whether your messages are saved (signed in): false shows the guest note. Absent when unknown. */
+  saving?: boolean;
+  /** A short problem line about saving a message, or absent. */
+  note?: string;
+}
+
+/** A stored message of the room chat, as the chat panel merges it with the live ones. */
+export interface StoredChatMessage {
+  clientId: string;
+  senderId: string;
+  senderName: string;
+  isLocal: boolean;
+  text: string;
+  /** Set for a stored subtitle message (then `text` is its preview). */
+  card?: SubtitleCard;
+  /** Epoch milliseconds. */
+  at: number;
 }
 
 /** Reached as `session.chat`. Read it with useSyncExternalStore(subscribe, getSnapshot). */
@@ -211,6 +247,15 @@ export interface CallChat {
    * data message; never throws).
    */
   setSubtitlesOn(on: boolean, answers?: boolean, history?: boolean): void;
+  /** Adds stored messages that have no live copy yet (deduped by client id). */
+  addStored?(messages: readonly StoredChatMessage[]): void;
+  /**
+   * Publishes a subtitle card to everyone connected (data topic, ADR-0030) and shows it in your own
+   * panel. Resolves true when published; false when not connected, closed for you, or too large.
+   */
+  sendSubtitleCard?(card: SubtitleCard, clientId: string): Promise<boolean>;
+  /** True while connected to the room (live publishing possible). */
+  isLive?(): boolean;
 }
 
 /** Your own microphone and camera as the room has them now (not what a button last asked for). */
@@ -260,6 +305,18 @@ export interface RoomLike {
    * stopped and started again so the new quality takes effect now. Throws MediaFailureError.
    */
   setVideoResolution(resolution: VideoResolution, restartCamera: boolean): Promise<void>;
+  /**
+   * Your camera quality (ADR-0031). `auto` keeps the resolution chosen above. With restartCamera
+   * the camera track is stopped and started again so it takes effect now. Throws MediaFailureError.
+   */
+  setCameraQuality?(quality: CameraQuality, restartCamera: boolean): Promise<void>;
+  /**
+   * Your screen share quality, used by the next share. While `sharing`, it is applied to the
+   * running share when the browser allows it ('live'); otherwise it waits for the next one ('next').
+   */
+  setScreenQuality?(choice: ScreenChoice, sharing: boolean): Promise<'live' | 'next'>;
+  /** The highest layer you accept for one remote camera or screen share (never your own). */
+  setViewerQuality?(participantId: string, source: TileSource, quality: ViewerQuality): void;
   snapshotParticipants(): ParticipantView[];
   /** Your own mic and camera state, read from the room (follows server mutes and permissions). */
   localMedia(): LocalMedia;

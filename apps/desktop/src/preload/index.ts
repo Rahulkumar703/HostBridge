@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import {
+  alertPrefsSchema,
   ANSWER_IPC,
   answerContextLengthsSchema,
   answerContextSchema,
@@ -366,6 +367,11 @@ const api: HostBridgeApi = {
   checkServer: async (serverId) =>
     checkServerAddressResultSchema.parse(
       await ipcRenderer.invoke(IPC.checkServer, checkServerPayloadSchema.parse({ serverId })),
+    ),
+  getAlertPrefs: async () => alertPrefsSchema.parse(await ipcRenderer.invoke(IPC.getAlertPrefs)),
+  setAlertPrefs: async (prefs) =>
+    alertPrefsSchema.parse(
+      await ipcRenderer.invoke(IPC.setAlertPrefs, alertPrefsSchema.parse(prefs)),
     ),
   addServer: async (address, force) =>
     serverListResultSchema.parse(

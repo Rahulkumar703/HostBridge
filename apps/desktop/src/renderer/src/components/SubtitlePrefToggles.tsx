@@ -89,7 +89,7 @@ export function SubtitleHistoryToggles({ api }: { api: HistoryApi }) {
         />
         <Toggle
           label="Save subtitle and answer history on this PC"
-          description="For rooms you own. Kept encrypted for up to 24 hours."
+          description="Saves subtitles and AI answers for rooms you own and direct calls. Kept encrypted on this PC for up to 24 hours."
           checked={prefs.saveHistory}
           onChange={(on) => {
             if (!on) setOffering(true);

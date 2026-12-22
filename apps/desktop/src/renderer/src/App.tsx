@@ -11,6 +11,9 @@ import {
 } from 'react';
 import { COMPUTER_SOURCE_ID, useSubtitleFeeder } from './hooks/useSubtitleFeeder';
 import { useBridgeAdapter, useSubtitles } from './hooks/useSubtitles';
+import { SubtitleSenderContext } from './messaging/SubtitleSenderContext';
+import type { SubtitleSender } from './messaging/subtitleSender';
+import { navigateQuestion } from './subtitles/questionUnits';
 import { SUBTITLES_JUMP_LATEST, SubtitleBar, SubtitleToggle } from './components/SubtitleControls';
 import { bridgeAnswers, useAnswers } from './hooks/useAnswers';
 import { useComputerSound } from './hooks/useComputerSound';
@@ -19,9 +22,13 @@ import { useHistoryRecorder } from './hooks/useHistoryRecorder';
 import { sourceKind, sourceParticipantId } from './subtitles/types';
 import {
   acceleratorFromKeyEvent,
+  type Conversation,
+  type DmCallMedia,
   formatAccelerator,
   DEFAULT_KEYMAP,
   DEFAULT_KEY_ENABLED,
+  buildJoinLink,
+  plainRoomCode,
   normalizeAccelerator,
   type AppConfig,
   type AppInfo,
@@ -29,10 +36,20 @@ import {
   type Keymap,
   type KeymapAction,
 } from '@hostbridge/shared';
-import { ApiError } from './api/apiClient';
 import type { RoomsApi } from './api/roomsClient';
+import { describeStartError } from './api/startErrors';
 import type { AuthSessionApi } from './auth/authSession';
 import { AuthForm } from './components/AuthForm';
+import { MessagingHome } from './components/messaging/MessagingHome';
+import type { DmState, DmStoreApi } from './messaging/dmStore';
+import { directCallCodes } from './messaging/directCall';
+import { HistoryCodeContext } from './hooks/historyCodeContext';
+import { setDirectCallCodes } from './components/historyCleanup';
+import { useIncomingCall } from './hooks/useIncomingCall';
+import { useAlerts } from './messaging/alertPrefs';
+import { IncomingCallPrompt } from './components/messaging/IncomingCallPrompt';
+import { StoredChatBridge } from './components/StoredChatBridge';
+import { useWindowShown } from './hooks/useWindowShown';
 import { CallView } from './components/CallView';
 import { ChatToggle, type SidebarTab } from './components/CallSidebar';
 import { MeetingTimer } from './components/MeetingTimer';
@@ -65,28 +82,28 @@ const SettingsDialog = lazy(() =>
   import('./components/SettingsDialog').then((m) => ({ default: m.SettingsDialog })),
 );
 
+const NO_SUBSCRIBE = () => () => undefined;
+const EMPTY_DM: Pick<DmState, 'conversations' | 'messages'> = { conversations: [], messages: {} };
+const getEmptyDm = () => EMPTY_DM;
+
 const alertClass = 'mt-6 max-w-xl alert-glass p-4 text-sm';
 
 interface AppProps {
   session: CallSessionApi;
   auth: AuthSessionApi;
   rooms: RoomsApi;
+  /** Direct messages. Without it the signed-in home is the plain rooms screen. */
+  dm?: DmStoreApi;
+  /** Sends subtitles into the room chat (ADR-0030). Offered to signed-in people only. */
+  subtitleSender?: SubtitleSender;
 }
 
-function describeCreateError(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.status === 403)
-      return 'You have reached your room limit. End one in Settings, My rooms, then try again.';
-    if (error.status === 429) return 'Too many attempts. Wait a few minutes, then try again.';
-    if (error.status === 401) return 'Your sign-in has ended. Sign in again to continue.';
-  }
-  return 'Could not create a room. Check that the HostBridge service is running, then try again.';
-}
-
-export default function App({ session, auth, rooms }: AppProps) {
+export default function App({ session, auth, rooms, dm, subtitleSender }: AppProps) {
   const state = useSyncExternalStore(session.subscribe, session.getState);
   const shownError = useAutoHideError(state);
   const account = useSyncExternalStore(auth.subscribe, auth.getState);
+  const senderForUser =
+    account.status === 'signedIn' && account.user ? (subtitleSender ?? null) : null;
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [failed, setFailed] = useState(false);
@@ -95,6 +112,8 @@ export default function App({ session, auth, rooms }: AppProps) {
   const [linkedCode, setLinkedCode] = useState<{ code: string } | null>(null);
   /** The code of a room this person created and is in, which shows the owner controls. */
   const [ownedCode, setOwnedCode] = useState<string | null>(null);
+  /** Rooms this person started from a direct chat in this session (known before the server data). */
+  const [startedDirect, setStartedDirect] = useState<readonly string[]>([]);
   const [homeError, setHomeError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   /** Sign in and sign up live on their own screen, opened from the join screen. */
@@ -199,6 +218,23 @@ export default function App({ session, auth, rooms }: AppProps) {
     (tileFull || locked) &&
     (state.micEnabled || state.cameraEnabled || state.sharing || info !== null);
   const connecting = state.status === 'connecting';
+  const windowShown = useWindowShown();
+  const signedInId = account.status === 'signedIn' ? (account.user?.id ?? null) : null;
+  // Messages are fetched only for a signed-in person, and only while the window is shown.
+  useEffect(() => {
+    if (!dm || !signedInId) return;
+    dm.start(signedInId);
+    return () => dm.stop();
+  }, [dm, signedInId]);
+  useEffect(() => dm?.setVisible(windowShown), [dm, windowShown]);
+  useEffect(() => dm?.setInCall(inCall || connecting), [dm, inCall, connecting]);
+  // Call alerts are opt-in and off by default (ADR-0029): no popup, no extra polling, no notification.
+  const alerts = useAlerts();
+  useEffect(
+    () => dm?.setAlerts({ ring: alerts.popup, hidden: alerts.popup && alerts.hiddenCheck }),
+    [dm, alerts.popup, alerts.hiddenCheck],
+  );
+  const incoming = useIncomingCall({ dm: dm ?? null, myId: signedInId, windowShown, alerts });
   const staged = isStaged(state, pinnedIds);
   const participantsOpen = sidebarChoice ?? staged;
   // The room's host: created here or opened from My rooms (ownedCode), or any signed-in owner who
@@ -301,13 +337,25 @@ export default function App({ session, auth, rooms }: AppProps) {
       ),
     [copyAnswer],
   );
-  // Room history: only for a room you own, only when saving is on in the settings.
-  const ownsRoom = hostCode !== null;
-  const recordHistory = inCall && ownsRoom && subtitlePrefs.saveHistory;
+  // Room history: for a room you own or one you started/joined from a direct call (ADR-0021,
+  // amended 2026-12-21), only when saving is on. Typed-code joins of someone else's room stay out.
+  const dmSnapshot = useSyncExternalStore(
+    dm ? dm.subscribe : NO_SUBSCRIBE,
+    dm ? dm.getState : getEmptyDm,
+  );
+  const directCodes = useMemo(
+    () => [...new Set([...directCallCodes(dmSnapshot), ...startedDirect])],
+    [dmSnapshot, startedDirect],
+  );
+  useEffect(() => setDirectCallCodes(directCodes), [directCodes]);
+  const historyCode: string | null =
+    hostCode ??
+    (roomCode && account.user && directCodes.includes(plainRoomCode(roomCode)) ? roomCode : null);
+  const recordHistory = inCall && historyCode !== null && subtitlePrefs.saveHistory;
   useHistoryRecorder({
     api: window.hostbridge?.history ?? null,
     record: recordHistory && subtitles.enabled,
-    code: hostCode,
+    code: historyCode,
     lines: subtitles.lines,
     answers: answers.answers,
     nameOf: subtitleNameOf,
@@ -435,6 +483,8 @@ export default function App({ session, auth, rooms }: AppProps) {
       else if (match('toggleLock')) setLocked((current) => !current);
       else if (match('answerLatest')) answerLatestRef.current();
       else if (match('toggleSubtitles')) toggleSubtitlesRef.current();
+      else if (match('previousQuestion')) navigateQuestion('previous');
+      else if (match('nextQuestion')) navigateQuestion('next');
       else return;
       event.preventDefault();
     };
@@ -450,7 +500,7 @@ export default function App({ session, auth, rooms }: AppProps) {
     }
   }, [inCall, connecting]);
 
-  async function joinRoom(code: string, guestName: string) {
+  async function joinRoom(code: string, guestName: string, startCamera = true) {
     if (!config) return;
     setHomeError(null);
     setRoomCode(code);
@@ -464,8 +514,38 @@ export default function App({ session, auth, rooms }: AppProps) {
       livekitUrl: config.livekitUrl,
       code,
       displayName: account.user?.displayName ?? guestName,
-      ...(accessToken ? { accessToken } : {}),
+      ...(accessToken ? { accessToken, getAccessToken: auth.getAccessToken } : {}),
+      ...(startCamera ? {} : { startCamera: false }),
     });
+  }
+
+  /** Starts a call from a conversation: the server makes the room and the invitation message. */
+  async function callFromConversation(conversation: Conversation, media: DmCallMedia) {
+    if (!dm || inCall || connecting) return;
+    setHomeError(null);
+    setRoomLimit(false);
+    try {
+      const code = await dm.startCall(conversation.id, media);
+      const plain = plainRoomCode(code);
+      setStartedDirect((list) => (list.includes(plain) ? list : [...list, plain]));
+      await joinRoom(code, '', media === 'video');
+    } catch (error) {
+      const failure = describeStartError(error);
+      setHomeError(failure.message);
+      setRoomLimit(failure.action === 'manage_rooms');
+    }
+  }
+
+  /** Sends a short chat text to the person who is calling (existing DM send path). */
+  function sendToCaller(call: { conversationId: string }, text: string) {
+    const conversation = dm?.getState().conversations.find((c) => c.id === call.conversationId);
+    if (dm && conversation) dm.send(conversation, text);
+  }
+
+  /** Joins the call of an invitation card. */
+  function joinInvite(code: string, media: DmCallMedia) {
+    if (inCall || connecting) return;
+    void joinRoom(code, '', media === 'video');
   }
 
   async function createRoom() {
@@ -480,8 +560,9 @@ export default function App({ session, auth, rooms }: AppProps) {
       setOwnedCode(room.code);
       await joinRoom(room.code, '');
     } catch (error) {
-      setHomeError(describeCreateError(error));
-      setRoomLimit(error instanceof ApiError && error.status === 403);
+      const failure = describeStartError(error);
+      setHomeError(failure.message);
+      setRoomLimit(failure.action === 'manage_rooms');
     } finally {
       setCreating(false);
     }
@@ -531,8 +612,65 @@ export default function App({ session, auth, rooms }: AppProps) {
     await auth.logout();
   }
 
+  const joinPanel = (
+    <div className="m-auto grid w-full max-w-md animate-rise justify-items-center gap-[clamp(0.5rem,2.5vh,1.5rem)] py-2 text-center short:py-0">
+      <p className="eyebrow short:hidden">Calls, quietly</p>
+      <h2 className="short:sr-only text-[clamp(1.75rem,6vh,3rem)] leading-[1.05] font-semibold tracking-tight">
+        {account.status === 'signedIn' ? 'Start or join a call' : 'Join a call'}
+      </h2>
+      <p className="text-[clamp(0.875rem,2.2vh,1.125rem)] text-muted short:hidden">
+        {account.status === 'signedIn'
+          ? 'Create a room and share its code, or enter a code you were given.'
+          : 'Enter a room code as a guest, or sign in to create rooms.'}
+      </p>
+      {connecting && (
+        <p role="status" className="pill-glass text-muted">
+          Connecting…
+        </p>
+      )}
+      {account.status === 'signedIn' ? (
+        <div className="grid w-full gap-4">
+          <button
+            type="button"
+            onClick={() => void createRoom()}
+            disabled={!config || creating || connecting}
+            className="btn btn-primary w-full py-[clamp(0.5rem,2vh,1rem)] text-[clamp(0.875rem,2.4vh,1.125rem)]"
+          >
+            <VideoPlusIcon />
+            {creating ? 'Creating…' : 'Create room'}
+          </button>
+          <JoinForm
+            busy={connecting}
+            disabled={!config}
+            askName={false}
+            prefill={linkedCode}
+            onJoin={(code, name) => void joinRoom(code, name)}
+          />
+        </div>
+      ) : (
+        <div className="grid w-full justify-items-center gap-4 text-left">
+          <h3 className="text-xl font-semibold tracking-tight short:sr-only">Join as a guest</h3>
+          <JoinForm
+            busy={connecting}
+            disabled={!config}
+            prefill={linkedCode}
+            onJoin={(code, name) => void joinRoom(code, name)}
+          />
+          <button
+            type="button"
+            onClick={() => setShowAuth(true)}
+            className="btn-secondary-glass w-full [&_svg]:size-5"
+          >
+            <LogInIcon />
+            Sign in to create rooms
+          </button>
+        </div>
+      )}
+    </div>
+  );
+
   return (
-    <>
+    <SubtitleSenderContext.Provider value={senderForUser}>
       <TitleBar
         clickThroughKey={info?.clickThrough ? formatAccelerator(keymap.toggleClickThrough) : null}
       />
@@ -540,7 +678,7 @@ export default function App({ session, auth, rooms }: AppProps) {
         <main
           className={
             inCall
-              ? 'flex h-full flex-col gap-3 overflow-hidden px-5 py-3'
+              ? `flex h-full flex-col gap-3 overflow-hidden ${locked ? 'px-3 pb-2 pt-3' : 'px-5 py-3'}`
               : 'mx-auto flex h-full max-w-6xl flex-col gap-2 overflow-hidden px-5 py-3 short:py-1 sm:px-8 sm:py-4 short:sm:py-1'
           }
         >
@@ -762,67 +900,118 @@ export default function App({ session, auth, rooms }: AppProps) {
                   }}
                   className="btn-secondary-glass px-4 py-2"
                 >
-                  Open My rooms
+                  Manage rooms
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => {
+                  setHomeError(null);
+                  setRoomLimit(false);
+                }}
+                className="btn-secondary-glass ml-auto px-4 py-2"
+              >
+                Dismiss
+              </button>
             </div>
+          )}
+
+          {inCall && dm && account.status === 'signedIn' && account.user && roomCode && (
+            <StoredChatBridge
+              store={dm}
+              chat={session.chat}
+              roomCode={roomCode}
+              myId={account.user.id}
+            />
           )}
 
           {account.status === 'loading' ? (
             <HomeSkeleton label="Checking your sign-in…" />
           ) : inCall ? (
-            <CallView
-              state={state}
-              roomCode={roomCode}
-              participantsOpen={participantsOpen}
-              sidebarTab={shownTab}
-              chat={session.chat}
-              pinnedIds={pinnedIds}
-              onTogglePin={(id) => setPinnedIds((current) => togglePin(current, id))}
-              locked={locked}
-              onFullWindowChange={setTileFull}
-              subtitlesShown={subtitles.enabled}
-              subtitleBar={(codePill, _controlsVisible, onFullChange) => (
+            <HistoryCodeContext.Provider value={hostCode ? null : historyCode}>
+              <CallView
+                state={state}
+                roomCode={roomCode}
+                participantsOpen={participantsOpen}
+                sidebarTab={shownTab}
+                chat={session.chat}
+                pinnedIds={pinnedIds}
+                onTogglePin={(id) => setPinnedIds((current) => togglePin(current, id))}
+                locked={locked}
+                onFullWindowChange={setTileFull}
+                subtitlesShown={subtitles.enabled}
+                subtitleBar={(codePill, _controlsVisible, onFullChange) => (
+                  <>
+                    <SubtitleBar
+                      subtitles={subtitles}
+                      nameOf={subtitleNameOf}
+                      codePill={codePill}
+                      onFullChange={onFullChange}
+                      className="mt-2"
+                      onAnswer={answers.enabled ? answers.answerThis : undefined}
+                      scrollToLatest={subtitlePrefs.scrollToLatest}
+                      answerBusy={answers.busy}
+                      answerList={answers.answers}
+                      answerProblem={answers.status}
+                      onOpenSettings={(tab) => {
+                        setSettingsTab(tab);
+                        setSettingsOpen(true);
+                      }}
+                      onCancelAnswer={answers.cancel}
+                      onCopyAnswer={copyAnswerText}
+                      peopleAllowed={subtitlePrefs.subtitleOthers || subtitlePrefs.subtitleMyVoice}
+                      screenAllowed={subtitlePrefs.subtitleOthers || subtitlePrefs.subtitleMySound}
+                    />
+                  </>
+                )}
+                owner={
+                  hostCode !== null && account.user
+                    ? {
+                        code: hostCode,
+                        selfIdentity: `user:${account.user.id}`,
+                        rooms,
+                        getAccessToken: auth.getAccessToken,
+                      }
+                    : null
+                }
+                onToggleMicrophone={() => void session.toggleMicrophone()}
+                onToggleCamera={() => void session.toggleCamera()}
+                onStartShare={(withAudio) => void session.startShare(withAudio)}
+                onStopShare={() => void session.stopShare()}
+                onWatch={(id) => session.watchShare(id)}
+                onUnwatch={(id) => session.unwatchShare(id)}
+                onLeave={() => void session.leave()}
+                {...(session.quality ? { quality: session.quality } : {})}
+              />
+            </HistoryCodeContext.Provider>
+          ) : dm && account.status === 'signedIn' && account.user ? (
+            <MessagingHome
+              store={dm}
+              myId={account.user.id}
+              myName={account.user.displayName}
+              initialView="rooms"
+              callsDisabled={connecting}
+              rooms={
                 <>
-                  <SubtitleBar
-                    subtitles={subtitles}
-                    nameOf={subtitleNameOf}
-                    codePill={codePill}
-                    onFullChange={onFullChange}
-                    className="mt-2"
-                    onAnswer={answers.enabled ? answers.answerThis : undefined}
-                    scrollToLatest={subtitlePrefs.scrollToLatest}
-                    answerBusy={answers.busy}
-                    answerList={answers.answers}
-                    answerProblem={answers.status}
-                    onOpenSettings={(tab) => {
-                      setSettingsTab(tab);
+                  {joinPanel}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSettingsTab('myrooms');
                       setSettingsOpen(true);
                     }}
-                    onCancelAnswer={answers.cancel}
-                    onCopyAnswer={copyAnswerText}
-                    peopleAllowed={subtitlePrefs.subtitleOthers || subtitlePrefs.subtitleMyVoice}
-                    screenAllowed={subtitlePrefs.subtitleOthers || subtitlePrefs.subtitleMySound}
-                  />
+                    className="btn-secondary-glass btn-sm mx-auto mt-2 shrink-0"
+                  >
+                    My rooms
+                  </button>
                 </>
-              )}
-              owner={
-                hostCode !== null && account.user
-                  ? {
-                      code: hostCode,
-                      selfIdentity: `user:${account.user.id}`,
-                      rooms,
-                      getAccessToken: auth.getAccessToken,
-                    }
-                  : null
               }
-              onToggleMicrophone={() => void session.toggleMicrophone()}
-              onToggleCamera={() => void session.toggleCamera()}
-              onStartShare={(withAudio) => void session.startShare(withAudio)}
-              onStopShare={() => void session.stopShare()}
-              onWatch={(id) => session.watchShare(id)}
-              onUnwatch={(id) => session.unwatchShare(id)}
-              onLeave={() => void session.leave()}
+              onCall={(conversation, media) => void callFromConversation(conversation, media)}
+              onJoin={joinInvite}
+              onOpenSettings={() => {
+                setSettingsTab(updateReady ? 'about' : 'profile');
+                setSettingsOpen(true);
+              }}
             />
           ) : (
             <div className="-m-2 flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto p-2 [scrollbar-width:none]">
@@ -849,64 +1038,35 @@ export default function App({ session, auth, rooms }: AppProps) {
                   />
                 </div>
               ) : (
-                <div className="m-auto grid w-full max-w-md animate-rise justify-items-center gap-[clamp(0.5rem,2.5vh,1.5rem)] py-2 text-center short:py-0">
-                  <p className="eyebrow short:hidden">Calls, quietly</p>
-                  <h2 className="short:sr-only text-[clamp(1.75rem,6vh,3rem)] leading-[1.05] font-semibold tracking-tight">
-                    {account.status === 'signedIn' ? 'Start or join a call' : 'Join a call'}
-                  </h2>
-                  <p className="text-[clamp(0.875rem,2.2vh,1.125rem)] text-muted short:hidden">
-                    {account.status === 'signedIn'
-                      ? 'Create a room and share its code, or enter a code you were given.'
-                      : 'Enter a room code as a guest, or sign in to create rooms.'}
-                  </p>
-                  {connecting && (
-                    <p role="status" className="pill-glass text-muted">
-                      Connecting…
-                    </p>
-                  )}
-                  {account.status === 'signedIn' ? (
-                    <div className="grid w-full gap-4">
-                      <button
-                        type="button"
-                        onClick={() => void createRoom()}
-                        disabled={!config || creating || connecting}
-                        className="btn btn-primary w-full py-[clamp(0.5rem,2vh,1rem)] text-[clamp(0.875rem,2.4vh,1.125rem)]"
-                      >
-                        <VideoPlusIcon />
-                        {creating ? 'Creating…' : 'Create room'}
-                      </button>
-                      <JoinForm
-                        busy={connecting}
-                        disabled={!config}
-                        askName={false}
-                        prefill={linkedCode}
-                        onJoin={(code, name) => void joinRoom(code, name)}
-                      />
-                    </div>
-                  ) : (
-                    <div className="grid w-full justify-items-center gap-4 text-left">
-                      <h3 className="text-xl font-semibold tracking-tight short:sr-only">
-                        Join as a guest
-                      </h3>
-                      <JoinForm
-                        busy={connecting}
-                        disabled={!config}
-                        prefill={linkedCode}
-                        onJoin={(code, name) => void joinRoom(code, name)}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowAuth(true)}
-                        className="btn-secondary-glass w-full [&_svg]:size-5"
-                      >
-                        <LogInIcon />
-                        Sign in to create rooms
-                      </button>
-                    </div>
-                  )}
-                </div>
+                joinPanel
               )}
             </div>
+          )}
+
+          {incoming.call && (
+            <IncomingCallPrompt
+              call={incoming.call}
+              inCall={inCall || connecting}
+              isHost={inCall && hostCode !== null}
+              onDecline={(c) => {
+                incoming.dismiss(c.messageId);
+                // No busy signal exists in the API: a plain chat text tells the caller instead.
+                if (inCall || connecting) {
+                  sendToCaller(c, 'I am in another call, I will call you back');
+                }
+              }}
+              onAddToCall={(c) => {
+                // No call-invite endpoint for an existing room: the join link goes as a chat text.
+                const link = hostCode ? buildJoinLink(hostCode) : null;
+                incoming.dismiss(c.messageId);
+                if (link) sendToCaller(c, link);
+              }}
+              onAccept={(c, media) => {
+                incoming.dismiss(c.messageId);
+                setSettingsOpen(false);
+                joinInvite(c.roomCode, media);
+              }}
+            />
           )}
 
           {settingsOpen && (
@@ -935,6 +1095,7 @@ export default function App({ session, auth, rooms }: AppProps) {
                         currentCode: inCall ? roomCode : null,
                         onJoin: (code) => void joinOwnRoom(code),
                         onEndedCurrent: () => void session.leave(),
+                        ...(dm ? { dm } : {}),
                       }
                     : null
                 }
@@ -956,6 +1117,7 @@ export default function App({ session, auth, rooms }: AppProps) {
                 onToggleClickThrough={(on) => void toggleClickThrough(on)}
                 clickThroughRefused={clickThroughRefused}
                 clickThroughKey={formatAccelerator(keymap.toggleClickThrough)}
+                discovery={dm && account.status === 'signedIn' ? { store: dm } : null}
                 onSignOut={() => {
                   setSettingsOpen(false);
                   void leaveAndSignOut();
@@ -968,6 +1130,6 @@ export default function App({ session, auth, rooms }: AppProps) {
           )}
         </main>
       </div>
-    </>
+    </SubtitleSenderContext.Provider>
   );
 }

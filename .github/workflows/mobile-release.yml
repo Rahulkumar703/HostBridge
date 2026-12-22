@@ -1,0 +1,106 @@
+# Builds the signed Android APK and publishes it as a GitHub release that the app's updater reads
+# (ADR-0024). Runs only when a tag `mobile-v<version>` is pushed (or by hand for a build without
+# publishing). The signing key lives in repository secrets; nothing secret is in the repo.
+#
+# One-time setup (by the owner): create the release key and add four repository secrets
+#   HB_KEYSTORE_BASE64, HB_KEYSTORE_PASSWORD, HB_KEY_ALIAS, HB_KEY_PASSWORD
+# See docs/development/MOBILE.md. Losing the key means users must uninstall to update.
+name: Mobile release
+
+on:
+  push:
+    tags: ['mobile-v*']
+    # Test builds from the feature branch: debug-signed APK as a download, never published.
+    branches: ['feat/mobile-app', 'feat/desktop-messaging']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install pnpm
+        run: npm install -g --allow-scripts=pnpm pnpm@12.23.0
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check and test the mobile app
+        run: |
+          pnpm --filter @hostbridge/mobile typecheck
+          pnpm --filter @hostbridge/mobile test
+
+      - name: Check that the tag matches the app version
+        if: startsWith(github.ref, 'refs/tags/mobile-v')
+        run: |
+          VERSION=$(node -p "require('./apps/mobile/package.json').version")
+          if [ "${GITHUB_REF_NAME}" != "mobile-v${VERSION}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match apps/mobile version ${VERSION}" >&2
+            exit 1
+          fi
+
+      - name: Make the Android project
+        working-directory: apps/mobile
+        run: pnpm exec expo prebuild --platform android --no-install --clean
+
+      - name: Restore the signing key
+        env:
+          HB_KEYSTORE_BASE64: ${{ secrets.HB_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "${HB_KEYSTORE_BASE64}" ]; then
+            if [[ "${GITHUB_REF}" == refs/tags/mobile-v* ]]; then
+              echo "HB_KEYSTORE_BASE64 secret is missing: a release must be signed with the project key." >&2
+              exit 1
+            fi
+            echo "No signing key: building a TEST apk signed with the debug key (cannot update a release install)."
+            exit 0
+          fi
+          echo "${HB_KEYSTORE_BASE64}" | base64 -d > "${RUNNER_TEMP}/hostbridge.jks"
+          echo "HB_KEYSTORE_PATH=${RUNNER_TEMP}/hostbridge.jks" >> "$GITHUB_ENV"
+
+      - name: Build the release APK
+        working-directory: apps/mobile/android
+        env:
+          HB_KEYSTORE_PASSWORD: ${{ secrets.HB_KEYSTORE_PASSWORD }}
+          HB_KEY_ALIAS: ${{ secrets.HB_KEY_ALIAS }}
+          HB_KEY_PASSWORD: ${{ secrets.HB_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Name the APK
+        run: |
+          VERSION=$(node -p "require('./apps/mobile/package.json').version")
+          cp apps/mobile/android/app/build/outputs/apk/release/app-release.apk "HostBridge-${VERSION}.apk"
+          sha256sum "HostBridge-${VERSION}.apk" | tee "HostBridge-${VERSION}.apk.sha256"
+          echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: HostBridge-${{ env.VERSION }}.apk
+          path: HostBridge-${{ env.VERSION }}.apk*
+
+      # Pre-release on purpose: the desktop updater only looks at normal releases, so a mobile
+      # release can never become what desktop apps update to.
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/mobile-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            "HostBridge-${VERSION}.apk" "HostBridge-${VERSION}.apk.sha256" \
+            --title "HostBridge mobile ${VERSION}" \
+            --notes "Android app ${VERSION}. Install it over the old one; Android checks the signing key." \
+            --prerelease --latest=false

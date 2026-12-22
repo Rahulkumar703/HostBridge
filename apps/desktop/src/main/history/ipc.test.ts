@@ -114,6 +114,16 @@ describe('history IPC', () => {
     expect(await call(HISTORY_IPC.get, good, { code: CODE })).toEqual([]);
   });
 
+  it('saves answers with their question link whenever history saving is on', async () => {
+    service.setAccount('acc');
+    const answer = { ...entry, kind: 'answer', q: 'Why?', qid: 7, qt: 1234 };
+    await call(HISTORY_IPC.setSubtitlePrefs, good, prefsOn);
+    await call(HISTORY_IPC.append, good, { code: CODE, session: 's', entries: [entry, answer] });
+    const saved = (await call(HISTORY_IPC.get, good, { code: CODE })) as { qid?: number }[];
+    expect(saved).toHaveLength(2);
+    expect(saved[1]?.qid).toBe(7);
+  });
+
   it('appends, copies in main, deletes, and deletes the account history at sign-out', async () => {
     service.setAccount('acc');
     await call(HISTORY_IPC.setSubtitlePrefs, good, prefsOn);

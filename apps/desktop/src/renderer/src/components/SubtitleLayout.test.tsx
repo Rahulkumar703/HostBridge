@@ -35,10 +35,10 @@ function subs(count: number): SubtitlesApi {
 afterEach(cleanup);
 
 describe('Subtitle box layout', () => {
-  it('is bounded below the call area so it cannot cover the controls, and the list scrolls', () => {
+  it('is bounded by the call area (the height is measured against what sits below it), and the list scrolls', () => {
     render(<SubtitleBar subtitles={subs(200)} nameOf={(id) => id} />);
     const box = screen.getByRole('region', { name: 'Subtitles' });
-    expect(box.className).toContain('max-h-[calc(100%-4.5rem)]');
+    expect(box.className).toContain('max-h-full');
     expect(box.className).toContain('overflow-hidden');
     expect(box.className).not.toMatch(/\b(absolute|fixed|z-\d+)\b/);
     expect(screen.getByRole('list', { name: 'Subtitle lines' }).className).toContain(

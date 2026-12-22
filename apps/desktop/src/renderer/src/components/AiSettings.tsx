@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { AnswerMode, AnswerProviderId, AnswerSettings, AnswersApi } from '@hostbridge/shared';
+import type {
+  AnswerMode,
+  AnswerWait,
+  AnswerProviderId,
+  AnswerSettings,
+  AnswersApi,
+} from '@hostbridge/shared';
 import { ANSWER_SETTINGS_CHANGED } from '../hooks/useAnswers';
 import { AI_PROVIDERS, AI_PROVIDER_LIST } from './aiProviders';
 import { AnswerKeySettings } from './AnswerKeySettings';
@@ -17,6 +23,12 @@ export type AiSettingsApi = Pick<AnswersApi, 'getSettings' | 'setSettings'> &
 const MODES = [
   { id: 'questions', label: 'Questions only' },
   { id: 'every', label: 'Every line' },
+] as const;
+
+const WAITS = [
+  { id: 'short', label: 'Short' },
+  { id: 'normal', label: 'Normal' },
+  { id: 'long', label: 'Long' },
 ] as const;
 
 /** Settings > AI: the default AI, the answer switches and the saved keys (RA-01). */
@@ -119,25 +131,18 @@ export function AiSettings({ api }: { api: AiSettingsApi }) {
 
       <div className="glass rounded-field px-4">
         <Toggle
-          label="Suggest answers"
-          description="Sends question text, not audio, to the provider you choose."
+          label="Answer automatically"
+          description="Answers questions as they are asked. Sends question text, not audio, to the provider you choose."
           checked={settings.enabled}
           onChange={(on) =>
-            on ? setAsking(true) : void apply({ ...settings, enabled: false }, false)
+            on
+              ? setAsking(true)
+              : void apply({ ...settings, enabled: false, autoAnswer: false }, false)
           }
         />
       </div>
 
-      <div className="glass rounded-field px-4">
-        <Toggle
-          label="Answer automatically"
-          description="Off: use 'Answer this line' on a subtitle line to ask for an answer."
-          checked={settings.autoAnswer}
-          onChange={(autoAnswer) => void apply({ ...settings, autoAnswer }, settings.enabled)}
-        />
-      </div>
-
-      {settings.autoAnswer && (
+      {settings.enabled && (
         <div className="grid gap-2">
           <span className="label">Answer when</span>
           <SegmentedTabs
@@ -146,6 +151,24 @@ export function AiSettings({ api }: { api: AiSettingsApi }) {
             value={settings.mode}
             onChange={(mode: AnswerMode) => void apply({ ...settings, mode }, settings.enabled)}
           />
+        </div>
+      )}
+
+      {settings.enabled && (
+        <div className="grid gap-2">
+          <span className="label">Wait after I stop talking</span>
+          <SegmentedTabs
+            label="Wait before answering"
+            tabs={WAITS}
+            value={settings.waitAfterSpeech}
+            onChange={(waitAfterSpeech: AnswerWait) =>
+              void apply({ ...settings, waitAfterSpeech }, settings.enabled)
+            }
+          />
+          <p className="text-xs text-muted">
+            A longer wait keeps a question you pause in the middle of in one piece, and uses fewer
+            answer requests.
+          </p>
         </div>
       )}
 
@@ -160,7 +183,16 @@ export function AiSettings({ api }: { api: AiSettingsApi }) {
         />
       </div>
 
-      <AnswerKeySettings api={api} />
+      <AnswerKeySettings
+        api={api}
+        rotate={settings.rotateKeys}
+        onRotate={(p, on) =>
+          void apply(
+            { ...settings, rotateKeys: { ...settings.rotateKeys, [p]: on } },
+            settings.enabled,
+          )
+        }
+      />
 
       {asking && (
         <ConfirmDialog
@@ -169,7 +201,7 @@ export function AiSettings({ api }: { api: AiSettingsApi }) {
           onCancel={() => setAsking(false)}
           onConfirm={() => {
             setAsking(false);
-            void apply({ ...settings, enabled: true }, true);
+            void apply({ ...settings, enabled: true, autoAnswer: true }, true);
           }}
         >
           <div className="grid gap-3">

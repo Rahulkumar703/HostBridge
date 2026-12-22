@@ -32,7 +32,11 @@ export function ApiSettings({ subtitlesRunning }: { subtitlesRunning: boolean })
       </div>
       {page === 'servers' && <ServerSettings api={bridge} />}
       {page === 'subtitles' && (
-        <SubtitleCloudSettings api={bridge.subtitles} subtitlesRunning={subtitlesRunning} />
+        <SubtitleCloudSettings
+          api={bridge.subtitles}
+          answers={bridge.answers}
+          subtitlesRunning={subtitlesRunning}
+        />
       )}
     </div>
   );

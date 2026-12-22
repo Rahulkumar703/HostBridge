@@ -47,6 +47,23 @@ describe('isAllowedPermission', () => {
     },
   );
 
+  it('allows notifications only for the app origin and only when the setting is on (ADR-0029)', () => {
+    expect(isAllowedPermission('notifications', 'app://hostbridge/', undefined, true)).toBe(true);
+    expect(isAllowedPermission('notifications', 'app://hostbridge/', undefined, false)).toBe(false);
+    expect(isAllowedPermission('notifications', 'app://hostbridge/')).toBe(false);
+    expect(isAllowedPermission('notifications', 'https://evil.example/', undefined, true)).toBe(
+      false,
+    );
+    expect(isAllowedPermission('notifications', `${DEV}/`, undefined, true)).toBe(false);
+  });
+
+  it.each(['geolocation', 'clipboard-read', 'midi', 'openExternal', 'notification', ''])(
+    'still denies %s even with notifications on',
+    (permission) => {
+      expect(isAllowedPermission(permission, 'app://hostbridge/', undefined, true)).toBe(false);
+    },
+  );
+
   it('denies media for any other origin', () => {
     expect(isAllowedPermission('media', 'https://example.com/')).toBe(false);
   });

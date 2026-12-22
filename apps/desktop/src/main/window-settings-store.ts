@@ -18,6 +18,8 @@ import {
   type SubtitleModelId,
 } from '@hostbridge/shared';
 
+import { parseAlertPrefs, type AlertPrefs } from './alert-prefs';
+
 /** What the IPC layer needs from the window settings file. */
 export interface WindowSettingsSink {
   /** Remembers the opacity. Many calls in a row (a slider drag) become one write. */
@@ -26,6 +28,8 @@ export interface WindowSettingsSink {
   saveAlwaysOnTop(on: boolean): void;
   /** Remembers whether the window is hidden from screen capture. */
   saveCaptureHidden(hidden: boolean): void;
+  /** Remembers the call alert switches (all off by default, ADR-0029). */
+  saveAlertPrefs(prefs: AlertPrefs): void;
 }
 
 async function readAll(file: string): Promise<Record<string, unknown>> {
@@ -107,6 +111,14 @@ export async function loadCaptureHidden(file: string): Promise<boolean> {
 export const saveCaptureHidden = (file: string, hidden: boolean): Promise<void> =>
   saveKey(file, 'captureHidden', hidden);
 
+/** Call alert switches (ADR-0029); every missing or invalid value is off. Never throws. */
+export async function loadAlertPrefs(file: string): Promise<AlertPrefs> {
+  return parseAlertPrefs((await readAll(file))['alertPrefs']);
+}
+
+export const saveAlertPrefs = (file: string, prefs: AlertPrefs): Promise<void> =>
+  saveKey(file, 'alertPrefs', parseAlertPrefs(prefs));
+
 /** Changes one key, keeping the others. Writes to a temporary file, then renames it over the real one. */
 async function saveKey(file: string, key: string, value: unknown): Promise<void> {
   const current = await readAll(file);
@@ -145,6 +157,9 @@ export function createWindowSettingsSink(file: string, delayMs = 400): WindowSet
     },
     saveCaptureHidden(hidden) {
       queue(() => saveCaptureHidden(file, hidden));
+    },
+    saveAlertPrefs(prefs) {
+      queue(() => saveAlertPrefs(file, prefs));
     },
   };
 }

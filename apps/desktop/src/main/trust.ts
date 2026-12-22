@@ -1,6 +1,6 @@
 import { APP_HOST, APP_SCHEME } from '@hostbridge/shared';
 
-/** Only camera/microphone and screen capture may ever be granted (SEC-04). */
+/** Camera/microphone and screen capture are always allowed for the app origin (SEC-04). */
 const ALLOWED_PERMISSIONS = new Set(['media', 'display-capture']);
 
 /**
@@ -27,8 +27,19 @@ export function isTrustedUrl(value: string, devUrl?: string): boolean {
   return false;
 }
 
-export function isAllowedPermission(permission: string, url: string, devUrl?: string): boolean {
-  return ALLOWED_PERMISSIONS.has(permission) && isTrustedUrl(url, devUrl);
+/**
+ * `notificationsOn` is the user's Settings choice (ADR-0029). It opens exactly one more permission,
+ * 'notifications', and only for the app's own origin; it never widens anything else.
+ */
+export function isAllowedPermission(
+  permission: string,
+  url: string,
+  devUrl?: string,
+  notificationsOn = false,
+): boolean {
+  const allowed =
+    ALLOWED_PERMISSIONS.has(permission) || (permission === 'notifications' && notificationsOn);
+  return allowed && isTrustedUrl(url, devUrl);
 }
 
 /** The dev server URL, but only when the app is not packaged. */

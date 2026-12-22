@@ -26,6 +26,9 @@ import { clientAddress } from '../client-address';
 import type { AppConfig } from '../config';
 import type { Database } from '../db/client';
 import { roomParticipants, rooms } from '../db/schema';
+import { endCall, accountIdOf, removeFromRoomChat } from '../messaging/call-state';
+import { closeRoomChats } from '../messaging/retention';
+import { saveRoom } from '../messaging/saved-rooms';
 import type { LiveKitGateway } from '../livekit-gateway';
 import type { Logger } from '../logger';
 import { applyCamera, applyChatClosed, applyMicrophone } from '../room-controls';
@@ -115,7 +118,7 @@ export function roomsRoute(
       const userId = c.get('userId');
       const result = await createRoom(db, userId, config.limits);
       if (result.kind !== 'ok') {
-        return c.json(errorBody('forbidden', 'Room limit reached. End a room and try again.'), 403);
+        return c.json(errorBody(result.kind, 'Room limit reached. End a room and try again.'), 403);
       }
       const { room } = result;
       try {
@@ -200,6 +203,7 @@ export function roomsRoute(
       const shareAllowed = sharingNow.length < ROOM_MAX_SHARERS;
 
       await recordJoin(db, { roomId: room.id, userId, identity, displayName });
+      if (userId) await saveRoom(db, userId, room);
       await audit(db, logger, {
         event: 'room_join',
         actorIdentity: identity,
@@ -295,6 +299,8 @@ export function roomsRoute(
         // Not a known participant of this room: nothing to block (no guessing of identities).
         return c.json(notFound(), 404);
       }
+      const removedUser = accountIdOf(identity);
+      if (removedUser) await removeFromRoomChat(db, room.id, removedUser);
       await livekit.removeParticipant(room.code, identity);
       await audit(db, logger, {
         event: 'participant_remove',
@@ -414,6 +420,8 @@ export function roomsRoute(
         .update(rooms)
         .set({ endedAt: sql`now()` })
         .where(and(eq(rooms.id, room.id), isNull(rooms.endedAt)));
+      await endCall(db, room.id);
+      await closeRoomChats(db);
       await livekit.deleteRoom(room.code);
       await audit(db, logger, {
         event: 'room_end',

@@ -8,6 +8,8 @@ export const KEYMAP_ACTIONS = [
   'toggleLock',
   'answerLatest',
   'toggleSubtitles',
+  'previousQuestion',
+  'nextQuestion',
   'moveToCorner',
   'cycleSize',
   'nudgeLeft',
@@ -53,6 +55,9 @@ export const DEFAULT_KEYMAP: Readonly<Record<KeymapAction, string>> = {
   answerLatest: 'Control+Shift+A',
   /** S for "subtitles": turns subtitles on or off. In-app only. */
   toggleSubtitles: 'Control+Shift+S',
+  /** Up and down arrows with Shift: step through the questions of the subtitle list. In-app only. */
+  previousQuestion: 'Control+Shift+Up',
+  nextQuestion: 'Control+Shift+Down',
   moveToCorner: 'Control+Alt+C',
   cycleSize: 'Control+Alt+S',
   nudgeLeft: 'Control+Alt+Left',
@@ -79,6 +84,8 @@ export const DEFAULT_KEY_ENABLED: Readonly<Record<KeymapAction, boolean>> = {
   toggleLock: true,
   answerLatest: true,
   toggleSubtitles: true,
+  previousQuestion: true,
+  nextQuestion: true,
   moveToCorner: true,
   cycleSize: true,
   nudgeLeft: true,

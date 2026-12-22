@@ -43,6 +43,7 @@ function fakeManager(): AnswerKeyManager {
     hasKeys: async () => true,
     report: async () => undefined,
     recordUse: async () => undefined,
+    setRotation: vi.fn(),
     nextAvailableAt: async () => null,
   };
 }
@@ -231,35 +232,21 @@ describe('answers controller', () => {
     await t.controller.setSettings(ON, true);
     vi.useFakeTimers();
     t.sink().onLine(line('mic:a', 0, 'I like cats.'));
-    await vi.advanceTimersByTimeAsync(2000);
+    await vi.advanceTimersByTimeAsync(3000);
     expect(t.events.some((e) => e.type === 'started')).toBe(false);
     t.sink().onLine(line('mic:a', 1, 'What is your experience?'));
-    await vi.advanceTimersByTimeAsync(2000);
+    await vi.advanceTimersByTimeAsync(3000);
     expect(t.events.find((e) => e.type === 'started')).toMatchObject({
       question: 'What is your experience?',
     });
     expect(t.events.some((e) => e.type === 'done')).toBe(true);
   });
 
-  it('autoAnswer off: no automatic answer, but "Answer this line" still works', async () => {
-    const t = setup({ settings: { ...ON, autoAnswer: false, mode: 'every' } });
-    await t.controller.init();
-    t.sink().onLine(line('mic:a', 0, 'What is your experience?'));
-    await vi.advanceTimersByTimeAsync(2000);
-    expect(t.events.some((e) => e.type === 'started')).toBe(false);
-    expect(vi.getTimerCount()).toBe(0);
-    await t.controller.answerThis('mic:a:0');
-    await vi.advanceTimersByTimeAsync(10);
-    expect(t.events.find((e) => e.type === 'started')).toMatchObject({
-      question: 'What is your experience?',
-    });
-  });
-
   it('answers every line in every mode', async () => {
     const t = setup({ settings: { ...ON, mode: 'every' } });
     await t.controller.init();
     t.sink().onLine(line('mic:a', 0, 'I like cats.'));
-    await vi.advanceTimersByTimeAsync(2000);
+    await vi.advanceTimersByTimeAsync(3000);
     expect(t.events.find((e) => e.type === 'started')).toMatchObject({ question: 'I like cats.' });
   });
 
@@ -267,14 +254,14 @@ describe('answers controller', () => {
     const off = setup({ settings: { ...ON, includeShareAudio: false } });
     await off.controller.init();
     off.sink().onLine(line('share:p1', 0, 'What is this?'));
-    await vi.advanceTimersByTimeAsync(2000);
+    await vi.advanceTimersByTimeAsync(3000);
     expect(off.events.some((e) => e.type === 'started')).toBe(false);
     await expect(off.controller.answerThis('share:p1:0')).rejects.toThrow();
 
     const on = setup({ settings: ON });
     await on.controller.init();
     on.sink().onLine(line('share:p1', 0, 'What is this?'));
-    await vi.advanceTimersByTimeAsync(2000);
+    await vi.advanceTimersByTimeAsync(3000);
     expect(on.events.some((e) => e.type === 'started')).toBe(true);
   });
 
@@ -300,9 +287,9 @@ describe('answers controller', () => {
     const t = setup({ settings: ON, hang: true });
     await t.controller.init();
     t.sink().onLine(line('mic:a', 0, 'What is one?'));
-    await vi.advanceTimersByTimeAsync(700);
+    await vi.advanceTimersByTimeAsync(2600);
     t.sink().onLine(line('mic:a', 1, 'What is two?'));
-    await vi.advanceTimersByTimeAsync(700);
+    await vi.advanceTimersByTimeAsync(2600);
     expect(t.aborted).toEqual([true]); // the first was aborted by the second
     await t.controller.cancel();
     await vi.advanceTimersByTimeAsync(10);
@@ -319,7 +306,7 @@ describe('answers controller', () => {
     await expect(t.controller.answerThis('mic:a:0')).rejects.toThrow();
     // Still enabled: the next line builds a fresh service.
     t.sink().onLine(line('mic:a', 1, 'What is two?'));
-    await vi.advanceTimersByTimeAsync(2000);
+    await vi.advanceTimersByTimeAsync(3000);
     expect(t.events.some((e) => e.type === 'started')).toBe(true);
     await t.controller.setSettings(DEFAULT_ANSWER_SETTINGS, false);
     expect(t.events.at(-1)).toEqual({ type: 'status', state: 'off' });

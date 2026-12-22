@@ -18,7 +18,7 @@ Relates to: ADR-0016 and ADR-0018 (subtitles), ADR-0019 (answers), ADR-0006 (cap
 - **Limits:** 2,000 entries per room, 1 MB per room, 20 MB for all files, 24 hours maximum age. Oldest entries go first.
 - **Deletion:** on End room (per room), after a successful "My rooms" refresh (prune of rooms no longer live), at app start (age), and on sign-out (that account). "Delete saved history too?" when Save history is turned off deletes all files of this PC.
 - **Export:** owner-only Export .txt. The export is **not encrypted** and the app warns before writing it (decision 2026-12-07). Copy all uses the clipboard from main.
-- **Switches:** Auto copy finished lines, Answer automatically, Save history. All default off. Save history needs a confirmed privacy notice first.
+- **Switches:** Auto copy finished lines, Answer automatically, Save history. All default off (see the amendment below for what each covers). Save history needs a confirmed privacy notice first.
 - **Logs:** counts and sizes only, never the text.
 
 ## Alternatives considered
@@ -37,3 +37,8 @@ Relates to: ADR-0016 and ADR-0018 (subtitles), ADR-0019 (answers), ADR-0006 (cap
 - Real-app check: saving, End room deletion, the 24-hour age removal (short time in a test build), sign-out deletion, the export warning, and the history view at 640 x 420.
 - Electron `safeStorage` on Windows: key scope and what happens when the OS user changes (from current Electron docs, via Context7).
 - Memory and CPU with history on, recorded in `docs/performance/`.
+
+## Amendment 2026-12-21: one Save history switch, merged answer switch, direct-call rooms
+- **Save history** saves lines and answers together. The separate "Save answers too" switch (`saveAnswers`) was removed; an old `saveAnswers` key in a settings file is ignored. [decision]
+- **Answer automatically** is now the one switch for answers (Settings > AI, `enabled`). On means answers are enabled and automatic; the manual "Answer this line" button also works while it is on. `autoAnswer` stays in the schema only so old files parse; the UI and controller no longer use it. [decision]
+- **Which rooms:** also rooms started or joined from a direct chat call; both people keep their own local copy (SH-70 to SH-72 in `docs/product/SUBTITLE_HISTORY.md`). Group-room chats and typed-code joins stay owner-only. [decision]

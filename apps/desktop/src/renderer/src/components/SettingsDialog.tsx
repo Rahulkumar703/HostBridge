@@ -30,7 +30,13 @@ import { MyRooms } from './MyRooms';
 import { UpdateSettings } from './UpdateSettings';
 import { Dialog, DialogClose } from './ui/Dialog';
 import { Toggle } from './ui/Toggle';
+import { DiscoverySwitch } from './messaging/DiscoverySwitch';
+import type { DmStoreApi } from '../messaging/dmStore';
 import { getGlass, setGlass } from '../hooks/useGlass';
+import { setAlerts, useAlerts } from '../messaging/alertPrefs';
+import { CAMERA_QUALITIES, CAMERA_QUALITY_LABEL, parseCameraQuality } from '@hostbridge/shared';
+import { setVideoQualityPrefs, useVideoQualityPrefs } from '../realtime/videoQualityPrefs';
+import { SCREEN_CHOICES, SCREEN_CHOICE_LABEL, parseScreenChoice } from '../realtime/videoQuality';
 
 const KeyMapping = lazy(() =>
   import('./KeyMapping').then((module) => ({ default: module.KeyMapping })),
@@ -68,6 +74,8 @@ export type SettingsTab =
   | 'about';
 
 interface SettingsDialogProps {
+  /** Direct messages: the "Let others find me" switch lives in Profile. */
+  discovery?: { store: DmStoreApi } | null;
   state: CallState;
   inCall: boolean;
   user: { displayName: string; email: string } | null;
@@ -87,6 +95,7 @@ interface SettingsDialogProps {
     currentCode: string | null;
     onJoin(code: string): void;
     onEndedCurrent(): void;
+    dm?: DmStoreApi;
   } | null;
   keymap: {
     value: Keymap;
@@ -125,15 +134,23 @@ function Switch({
   hint,
   on,
   onChange,
+  disabled = false,
 }: {
   label: string;
   hint: string;
   on: boolean;
   onChange(): void;
+  disabled?: boolean;
 }) {
   return (
     <div className="glass rounded-field px-4">
-      <Toggle label={label} description={hint} checked={on} onChange={onChange} />
+      <Toggle
+        label={label}
+        description={hint}
+        checked={on}
+        onChange={onChange}
+        disabled={disabled}
+      />
     </div>
   );
 }
@@ -162,6 +179,7 @@ function Row({ term, children }: { term: string; children: ReactNode }) {
 
 /** One place for everything that is not the call itself, so the call screen stays quiet. */
 export function SettingsDialog({
+  discovery,
   state,
   inCall,
   user,
@@ -212,6 +230,8 @@ export function SettingsDialog({
     };
   }, []);
   const [reduced, setReduced] = useState(getGlass() === 'off');
+  const alerts = useAlerts();
+  const videoPrefs = useVideoQualityPrefs();
 
   useEffect(() => {
     let cancelled = false;
@@ -343,6 +363,28 @@ export function SettingsDialog({
                   options={RESOLUTIONS}
                   onChange={(id) => devices.setResolution(id as VideoResolution)}
                 />
+                <section aria-label="Video quality" className="grid gap-3">
+                  <h3 className="font-medium">Video quality</h3>
+                  <Dropdown
+                    label="Default camera quality"
+                    value={videoPrefs.camera}
+                    options={CAMERA_QUALITIES.map((id) => ({
+                      id,
+                      label: CAMERA_QUALITY_LABEL[id],
+                    }))}
+                    onChange={(id) => setVideoQualityPrefs({ camera: parseCameraQuality(id) })}
+                  />
+                  <Dropdown
+                    label="Default screen share quality"
+                    value={videoPrefs.screen}
+                    options={SCREEN_CHOICES.map((id) => ({ id, label: SCREEN_CHOICE_LABEL[id] }))}
+                    onChange={(id) => setVideoQualityPrefs({ screen: parseScreenChoice(id) })}
+                  />
+                  <p className="text-sm text-muted">
+                    Used when you join a call. You can change them during a call with the Quality
+                    button. Higher screen share choices use more CPU and bandwidth.
+                  </p>
+                </section>
                 <p className="text-sm text-muted">
                   Your own video is shown mirrored to you. Others see it the normal way round.
                 </p>
@@ -413,6 +455,47 @@ export function SettingsDialog({
                     change it under Key mapping, and keep the window visible.
                   </p>
                 )}
+                <section aria-labelledby="settings-alerts-heading" className="grid gap-3 pt-2">
+                  <h3 id="settings-alerts-heading" className="eyebrow">
+                    Alerts
+                  </h3>
+                  <Switch
+                    label="Incoming call popup"
+                    hint="Show a popup when someone calls you from a chat. Off keeps HostBridge quiet."
+                    on={alerts.popup}
+                    onChange={() => setAlerts({ popup: !alerts.popup })}
+                  />
+                  <Switch
+                    label="Desktop notifications"
+                    hint={
+                      alerts.popup
+                        ? 'Show the caller name in a Windows notice while the window is hidden. No sound.'
+                        : 'Turn on Incoming call popup first.'
+                    }
+                    on={alerts.notifications}
+                    disabled={!alerts.popup}
+                    onChange={() => {
+                      const on = !alerts.notifications;
+                      setAlerts({ notifications: on });
+                      if (on && typeof Notification !== 'undefined') {
+                        void Promise.resolve(Notification.requestPermission()).catch(
+                          () => undefined,
+                        );
+                      }
+                    }}
+                  />
+                  <Switch
+                    label="Check for calls while hidden"
+                    hint={
+                      alerts.popup
+                        ? 'Uses a little network and CPU while the window is hidden.'
+                        : 'Turn on Incoming call popup first.'
+                    }
+                    on={alerts.hiddenCheck}
+                    disabled={!alerts.popup}
+                    onChange={() => setAlerts({ hiddenCheck: !alerts.hiddenCheck })}
+                  />
+                </section>
                 <section
                   aria-labelledby="settings-privacy-heading"
                   ref={privacyRef}
@@ -440,6 +523,7 @@ export function SettingsDialog({
                   <Row term="Name">{user.displayName}</Row>
                   <Row term="Email">{user.email}</Row>
                 </dl>
+                {discovery && <DiscoverySwitch store={discovery.store} />}
                 <div>
                   <button
                     type="button"

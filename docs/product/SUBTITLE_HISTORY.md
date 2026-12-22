@@ -11,7 +11,7 @@ Two things now share one list in the subtitle panel:
 - **Subtitle lines**: what other people say (and shared-screen sound), one line per finished phrase.
 - **Answers**: short AI suggestions for a question (see `REALTIME_ANSWERS.md`). They are shown as full-width rows in that same list.
 
-A **history** can keep those lines and answers on your PC, so a room owner can search them, copy them or export them later. History is **off by default** and only exists for rooms **you own**. Nothing is sent to the server for it.
+A **history** can keep those lines and answers on your PC, so a room owner can search them, copy them or export them later. History is **off by default** and only exists for rooms **you own** (and direct-call rooms, see 2.8). Nothing is sent to the server for it.
 
 ## 2. Requirements
 
@@ -69,8 +69,8 @@ A **history** can keep those lines and answers on your PC, so a room owner can s
 | ID | Switch | Default | Note | Source |
 |---|---|---|---|---|
 | SH-50 | Auto copy finished lines | off | Each finished subtitle line goes to the clipboard. | [decision] 2026-12-07 |
-| SH-52 | Answer automatically | off | Turns on automatic answers (see RA-11 in `REALTIME_ANSWERS.md`). Off: only "Answer this line" works. | [decision] 2026-12-07 |
-| SH-53 | Save history | off | The first time you turn it on, a **privacy notice** must be confirmed. Without that, the switch cannot be on. | [decision] 2026-12-07 |
+| SH-52 | Answer automatically | off | One switch for answers (Settings > AI, `enabled`): on = answers enabled and automatic; the manual "Answer this line" also works while it is on. Off = no answers. See RA-11 in `REALTIME_ANSWERS.md`. | [decision] 2026-12-07 |
+| SH-53 | Save history | off | Saves lines and answers together (no separate answers switch; an old `saveAnswers` key is ignored). The first time you turn it on, a **privacy notice** must be confirmed. Without that, the switch cannot be on. | [decision] 2026-12-07 |
 
 Settings are stored per PC. **[known gap]** The call's copy of these preferences refreshes when Settings closes, not at once.
 
@@ -80,7 +80,18 @@ Settings are stored per PC. **[known gap]** The call's copy of these preferences
 |---|---|---|
 | SH-60 | When someone turns subtitles on and the owner saves history, the chat notice adds: "(subtitles are saved on the owner's PC)". The same notice says "(AI answers are on)" when answers are on. | [decision] 2026-12-07; built (`ChatPanel.tsx`) |
 
+### 2.8 Amendment 2026-12-21: rooms from a direct call
+
+| ID | Requirement | Source |
+|---|---|---|
+| SH-70 | History is saved for rooms you own **and** for rooms you started or joined from a direct (one-to-one) chat call. A direct call room is a normal room; the other person did not create it, but both keep their own copy. Group-room chats (ADR-0028) and rooms joined by typing a code stay owner-only. | [decision] 2026-12-21; built (`App.tsx`, `messaging/directCall.ts`) |
+| SH-71 | Storage is unchanged: each person's PC only, encrypted, never sent to the server (no server field added). The renderer finds such rooms from the call invitations of direct chats plus the calls started this session. | [decision] 2026-12-21 |
+| SH-72 | The prune after a My rooms refresh keeps the history of these rooms even when they are not in My rooms. They go at the 24 h age limit, End room (owner), "Delete" in the list, or sign-out. The callee sees them in the chat Attach popup (Subtitles tab) and in My rooms under "Saved subtitles from calls". | [decision] 2026-12-21 |
+| SH-73 | Amendment 2026-12-21: the call-time sharing path is gone. Saved subtitles are shared as text from the chat Attach popup (Subtitles tab) and Settings > My rooms (Share subtitles dialog: multi-select search, include answers switch). | [decision] 2026-12-21 |
+
 ## 3. Known gaps (not built, on purpose or not yet)
+
+- Direct-call codes are read from the loaded invitation messages; after a restart a very old invitation that is no longer loaded is not recognised, so its history is pruned at the next My rooms refresh. [known gap]
 
 - **No indicator on video tiles** that history is being saved. Only the chat notice (SH-60) and the settings tell people. [known gap]
 - **Preferences refresh when Settings closes**, not live. A switch changed while a call is running applies only after Settings closes. [known gap]

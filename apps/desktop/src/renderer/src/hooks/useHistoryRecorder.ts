@@ -103,6 +103,7 @@ export function useHistoryRecorder({
         src: 'mic',
         text: cut(card.text),
         ...(card.question ? { q: cut(card.question) } : {}),
+        ...(card.afterLineId !== null ? { qid: card.afterLineId } : {}),
         ...(card.model ? { model: card.model.slice(0, 100) } : {}),
       });
     }

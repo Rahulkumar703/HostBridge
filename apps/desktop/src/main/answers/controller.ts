@@ -10,6 +10,7 @@ import {
   answerProviderIdSchema,
   answerSetSettingsSchema,
   answerThisSchema,
+  ANSWER_WAIT_MS,
   DEFAULT_ANSWER_SETTINGS,
   EMPTY_ANSWER_CONTEXT,
   type AnswerContext,
@@ -33,6 +34,7 @@ export const MAX_RECENT_LINES = 200;
 /** What the controller needs from the subtitle service. */
 export interface SubtitleAnswerPort {
   setAnswering(sink: AnswerSink | null): void;
+  setKeyRotation?(on: boolean): void;
 }
 
 export interface AnswersControllerDeps {
@@ -113,9 +115,9 @@ export function createAnswersController(deps: AnswersControllerDeps): AnswersCon
     });
   }
 
-  /** The question tracker runs only while "answer automatically" is on (lines are kept anyway). */
+  /** The question tracker runs only while "Answer automatically" (enabled) is on (lines are kept anyway). */
   function syncTracker(mods: Modules): void {
-    if (!settings.autoAnswer || !service) {
+    if (!settings.enabled || !service) {
       tracker?.reset();
       tracker = null;
       return;
@@ -125,6 +127,7 @@ export function createAnswersController(deps: AnswersControllerDeps): AnswersCon
     tracker = mods.createQuestionTracker({
       accept: (text) => settings.mode === 'every' || mods.isQuestion(text),
       onCandidate: ({ text }) => void current.answer(text),
+      settleMs: () => ANSWER_WAIT_MS[settings.waitAfterSpeech],
       ...(deps.schedule ? { schedule: deps.schedule } : {}),
     });
   }
@@ -174,6 +177,14 @@ export function createAnswersController(deps: AnswersControllerDeps): AnswersCon
     if (was) deps.send({ type: 'status', state: 'off' });
   }
 
+  /** Pushes the saved round-robin switches to the key lists (in memory only). */
+  function applyRotation(): void {
+    for (const p of Object.keys(deps.keys) as AnswerProviderId[]) {
+      deps.keys[p].setRotation(settings.rotateKeys[p]);
+    }
+    deps.subtitles.setKeyRotation?.(settings.rotateKeys.subtitles);
+  }
+
   const manager = (provider: AnswerProviderId): AnswerKeyManager =>
     deps.keys[answerProviderIdSchema.parse(provider)];
 
@@ -187,6 +198,7 @@ export function createAnswersController(deps: AnswersControllerDeps): AnswersCon
   return {
     async init() {
       await ready();
+      applyRotation();
       if (settings.enabled) await activate();
     },
     dispose() {
@@ -205,6 +217,7 @@ export function createAnswersController(deps: AnswersControllerDeps): AnswersCon
       }
       await deps.settingsStore.save(parsed.settings);
       settings = answerSettingsSchema.parse(parsed.settings);
+      applyRotation();
       if (modules) syncTracker(modules);
       if (settings.enabled) await activate();
       else deactivate();

@@ -2,6 +2,10 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
 import { createRoomsApi } from './api/roomsClient';
+import { createMessagingApi } from './api/messagingClient';
+import { DmStore } from './messaging/dmStore';
+import { sameRoomCode } from './messaging/conversations';
+import { createSubtitleSender } from './messaging/subtitleSender';
 import { AuthSession } from './auth/authSession';
 import { CallSession } from './realtime/callSession';
 import { createLiveKitRoom } from './realtime/livekitRoom';
@@ -20,7 +24,18 @@ const getApiUrl = () => (apiUrl ??= window.hostbridge.getConfig().then((config) 
 
 // The real wiring: LiveKit for media, the HostBridge API for tokens, accounts and rooms. The
 // refresh token is kept encrypted by the main process; the access token only in memory.
-const session = new CallSession({ createRoom: createLiveKitRoom, fetchToken });
+const messagingApi = createMessagingApi(getApiUrl);
+const dmRef: { current: DmStore | null } = { current: null };
+const session = new CallSession({
+  createRoom: createLiveKitRoom,
+  fetchToken,
+  // In-call messages of signed-in people are saved; the stored copy also shows in the room chat.
+  storeRoomMessage: async ({ accessToken, code, text, clientId }) => {
+    const result = await messagingApi.sendRoomMessage(accessToken, code, text, clientId);
+    dmRef.current?.adoptRoomMessage(result);
+    return result;
+  },
+});
 const auth = new AuthSession({
   store: {
     login: (email, password) => window.hostbridge.login(email, password),
@@ -30,9 +45,30 @@ const auth = new AuthSession({
   },
 });
 const rooms = createRoomsApi(getApiUrl);
+const dm = new DmStore({
+  api: messagingApi,
+  getAccessToken: auth.getAccessToken,
+  refreshAccessToken: auth.refreshAccessToken,
+  signOut: () => void auth.logout(),
+});
+
+dmRef.current = dm;
+
+const subtitleSender = createSubtitleSender({
+  api: messagingApi,
+  getAccessToken: auth.getAccessToken,
+  refreshAccessToken: auth.refreshAccessToken,
+  publisherFor: (code) => {
+    const connected = session.connectedCode();
+    return connected !== null && sameRoomCode(connected, code)
+      ? (session.chat.sendSubtitleCard ?? null)
+      : null;
+  },
+  adopt: (result) => dm.adoptRoomMessage(result),
+});
 
 createRoot(container).render(
   <StrictMode>
-    <App session={session} auth={auth} rooms={rooms} />
+    <App session={session} auth={auth} rooms={rooms} dm={dm} subtitleSender={subtitleSender} />
   </StrictMode>,
 );

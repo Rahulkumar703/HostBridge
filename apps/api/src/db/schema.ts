@@ -1,11 +1,18 @@
+import { sql } from 'drizzle-orm';
 import {
+  type AnyPgColumn,
+  bigint,
   boolean,
+  check,
   index,
   integer,
+  jsonb,
   pgTable,
+  pgSequence,
   primaryKey,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
@@ -52,6 +59,12 @@ export const refreshSessions = pgTable(
   ],
 );
 
+/** Counter for call outcome changes: sync clients ask for rooms with a higher `call_rev` (ADR-0028). */
+export const roomsCallRevSeq = pgSequence('rooms_call_rev_seq');
+
+/** Counter for "deleted for everyone": sync clients ask for messages with a higher `deleted_rev` (ADR-0026). */
+export const dmMessagesDeletedRevSeq = pgSequence('dm_messages_deleted_rev_seq');
+
 /** Rooms. A room exists only if an account created it. */
 export const rooms = pgTable(
   'rooms',
@@ -68,6 +81,19 @@ export const rooms = pgTable(
     locked: boolean('locked').notNull().default(false),
     /** The owner closed the chat: only the owner can publish data (ADR-0015). */
     chatClosed: boolean('chat_closed').notNull().default(false),
+    /** The 1:1 conversation the call was started from, if any (ADR-0028). */
+    originConversationId: uuid('origin_conversation_id').references(
+      (): AnyPgColumn => dmConversations.id,
+      { onDelete: 'set null' },
+    ),
+    /** Two or more identities were connected at once (set from LiveKit webhooks). */
+    answeredAt: time('answered_at'),
+    /** Everyone left after the call was answered; cleared if the call resumes. */
+    callEndedAt: time('call_ended_at'),
+    /** Changes whenever the call outcome changes. */
+    callRev: bigint('call_rev', { mode: 'bigint' })
+      .notNull()
+      .default(sql`nextval('rooms_call_rev_seq')`),
   },
   (table) => [
     uniqueIndex('rooms_code_unique').on(table.code),
@@ -90,6 +116,8 @@ export const roomParticipants = pgTable(
     displayName: text('display_name').notNull(),
     joinedAt: time('joined_at').notNull().defaultNow(),
     leftAt: time('left_at'),
+    /** Set when the media server reports the person connected (webhook). */
+    connectedAt: time('connected_at'),
     /** Set when the owner removes this identity: it is then blocked for this room. */
     removedAt: time('removed_at'),
   },
@@ -129,3 +157,146 @@ export const rateLimits = pgTable(
 
 export type User = typeof users.$inferSelect;
 export type Room = typeof rooms.$inferSelect;
+
+// ---- Stored direct messages (ADR-0025). Separate from in-call chat, which is never stored. ----
+
+/** Per-account messaging settings. No row means the defaults (discoverable). */
+export const dmProfiles = pgTable('dm_profiles', {
+  userId: uuid('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  discoverable: boolean('discoverable').notNull().default(true),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+});
+
+/**
+ * A conversation: `direct` is one per pair of accounts (`userA` is the smaller id); `room` is the
+ * group chat of a room (ADR-0028) with no users here: members live in `dm_members`.
+ */
+export const dmConversations = pgTable(
+  'dm_conversations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userA: uuid('user_a').references(() => users.id, { onDelete: 'cascade' }),
+    userB: uuid('user_b').references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: time('created_at').notNull().defaultNow(),
+    lastMessageAt: time('last_message_at'),
+    /** direct, room */
+    kind: text('kind').notNull().default('direct'),
+    roomId: uuid('room_id')
+      .unique('dm_conversations_room_unique')
+      .references((): AnyPgColumn => rooms.id, { onDelete: 'cascade' }),
+  },
+  (table) => [
+    check(
+      'dm_conversations_shape',
+      sql`(${table.kind} = 'direct' and ${table.userA} is not null and ${table.userB} is not null and ${table.userA} < ${table.userB} and ${table.roomId} is null)
+        or (${table.kind} = 'room' and ${table.userA} is null and ${table.userB} is null and ${table.roomId} is not null)`,
+    ),
+    unique('dm_conversations_pair_unique').on(table.userA, table.userB),
+    index('dm_conversations_a_idx').on(table.userA, table.lastMessageAt.desc()),
+    index('dm_conversations_b_idx').on(table.userB, table.lastMessageAt.desc()),
+  ],
+);
+
+/**
+ * Who belongs to a conversation (both kinds). `visibleFromId` hides older messages from a late
+ * joiner of a room chat; direct conversations use 0.
+ */
+export const dmMembers = pgTable(
+  'dm_members',
+  {
+    conversationId: uuid('conversation_id')
+      .notNull()
+      .references(() => dmConversations.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    visibleFromId: bigint('visible_from_id', { mode: 'bigint' })
+      .notNull()
+      .default(sql`0`),
+    joinedAt: time('joined_at').notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.conversationId, table.userId] }),
+    index('dm_members_user_idx').on(table.userId),
+  ],
+);
+
+/** Rooms an account joined by code (recent rooms, ADR-0028). At most 50 per account. */
+export const savedRooms = pgTable(
+  'saved_rooms',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    roomId: uuid('room_id')
+      .notNull()
+      .references(() => rooms.id, { onDelete: 'cascade' }),
+    lastJoinedAt: time('last_joined_at').notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.roomId] }),
+    index('saved_rooms_user_idx').on(table.userId, table.lastJoinedAt.desc()),
+  ],
+);
+
+/** Stored messages. Plain text at rest (ADR-0025). The id only grows, so it works as a cursor. */
+export const dmMessages = pgTable(
+  'dm_messages',
+  {
+    id: bigint('id', { mode: 'bigint' }).primaryKey().generatedAlwaysAsIdentity(),
+    conversationId: uuid('conversation_id')
+      .notNull()
+      .references(() => dmConversations.id, { onDelete: 'cascade' }),
+    senderId: uuid('sender_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** text, call_invite */
+    kind: text('kind').notNull(),
+    body: text('body'),
+    roomCode: text('room_code'),
+    /** voice, video (call_invite only) */
+    callMedia: text('call_media'),
+    /** Subtitle card (kind subtitle only; ADR-0030). `body` then holds the preview text. */
+    subtitle: jsonb('subtitle'),
+    /** Chosen by the sender's app; sending it again returns the same message. */
+    clientId: uuid('client_id').notNull(),
+    createdAt: time('created_at').notNull().defaultNow(),
+    /** Set when the sender deleted it for everyone; body and subtitle are then cleared (a tombstone). */
+    deletedAt: time('deleted_at'),
+    /** Sequence value taken when deleted, so syncing apps can ask "deleted after X" (ids do not change). */
+    deletedRev: bigint('deleted_rev', { mode: 'bigint' }),
+  },
+  (table) => [
+    check('dm_messages_kind', sql`${table.kind} in ('text', 'call_invite', 'subtitle')`),
+    check(
+      'dm_messages_shape',
+      sql`${table.deletedAt} is not null
+        or (${table.kind} = 'text' and ${table.body} is not null and char_length(${table.body}) between 1 and 2000 and ${table.roomCode} is null and ${table.callMedia} is null and ${table.subtitle} is null)
+        or (${table.kind} = 'call_invite' and ${table.roomCode} is not null and ${table.callMedia} in ('voice', 'video') and (${table.body} is null or char_length(${table.body}) between 1 and 2000) and ${table.subtitle} is null)
+        or (${table.kind} = 'subtitle' and ${table.subtitle} is not null and ${table.body} is not null and char_length(${table.body}) between 1 and 2000 and ${table.roomCode} is null and ${table.callMedia} is null)`,
+    ),
+    unique('dm_messages_sender_client_unique').on(table.senderId, table.clientId),
+    index('dm_messages_conversation_idx').on(table.conversationId, table.id),
+    index('dm_messages_deleted_rev_idx').on(table.deletedRev),
+  ],
+);
+
+/** How far each person has read in each conversation. */
+export const dmReads = pgTable(
+  'dm_reads',
+  {
+    conversationId: uuid('conversation_id')
+      .notNull()
+      .references(() => dmConversations.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    lastReadId: bigint('last_read_id', { mode: 'bigint' })
+      .notNull()
+      .default(sql`0`),
+    updatedAt: time('updated_at').notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.conversationId, table.userId] })],
+);

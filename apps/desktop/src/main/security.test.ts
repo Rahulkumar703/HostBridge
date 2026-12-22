@@ -53,6 +53,20 @@ describe('applySecurity', () => {
     }
   });
 
+  it('grants notifications to the app origin only while the user setting is on (ADR-0029)', () => {
+    let on = false;
+    applySecurity(config, () => on);
+    expect(ask('notifications', APP)).toBe(false);
+    expect(h.onCheck?.({}, 'notifications', APP)).toBe(false);
+    on = true;
+    expect(ask('notifications', APP)).toBe(true);
+    expect(h.onCheck?.({}, 'notifications', APP)).toBe(true);
+    expect(ask('notifications', 'https://evil.example/')).toBe(false);
+    expect(ask('geolocation', APP)).toBe(false);
+    on = false;
+    expect(ask('notifications', APP)).toBe(false);
+  });
+
   it('denies even allowed permissions for other origins', () => {
     expect(ask('media', 'https://evil.example/')).toBe(false);
     expect(ask('media', `${APP_SCHEME}://other/`)).toBe(false);
