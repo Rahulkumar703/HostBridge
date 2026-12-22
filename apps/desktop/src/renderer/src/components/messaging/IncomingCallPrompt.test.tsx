@@ -29,29 +29,84 @@ describe('IncomingCallPrompt', () => {
     render(
       <IncomingCallPrompt call={call} inCall={false} onAccept={onAccept} onDecline={vi.fn()} />,
     );
-    expect(screen.getByRole('alertdialog', { name: 'Incoming voice call' })).toBeTruthy();
-    expect(screen.getByText('Ana is calling (voice call)')).toBeTruthy();
-    const accept = screen.getByRole('button', { name: /Accept/ });
+    expect(screen.getByRole('alertdialog', { name: 'Incoming voice call from Ana' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Ana' })).toBeTruthy();
+    expect(screen.getByText('Ringing…')).toBeTruthy();
+    const accept = screen.getByRole('button', { name: 'Accept' });
     expect(document.activeElement).toBe(accept);
+    expect(screen.queryByRole('button', { name: 'Accept as voice' })).toBeNull();
     fireEvent.click(accept);
-    expect(onAccept).toHaveBeenCalledWith(call);
+    expect(onAccept).toHaveBeenCalledWith(call, 'voice');
+  });
+  it('offers Accept as video and Accept as voice for a video call', () => {
+    const onAccept = vi.fn();
+    const video = { ...call, media: 'video' as const };
+    render(
+      <IncomingCallPrompt call={video} inCall={false} onAccept={onAccept} onDecline={vi.fn()} />,
+    );
+    const asVideo = screen.getByRole('button', { name: 'Accept as video' });
+    expect(document.activeElement).toBe(asVideo);
+    fireEvent.click(asVideo);
+    fireEvent.click(screen.getByRole('button', { name: 'Accept as voice' }));
+    expect(onAccept).toHaveBeenNthCalledWith(1, video, 'video');
+    expect(onAccept).toHaveBeenNthCalledWith(2, video, 'voice');
   });
   it('declines with the button and with Escape', async () => {
     const onDecline = vi.fn();
     render(
       <IncomingCallPrompt call={call} inCall={false} onAccept={vi.fn()} onDecline={onDecline} />,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Decline' }));
+    fireEvent.click(screen.getByRole('button', { name: /Decline/ }));
     fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' });
     expect(onDecline).toHaveBeenCalledTimes(2);
   });
-  it('in a call shows a banner with Accept disabled and a hint', () => {
-    render(<IncomingCallPrompt call={call} inCall onAccept={vi.fn()} onDecline={vi.fn()} />);
-    expect(screen.queryByRole('alertdialog')).toBeNull();
-    expect((screen.getByRole('button', { name: 'Accept' }) as HTMLButtonElement).disabled).toBe(
-      true,
+  it('is drawn into document.body above everything (z-55), not inside its parent', () => {
+    const { container } = render(
+      <IncomingCallPrompt call={call} inCall={false} onAccept={vi.fn()} onDecline={vi.fn()} />,
     );
-    expect(screen.getByText('Finish your current call first')).toBeTruthy();
+    const overlay = screen.getByRole('alertdialog');
+    expect(container.contains(overlay)).toBe(false);
+    expect(overlay.parentElement).toBe(document.body);
+    expect(overlay.className).toContain('z-[55]');
+  });
+  it('busy non-host: no Accept, no Add, only Decline', () => {
+    const onAddToCall = vi.fn();
+    render(
+      <IncomingCallPrompt
+        call={call}
+        inCall
+        onAccept={vi.fn()}
+        onDecline={vi.fn()}
+        onAddToCall={onAddToCall}
+      />,
+    );
+    expect(screen.getByText('You are in a call')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Accept/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add to this call' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /Decline/ }));
+  });
+  it('busy host: Add to this call sends once; Decline still works; no Accept', () => {
+    const onAddToCall = vi.fn();
+    const onDecline = vi.fn();
+    render(
+      <IncomingCallPrompt
+        call={call}
+        inCall
+        isHost
+        onAccept={vi.fn()}
+        onDecline={onDecline}
+        onAddToCall={onAddToCall}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: /Accept/ })).toBeNull();
+    const add = screen.getByRole('button', { name: 'Add to this call' });
+    expect(document.activeElement).toBe(add);
+    fireEvent.click(add);
+    fireEvent.click(add);
+    expect(onAddToCall).toHaveBeenCalledTimes(1);
+    expect(onAddToCall).toHaveBeenCalledWith(call);
+    fireEvent.click(screen.getByRole('button', { name: /Decline/ }));
+    expect(onDecline).toHaveBeenCalledWith(call);
   });
 });
 

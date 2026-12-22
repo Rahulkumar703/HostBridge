@@ -5,14 +5,12 @@ import {
   SUBTITLE_TITLE_MAX,
   SUBTITLE_TOTAL_CHARS_MAX,
   cleanChatText,
+  cleanMultilineText,
   subtitleCardSchema,
-  subtitlePreview,
   COPY_SUBTITLE_TEXT_MAX,
   type HistoryEntry,
   type SubtitleCard,
 } from '@hostbridge/shared';
-import type { SubtitleLine as LiveLine } from './types';
-import { sourceKind } from './types';
 
 /** One transcript line before it is put into a card. `at` is epoch milliseconds. */
 export interface CardSourceLine {
@@ -35,7 +33,10 @@ function pieces(text: string): string[] {
   const out: string[] = [];
   let rest = text;
   while (rest.length > SUBTITLE_LINE_TEXT_MAX) {
-    const cut = rest.lastIndexOf(' ', SUBTITLE_LINE_TEXT_MAX);
+    const cut = Math.max(
+      rest.lastIndexOf(' ', SUBTITLE_LINE_TEXT_MAX),
+      rest.lastIndexOf('\n', SUBTITLE_LINE_TEXT_MAX),
+    );
     const at = cut > SUBTITLE_LINE_TEXT_MAX / 2 ? cut : SUBTITLE_LINE_TEXT_MAX;
     out.push(rest.slice(0, at).trim());
     rest = rest.slice(at).trim();
@@ -52,7 +53,7 @@ export function buildCard(lines: readonly CardSourceLine[], title?: string): Bui
   const flat: CardSourceLine[] = [];
   for (const line of lines) {
     const speaker = cleanChatText(line.speaker).slice(0, SUBTITLE_SPEAKER_MAX) || 'Guest';
-    for (const text of pieces(cleanChatText(line.text))) flat.push({ ...line, speaker, text });
+    for (const text of pieces(cleanMultilineText(line.text))) flat.push({ ...line, speaker, text });
   }
   const chosen: CardSourceLine[] = [];
   let chars = 0;
@@ -81,30 +82,21 @@ export function buildCard(lines: readonly CardSourceLine[], title?: string): Bui
   return { card: parsed.data, available: flat.length, trimmed: chosen.length < flat.length };
 }
 
-/** Finished live lines of the subtitle window. `times` maps a line id to when it was finished. */
-export function linesFromLive(
-  lines: readonly LiveLine[],
-  nameOf: (sourceId: string) => string,
-  times: ReadonlyMap<number, number>,
-  fallbackTime: number,
+/** Saved history as card lines. Answers become "Answer" lines (question order kept) when asked. */
+export function linesFromHistory(
+  entries: readonly HistoryEntry[],
+  includeAnswers: boolean,
 ): CardSourceLine[] {
-  return lines
-    .filter((l) => l.final && l.text.trim() !== '' && sourceKind(l.sourceId) !== 'ai')
-    .map((l) => ({
-      speaker: nameOf(l.sourceId),
-      source: sourceKind(l.sourceId) === 'share' ? ('screen' as const) : ('microphone' as const),
-      text: l.text,
-      at: times.get(l.id) ?? fallbackTime,
-    }));
-}
-
-/** Saved history lines (answers are not sent). */
-export function linesFromHistory(entries: readonly HistoryEntry[]): CardSourceLine[] {
   return entries
-    .filter((e) => e.kind === 'line')
+    .filter((e) => e.kind === 'line' || (includeAnswers && e.kind === 'answer'))
     .map((e) => ({
-      speaker: e.who,
-      source: e.src === 'share' ? ('screen' as const) : ('microphone' as const),
+      speaker: e.kind === 'answer' ? 'Answer' : e.who,
+      source:
+        e.kind === 'answer'
+          ? null
+          : e.src === 'share'
+            ? ('screen' as const)
+            : ('microphone' as const),
       text: e.text,
       at: e.t,
     }));
@@ -124,10 +116,6 @@ export function formatOffset(ms: number): string {
   const m = Math.floor((total % 3600) / 60);
   const s = String(total % 60).padStart(2, '0');
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
-}
-
-export function cardPreview(card: SubtitleCard): string {
-  return subtitlePreview(card.lines.length);
 }
 
 /**

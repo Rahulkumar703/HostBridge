@@ -82,6 +82,7 @@ export function registerHistoryIpc(
     if (!id) return; // not signed in: nothing is saved
     const prefs = await loadSubtitlePrefs(settingsFile);
     if (!prefs.saveHistory || !prefs.historyNoticeAccepted) return;
+    if (entries.length === 0) return;
     await store.append(id, code, session, entries);
   });
   handle(win, HISTORY_IPC.get, historyRoomSchema, ({ code, session }) =>

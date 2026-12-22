@@ -3,11 +3,14 @@ import {
   DM_PAGE_DEFAULT,
   DM_PAGE_MAX,
   DM_TEXT_MAX,
+  dmMessageIdSchema,
   dmMessageSchema,
+  subtitleCardSchema,
   messagePageQuerySchema,
   openConversationRequestSchema,
   sendMessageRequestSchema,
   syncQuerySchema,
+  syncResponseSchema,
   userSearchQuerySchema,
 } from './messaging';
 
@@ -104,5 +107,57 @@ describe('room conversations', () => {
     };
     expect(m.anyConversationSchema.parse(room).kind).toBe('room');
     expect(m.syncQuerySchema.parse({ callAfter: '5' }).callAfter).toBe('5');
+  });
+});
+
+describe('deleted messages', () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  const base = {
+    id: '5',
+    conversationId: id,
+    senderId: id,
+    kind: 'text',
+    text: null,
+    roomCode: null,
+    callMedia: null,
+    clientId: id,
+    createdAt: 'x',
+  };
+
+  it('old payloads without `deleted` still parse (absent means not deleted)', () => {
+    expect(dmMessageSchema.parse({ ...base, text: 'hi' }).deleted).toBeUndefined();
+  });
+
+  it('accepts a tombstone and rejects a non-boolean flag', () => {
+    expect(dmMessageSchema.parse({ ...base, deleted: true }).deleted).toBe(true);
+    expect(dmMessageSchema.safeParse({ ...base, deleted: 'yes' }).success).toBe(false);
+  });
+
+  it('sync takes an optional deletedAfter and answers with optional tombstones', () => {
+    expect(syncQuerySchema.parse({}).deletedAfter).toBeUndefined();
+    expect(syncQuerySchema.parse({ deletedAfter: '7' }).deletedAfter).toBe('7');
+    expect(syncQuerySchema.safeParse({ deletedAfter: 'x' }).success).toBe(false);
+    const res = syncResponseSchema.parse({
+      messages: [],
+      conversations: [],
+      cursor: '0',
+      hasMore: false,
+      deletedMessages: [{ ...base, deleted: true }],
+      deletedCursor: '3',
+    });
+    expect(res.deletedMessages?.[0]?.deleted).toBe(true);
+  });
+});
+
+describe('input caps (review findings)', () => {
+  it('refuses a huge subtitle line before cleaning it, and a message id above int64', () => {
+    const card = (text: string) => ({
+      startedAt: '2026-01-01T00:00:00.000Z',
+      lines: [{ speaker: 'A', source: null, text, atMs: 0 }],
+    });
+    expect(subtitleCardSchema.safeParse(card(' '.repeat(60_000))).success).toBe(false);
+    expect(subtitleCardSchema.safeParse(card('ok  \n\n\n\nfine')).success).toBe(true);
+    expect(dmMessageIdSchema.safeParse('9223372036854775807').success).toBe(true);
+    expect(dmMessageIdSchema.safeParse('9999999999999999999').success).toBe(false);
   });
 });

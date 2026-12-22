@@ -11,9 +11,9 @@ import {
 } from 'react';
 import { COMPUTER_SOURCE_ID, useSubtitleFeeder } from './hooks/useSubtitleFeeder';
 import { useBridgeAdapter, useSubtitles } from './hooks/useSubtitles';
-import { LiveSendToChat } from './components/SendToChat';
 import { SubtitleSenderContext } from './messaging/SubtitleSenderContext';
 import type { SubtitleSender } from './messaging/subtitleSender';
+import { navigateQuestion } from './subtitles/questionUnits';
 import { SUBTITLES_JUMP_LATEST, SubtitleBar, SubtitleToggle } from './components/SubtitleControls';
 import { bridgeAnswers, useAnswers } from './hooks/useAnswers';
 import { useComputerSound } from './hooks/useComputerSound';
@@ -27,6 +27,8 @@ import {
   formatAccelerator,
   DEFAULT_KEYMAP,
   DEFAULT_KEY_ENABLED,
+  buildJoinLink,
+  plainRoomCode,
   normalizeAccelerator,
   type AppConfig,
   type AppInfo,
@@ -39,7 +41,10 @@ import { describeStartError } from './api/startErrors';
 import type { AuthSessionApi } from './auth/authSession';
 import { AuthForm } from './components/AuthForm';
 import { MessagingHome } from './components/messaging/MessagingHome';
-import type { DmStoreApi } from './messaging/dmStore';
+import type { DmState, DmStoreApi } from './messaging/dmStore';
+import { directCallCodes } from './messaging/directCall';
+import { HistoryCodeContext } from './hooks/historyCodeContext';
+import { setDirectCallCodes } from './components/historyCleanup';
 import { useIncomingCall } from './hooks/useIncomingCall';
 import { useAlerts } from './messaging/alertPrefs';
 import { IncomingCallPrompt } from './components/messaging/IncomingCallPrompt';
@@ -77,6 +82,10 @@ const SettingsDialog = lazy(() =>
   import('./components/SettingsDialog').then((m) => ({ default: m.SettingsDialog })),
 );
 
+const NO_SUBSCRIBE = () => () => undefined;
+const EMPTY_DM: Pick<DmState, 'conversations' | 'messages'> = { conversations: [], messages: {} };
+const getEmptyDm = () => EMPTY_DM;
+
 const alertClass = 'mt-6 max-w-xl alert-glass p-4 text-sm';
 
 interface AppProps {
@@ -93,7 +102,6 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
   const state = useSyncExternalStore(session.subscribe, session.getState);
   const shownError = useAutoHideError(state);
   const account = useSyncExternalStore(auth.subscribe, auth.getState);
-  // Guests and signed-out people never get the "Send to chat" button.
   const senderForUser =
     account.status === 'signedIn' && account.user ? (subtitleSender ?? null) : null;
   const [config, setConfig] = useState<AppConfig | null>(null);
@@ -104,6 +112,8 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
   const [linkedCode, setLinkedCode] = useState<{ code: string } | null>(null);
   /** The code of a room this person created and is in, which shows the owner controls. */
   const [ownedCode, setOwnedCode] = useState<string | null>(null);
+  /** Rooms this person started from a direct chat in this session (known before the server data). */
+  const [startedDirect, setStartedDirect] = useState<readonly string[]>([]);
   const [homeError, setHomeError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   /** Sign in and sign up live on their own screen, opened from the join screen. */
@@ -327,13 +337,25 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
       ),
     [copyAnswer],
   );
-  // Room history: only for a room you own, only when saving is on in the settings.
-  const ownsRoom = hostCode !== null;
-  const recordHistory = inCall && ownsRoom && subtitlePrefs.saveHistory;
+  // Room history: for a room you own or one you started/joined from a direct call (ADR-0021,
+  // amended 2026-12-21), only when saving is on. Typed-code joins of someone else's room stay out.
+  const dmSnapshot = useSyncExternalStore(
+    dm ? dm.subscribe : NO_SUBSCRIBE,
+    dm ? dm.getState : getEmptyDm,
+  );
+  const directCodes = useMemo(
+    () => [...new Set([...directCallCodes(dmSnapshot), ...startedDirect])],
+    [dmSnapshot, startedDirect],
+  );
+  useEffect(() => setDirectCallCodes(directCodes), [directCodes]);
+  const historyCode: string | null =
+    hostCode ??
+    (roomCode && account.user && directCodes.includes(plainRoomCode(roomCode)) ? roomCode : null);
+  const recordHistory = inCall && historyCode !== null && subtitlePrefs.saveHistory;
   useHistoryRecorder({
     api: window.hostbridge?.history ?? null,
     record: recordHistory && subtitles.enabled,
-    code: hostCode,
+    code: historyCode,
     lines: subtitles.lines,
     answers: answers.answers,
     nameOf: subtitleNameOf,
@@ -461,6 +483,8 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
       else if (match('toggleLock')) setLocked((current) => !current);
       else if (match('answerLatest')) answerLatestRef.current();
       else if (match('toggleSubtitles')) toggleSubtitlesRef.current();
+      else if (match('previousQuestion')) navigateQuestion('previous');
+      else if (match('nextQuestion')) navigateQuestion('next');
       else return;
       event.preventDefault();
     };
@@ -502,12 +526,20 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
     setRoomLimit(false);
     try {
       const code = await dm.startCall(conversation.id, media);
+      const plain = plainRoomCode(code);
+      setStartedDirect((list) => (list.includes(plain) ? list : [...list, plain]));
       await joinRoom(code, '', media === 'video');
     } catch (error) {
       const failure = describeStartError(error);
       setHomeError(failure.message);
       setRoomLimit(failure.action === 'manage_rooms');
     }
+  }
+
+  /** Sends a short chat text to the person who is calling (existing DM send path). */
+  function sendToCaller(call: { conversationId: string }, text: string) {
+    const conversation = dm?.getState().conversations.find((c) => c.id === call.conversationId);
+    if (dm && conversation) dm.send(conversation, text);
   }
 
   /** Joins the call of an invitation card. */
@@ -646,7 +678,7 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
         <main
           className={
             inCall
-              ? 'flex h-full flex-col gap-3 overflow-hidden px-5 py-3'
+              ? `flex h-full flex-col gap-3 overflow-hidden ${locked ? 'px-3 pb-2 pt-3' : 'px-5 py-3'}`
               : 'mx-auto flex h-full max-w-6xl flex-col gap-2 overflow-hidden px-5 py-3 short:py-1 sm:px-8 sm:py-4 short:sm:py-1'
           }
         >
@@ -896,72 +928,68 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
           {account.status === 'loading' ? (
             <HomeSkeleton label="Checking your sign-in…" />
           ) : inCall ? (
-            <CallView
-              state={state}
-              roomCode={roomCode}
-              participantsOpen={participantsOpen}
-              sidebarTab={shownTab}
-              chat={session.chat}
-              pinnedIds={pinnedIds}
-              onTogglePin={(id) => setPinnedIds((current) => togglePin(current, id))}
-              locked={locked}
-              onFullWindowChange={setTileFull}
-              subtitlesShown={subtitles.enabled}
-              subtitleBar={(codePill, _controlsVisible, onFullChange) => (
-                <>
-                  <SubtitleBar
-                    subtitles={subtitles}
-                    nameOf={subtitleNameOf}
-                    codePill={codePill}
-                    sendAction={
-                      <LiveSendToChat
-                        code={roomCode}
-                        lines={subtitles.lines}
-                        nameOf={subtitleNameOf}
-                      />
-                    }
-                    onFullChange={onFullChange}
-                    className="mt-2"
-                    onAnswer={answers.enabled ? answers.answerThis : undefined}
-                    scrollToLatest={subtitlePrefs.scrollToLatest}
-                    answerBusy={answers.busy}
-                    answerList={answers.answers}
-                    answerProblem={answers.status}
-                    onOpenSettings={(tab) => {
-                      setSettingsTab(tab);
-                      setSettingsOpen(true);
-                    }}
-                    onCancelAnswer={answers.cancel}
-                    onCopyAnswer={copyAnswerText}
-                    peopleAllowed={subtitlePrefs.subtitleOthers || subtitlePrefs.subtitleMyVoice}
-                    screenAllowed={subtitlePrefs.subtitleOthers || subtitlePrefs.subtitleMySound}
-                  />
-                </>
-              )}
-              owner={
-                hostCode !== null && account.user
-                  ? {
-                      code: hostCode,
-                      selfIdentity: `user:${account.user.id}`,
-                      rooms,
-                      getAccessToken: auth.getAccessToken,
-                    }
-                  : null
-              }
-              onToggleMicrophone={() => void session.toggleMicrophone()}
-              onToggleCamera={() => void session.toggleCamera()}
-              onStartShare={(withAudio) => void session.startShare(withAudio)}
-              onStopShare={() => void session.stopShare()}
-              onWatch={(id) => session.watchShare(id)}
-              onUnwatch={(id) => session.unwatchShare(id)}
-              onLeave={() => void session.leave()}
-              {...(session.quality ? { quality: session.quality } : {})}
-            />
+            <HistoryCodeContext.Provider value={hostCode ? null : historyCode}>
+              <CallView
+                state={state}
+                roomCode={roomCode}
+                participantsOpen={participantsOpen}
+                sidebarTab={shownTab}
+                chat={session.chat}
+                pinnedIds={pinnedIds}
+                onTogglePin={(id) => setPinnedIds((current) => togglePin(current, id))}
+                locked={locked}
+                onFullWindowChange={setTileFull}
+                subtitlesShown={subtitles.enabled}
+                subtitleBar={(codePill, _controlsVisible, onFullChange) => (
+                  <>
+                    <SubtitleBar
+                      subtitles={subtitles}
+                      nameOf={subtitleNameOf}
+                      codePill={codePill}
+                      onFullChange={onFullChange}
+                      className="mt-2"
+                      onAnswer={answers.enabled ? answers.answerThis : undefined}
+                      scrollToLatest={subtitlePrefs.scrollToLatest}
+                      answerBusy={answers.busy}
+                      answerList={answers.answers}
+                      answerProblem={answers.status}
+                      onOpenSettings={(tab) => {
+                        setSettingsTab(tab);
+                        setSettingsOpen(true);
+                      }}
+                      onCancelAnswer={answers.cancel}
+                      onCopyAnswer={copyAnswerText}
+                      peopleAllowed={subtitlePrefs.subtitleOthers || subtitlePrefs.subtitleMyVoice}
+                      screenAllowed={subtitlePrefs.subtitleOthers || subtitlePrefs.subtitleMySound}
+                    />
+                  </>
+                )}
+                owner={
+                  hostCode !== null && account.user
+                    ? {
+                        code: hostCode,
+                        selfIdentity: `user:${account.user.id}`,
+                        rooms,
+                        getAccessToken: auth.getAccessToken,
+                      }
+                    : null
+                }
+                onToggleMicrophone={() => void session.toggleMicrophone()}
+                onToggleCamera={() => void session.toggleCamera()}
+                onStartShare={(withAudio) => void session.startShare(withAudio)}
+                onStopShare={() => void session.stopShare()}
+                onWatch={(id) => session.watchShare(id)}
+                onUnwatch={(id) => session.unwatchShare(id)}
+                onLeave={() => void session.leave()}
+                {...(session.quality ? { quality: session.quality } : {})}
+              />
+            </HistoryCodeContext.Provider>
           ) : dm && account.status === 'signedIn' && account.user ? (
             <MessagingHome
               store={dm}
               myId={account.user.id}
               myName={account.user.displayName}
+              initialView="rooms"
               callsDisabled={connecting}
               rooms={
                 <>
@@ -1019,11 +1047,24 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
             <IncomingCallPrompt
               call={incoming.call}
               inCall={inCall || connecting}
-              onDecline={(c) => incoming.dismiss(c.messageId)}
-              onAccept={(c) => {
+              isHost={inCall && hostCode !== null}
+              onDecline={(c) => {
+                incoming.dismiss(c.messageId);
+                // No busy signal exists in the API: a plain chat text tells the caller instead.
+                if (inCall || connecting) {
+                  sendToCaller(c, 'I am in another call, I will call you back');
+                }
+              }}
+              onAddToCall={(c) => {
+                // No call-invite endpoint for an existing room: the join link goes as a chat text.
+                const link = hostCode ? buildJoinLink(hostCode) : null;
+                incoming.dismiss(c.messageId);
+                if (link) sendToCaller(c, link);
+              }}
+              onAccept={(c, media) => {
                 incoming.dismiss(c.messageId);
                 setSettingsOpen(false);
-                joinInvite(c.roomCode, c.media);
+                joinInvite(c.roomCode, media);
               }}
             />
           )}
@@ -1054,6 +1095,7 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
                         currentCode: inCall ? roomCode : null,
                         onJoin: (code) => void joinOwnRoom(code),
                         onEndedCurrent: () => void session.leave(),
+                        ...(dm ? { dm } : {}),
                       }
                     : null
                 }

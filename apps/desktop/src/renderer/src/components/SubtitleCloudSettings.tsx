@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   SUBTITLE_CLOUD_FREE_CREDIT_USD,
+  type AnswerSettings,
+  type AnswersApi,
   type SubtitleCloudState,
   type SubtitleKeyView,
   type SubtitlesApi,
@@ -20,6 +22,8 @@ import { SubtitleCloudSkeleton } from './skeletons/SettingsSkeletons';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { Dialog } from './ui/Dialog';
 import { GetKeyHelp, KEY_HELP } from './GetKeyHelp';
+import { ROTATE_HINT } from './AnswerKeySettings';
+import { Toggle } from './ui/Toggle';
 
 /** The part of the subtitles bridge this section uses (tests pass a fake). */
 export type SubtitleCloudApi = Pick<
@@ -339,8 +343,11 @@ export function SubtitleCloudSettings({
   api,
   subtitlesRunning,
   localPanel,
+  answers,
 }: {
   api: SubtitleCloudApi;
+  /** Holds the "Rotate keys" switch (saved with the answer settings). */
+  answers?: Pick<AnswersApi, 'getSettings' | 'setSettings'>;
   subtitlesRunning: boolean;
   /** The local model panel, shown inside the "On this PC" card. */
   localPanel?: React.ReactNode;
@@ -349,6 +356,19 @@ export function SubtitleCloudSettings({
   const [failed, setFailed] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const [addingKey, setAddingKey] = useState(false);
+  const [rotation, setRotation] = useState<AnswerSettings | null>(null);
+
+  useEffect(() => {
+    if (!answers) return;
+    let current = true;
+    answers
+      .getSettings()
+      .then((s) => current && setRotation(s))
+      .catch(() => undefined); // the switch just stays hidden
+    return () => {
+      current = false;
+    };
+  }, [answers]);
 
   useEffect(() => {
     let current = true;
@@ -462,6 +482,32 @@ export function SubtitleCloudSettings({
         <p role="alert" className="alert-glass alert-glass-warn px-3 py-2 text-xs">
           This PC cannot store secrets safely, so keys cannot be saved.
         </p>
+      )}
+      {answers && rotation && (
+        <div className="glass rounded-field px-4">
+          <Toggle
+            label="Rotate keys"
+            description={ROTATE_HINT}
+            checked={rotation.rotateKeys.subtitles}
+            onChange={(on) =>
+              void answers
+                .setSettings(
+                  {
+                    ...rotation,
+                    rotateKeys: { ...rotation.rotateKeys, subtitles: on },
+                  },
+                  rotation.enabled,
+                )
+                .then(() =>
+                  setRotation({
+                    ...rotation,
+                    rotateKeys: { ...rotation.rotateKeys, subtitles: on },
+                  }),
+                )
+                .catch(() => setFailed('Could not save the setting. Try again.'))
+            }
+          />
+        </div>
       )}
       <ul
         className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-2"

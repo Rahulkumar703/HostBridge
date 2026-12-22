@@ -3,7 +3,7 @@ import { joinCall, launchClient, mediaStats, ownerCreatesRoom, type Client } fro
 
 // Failure scenarios (M4, AUDIT_FIX_PLAN batch 7). Each test states what the user should see and
 // how the app should recover. A failing test here is a product finding, not a test to weaken.
-const API = 'http://127.0.0.1:8787/**';
+const API = `${process.env['HOSTBRIDGE_E2E_API'] ?? 'http://127.0.0.1:8787'}/**`;
 
 test.describe('failure scenarios', () => {
   let a: Client;

@@ -9,6 +9,8 @@ import {
   nextPollDelay,
   pendingMessage,
   applyCallUpdates,
+  newClientId,
+  type SubtitleCard,
   type AnyConversation,
   type DirectConversation,
   type DmCallMedia,
@@ -19,6 +21,7 @@ import {
   type RoomMessageResponse,
 } from '@hostbridge/shared';
 import { mergeAny, visibleConversations } from './conversations';
+import { loadHidden, saveHidden } from './hiddenMessages';
 import { ApiError } from '../api/apiClient';
 import type { MessagingApi } from '../api/messagingClient';
 
@@ -78,7 +81,15 @@ export interface DmStoreApi {
   loadMessages(id: string): Promise<void>;
   loadOlder(id: string): Promise<void>;
   send(conversation: AnyConversation, text: string): void;
+  /** Like `send`, but resolves true when the server stored it and false when it failed. */
+  sendText(conversation: AnyConversation, text: string): Promise<boolean>;
+  /** Sends a subtitle card to a chat (room or direct). True when it was stored. */
+  sendCard(conversation: AnyConversation, card: SubtitleCard): Promise<boolean>;
   retry(conversation: AnyConversation, clientId: string): void;
+  /** "Delete for me": hides messages on this PC only (remembered per account). */
+  hideMessages(conversationId: string, ids: readonly string[]): void;
+  /** "Delete for everyone": your own text or subtitle message. True when the server did it. */
+  deleteForEveryone(conversation: AnyConversation, messageId: string): Promise<boolean>;
   markRead(id: string, lastReadId: string): void;
   open(peer: DmPeer): Promise<DirectConversation>;
   loadRecentRooms(): Promise<void>;
@@ -123,6 +134,9 @@ export class DmStore implements DmStoreApi {
   private active: string | null = null;
   private cursor = '0';
   private callCursor = '0';
+  /** Delete cursor: undefined until the first sync tells the current one. */
+  private deletedCursor: string | undefined;
+  private hidden = new Set<string>();
   private failures = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private polling = false;
@@ -150,6 +164,7 @@ export class DmStore implements DmStoreApi {
     this.stop();
     this.running = true;
     this.userId = userId;
+    this.hidden = loadHidden(userId);
     const generation = this.generation;
     void this.request((t) => this.deps.api.me(t))
       .then((me) => {
@@ -167,6 +182,8 @@ export class DmStore implements DmStoreApi {
     this.userId = '';
     this.cursor = '0';
     this.callCursor = '0';
+    this.deletedCursor = undefined;
+    this.hidden = new Set();
     this.failures = 0;
     for (const key of Object.keys(this.nextBefore)) delete this.nextBefore[key];
     if (this.timer) clearTimeout(this.timer);
@@ -271,7 +288,9 @@ export class DmStore implements DmStoreApi {
     return error instanceof ApiError && error.status === 0 ? 'unreachable' : 'failed';
   }
 
-  private addMessages(incoming: readonly DmMessage[]): void {
+  private addMessages(all: readonly DmMessage[]): void {
+    const incoming = this.hidden.size === 0 ? all : all.filter((m) => !this.hidden.has(m.id));
+    for (const m of all) if (compareIds(m.id, this.cursor) > 0) this.cursor = m.id;
     if (incoming.length === 0) return;
     const messages = { ...this.state.messages };
     const byConversation = new Map<string, DmMessage[]>();
@@ -280,7 +299,30 @@ export class DmStore implements DmStoreApi {
     }
     for (const [id, list] of byConversation) messages[id] = mergeMessages(messages[id] ?? [], list);
     this.set({ messages });
-    for (const m of incoming) if (compareIds(m.id, this.cursor) > 0) this.cursor = m.id;
+  }
+
+  /**
+   * Messages the sender deleted for everyone. Only ones already on screen change; a chat that is
+   * not loaded gets the tombstone when its page loads. The message cursor is left alone on purpose.
+   */
+  private applyDeleted(deleted: readonly DmMessage[]): void {
+    if (deleted.length === 0) return;
+    const byId = new Map(deleted.map((m) => [m.id, m]));
+    const messages: Record<string, LocalMessage[]> = {};
+    let changed = false;
+    for (const [id, list] of Object.entries(this.state.messages)) {
+      messages[id] = list.map((m) => {
+        const tomb = m.status === undefined ? byId.get(m.id) : undefined;
+        if (!tomb) return m;
+        changed = true;
+        return tomb;
+      });
+    }
+    const conversations = this.state.conversations.map((c) => {
+      const tomb = c.lastMessage ? byId.get(c.lastMessage.id) : undefined;
+      return tomb ? { ...c, lastMessage: tomb } : c;
+    });
+    this.set({ ...(changed ? { messages } : {}), conversations });
   }
 
   async refresh(): Promise<void> {
@@ -307,9 +349,15 @@ export class DmStore implements DmStoreApi {
     try {
       let more = true;
       while (more) {
-        const res = await this.request((t) => this.deps.api.sync(t, this.cursor, this.callCursor));
+        const res = await this.request((t) =>
+          this.deletedCursor === undefined
+            ? this.deps.api.sync(t, this.cursor, this.callCursor)
+            : this.deps.api.sync(t, this.cursor, this.callCursor, this.deletedCursor),
+        );
         if (generation !== this.generation) return;
         this.addMessages(res.messages);
+        this.applyDeleted(res.deletedMessages ?? []);
+        if (res.deletedCursor) this.deletedCursor = res.deletedCursor;
         if (compareIds(res.cursor, this.cursor) > 0) this.cursor = res.cursor;
         this.applyCalls(res.callUpdates ?? []);
         if (res.callCursor && compareIds(res.callCursor, this.callCursor) > 0) {
@@ -389,7 +437,11 @@ export class DmStore implements DmStoreApi {
     }
   }
 
-  private async transmit(conversation: AnyConversation, text: string, clientId: string) {
+  private async transmit(
+    conversation: AnyConversation,
+    text: string,
+    clientId: string,
+  ): Promise<boolean> {
     const generation = this.generation;
     try {
       const sent =
@@ -400,7 +452,7 @@ export class DmStore implements DmStoreApi {
               )
             ).message
           : await this.request((t) => this.deps.api.send(t, conversation.id, text, clientId));
-      if (generation !== this.generation) return;
+      if (generation !== this.generation) return false;
       this.set({
         messages: {
           ...this.state.messages,
@@ -411,18 +463,24 @@ export class DmStore implements DmStoreApi {
         ]),
       });
       if (compareIds(sent.id, this.cursor) > 0) this.cursor = sent.id;
+      return true;
     } catch {
-      if (generation !== this.generation) return;
+      if (generation !== this.generation) return false;
       this.set({
         messages: {
           ...this.state.messages,
           [conversation.id]: markFailed(this.state.messages[conversation.id] ?? [], clientId),
         },
       });
+      return false;
     }
   }
 
   send(conversation: AnyConversation, text: string): void {
+    void this.sendText(conversation, text);
+  }
+
+  sendText(conversation: AnyConversation, text: string): Promise<boolean> {
     const pending = pendingMessage(conversation.id, this.userId, text);
     this.set({
       messages: {
@@ -433,7 +491,35 @@ export class DmStore implements DmStoreApi {
         ),
       },
     });
-    void this.transmit(conversation, text, pending.clientId);
+    return this.transmit(conversation, text, pending.clientId);
+  }
+
+  async sendCard(conversation: AnyConversation, card: SubtitleCard): Promise<boolean> {
+    const clientId = newClientId();
+    const generation = this.generation;
+    try {
+      if (conversation.kind === 'room') {
+        const result = await this.request((t) =>
+          this.deps.api.sendRoomSubtitles(t, conversation.code, clientId, card),
+        );
+        if (generation === this.generation) this.adoptRoomMessage(result);
+      } else {
+        const sent = await this.request((t) =>
+          this.deps.api.sendSubtitles(t, conversation.id, clientId, card),
+        );
+        if (generation !== this.generation) return false;
+        this.addMessages([sent]);
+        this.set({
+          conversations: mergeAny(this.state.conversations, [
+            { ...conversation, lastMessage: sent, lastMessageAt: sent.createdAt },
+          ]),
+        });
+        if (compareIds(sent.id, this.cursor) > 0) this.cursor = sent.id;
+      }
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   retry(conversation: AnyConversation, clientId: string): void {
@@ -446,6 +532,34 @@ export class DmStore implements DmStoreApi {
       },
     });
     void this.transmit(conversation, item.text, clientId);
+  }
+
+  hideMessages(conversationId: string, ids: readonly string[]): void {
+    if (ids.length === 0) return;
+    const drop = new Set(ids);
+    for (const id of ids) this.hidden.add(id);
+    saveHidden(this.userId, this.hidden);
+    const list = this.state.messages[conversationId];
+    if (!list) return;
+    this.set({
+      messages: { ...this.state.messages, [conversationId]: list.filter((m) => !drop.has(m.id)) },
+    });
+  }
+
+  async deleteForEveryone(conversation: AnyConversation, messageId: string): Promise<boolean> {
+    const generation = this.generation;
+    try {
+      const tomb = await this.request((t) =>
+        conversation.kind === 'room'
+          ? this.deps.api.deleteRoomMessage(t, conversation.code, messageId)
+          : this.deps.api.deleteMessage(t, conversation.id, messageId),
+      );
+      if (generation !== this.generation) return false;
+      this.applyDeleted([{ ...tomb, deleted: true }]);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   markRead(id: string, lastReadId: string): void {

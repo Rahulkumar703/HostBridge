@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   createQuestionTracker,
   isQuestion,
+  INCOMPLETE_EXTRA_MS,
   SETTLE_MS,
   type Candidate,
   type Schedule,
@@ -71,19 +72,19 @@ function setup(accept: (t: string) => boolean = () => true) {
 describe('question tracker', () => {
   it('merges lines from one source that arrive within the settle time', () => {
     const { timers, seen, tracker } = setup();
-    tracker.push('remote', 'So tell me');
+    tracker.push('remote', 'So tell me.');
     timers.advance(400);
-    tracker.push('remote', 'about your last project');
+    tracker.push('remote', 'about your last project.');
     timers.advance(SETTLE_MS - 1);
     expect(seen).toEqual([]); // the second line restarted the wait
     timers.advance(1);
-    expect(seen).toEqual([{ source: 'remote', text: 'So tell me about your last project' }]);
+    expect(seen).toEqual([{ source: 'remote', text: 'So tell me. about your last project.' }]);
   });
 
   it('keeps sources apart', () => {
     const { timers, seen, tracker } = setup();
     tracker.push('remote', 'What is a closure?');
-    tracker.push('share', 'Welcome to the demo');
+    tracker.push('share', 'Welcome to the demo.');
     timers.advance(SETTLE_MS);
     expect(seen.map((c) => c.source).sort()).toEqual(['remote', 'share']);
   });
@@ -109,7 +110,7 @@ describe('question tracker', () => {
     expect(timers.count()).toBe(0);
   });
 
-  it('uses real timers by default and waits 600 ms', () => {
+  it('uses real timers by default and waits the normal pause', () => {
     vi.useFakeTimers();
     try {
       const seen: Candidate[] = [];
@@ -118,7 +119,7 @@ describe('question tracker', () => {
         accept: () => true,
       });
       tracker.push('remote', 'Why?');
-      vi.advanceTimersByTime(599);
+      vi.advanceTimersByTime(SETTLE_MS - 1);
       expect(seen).toHaveLength(0);
       vi.advanceTimersByTime(1);
       expect(seen).toHaveLength(1);
@@ -126,5 +127,35 @@ describe('question tracker', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('waits longer when the last words stop mid-sentence, so a thinking pause keeps one question', () => {
+    const { timers, seen, tracker } = setup();
+    tracker.push('remote', 'Can you explain the difference between');
+    timers.advance(SETTLE_MS);
+    expect(seen).toEqual([]); // no full stop: still waiting
+    timers.advance(INCOMPLETE_EXTRA_MS);
+    expect(seen).toHaveLength(1);
+  });
+
+  it('reads the wait again for every line, so a changed setting applies at once', () => {
+    const timers = manualTimers();
+    const seen: Candidate[] = [];
+    let wait = 1000;
+    const tracker = createQuestionTracker({
+      onCandidate: (c) => seen.push(c),
+      accept: () => true,
+      schedule: timers.schedule,
+      settleMs: () => wait,
+    });
+    tracker.push('remote', 'What is DNS?');
+    timers.advance(1000);
+    expect(seen).toHaveLength(1);
+    wait = 4000;
+    tracker.push('remote', 'What is TCP?');
+    timers.advance(3999);
+    expect(seen).toHaveLength(1);
+    timers.advance(1);
+    expect(seen).toHaveLength(2);
   });
 });

@@ -95,6 +95,7 @@ interface SettingsDialogProps {
     currentCode: string | null;
     onJoin(code: string): void;
     onEndedCurrent(): void;
+    dm?: DmStoreApi;
   } | null;
   keymap: {
     value: Keymap;

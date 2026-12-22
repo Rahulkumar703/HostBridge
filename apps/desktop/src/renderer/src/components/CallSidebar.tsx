@@ -53,6 +53,8 @@ interface CallSidebarProps {
   /** Host only: the room controls. The Admin tab exists only when this is given. */
   admin?: ReactNode;
   isOwner: boolean;
+  /** The room code of an owner: turns on "Saved subtitles" in the chat's attach menu. */
+  historyCode?: string;
   /** The room code row, shown at the top of the chat view only. */
   roomCode: ReactNode;
   /** When given, People / Chat tabs show at the top of the panel. */
@@ -72,6 +74,7 @@ export function CallSidebar({
   people,
   admin,
   isOwner,
+  historyCode,
   roomCode,
   onTabChange,
 }: CallSidebarProps) {
@@ -92,7 +95,14 @@ export function CallSidebar({
         </div>
       )}
       {tab === 'chat' ? (
-        <ChatPanel chat={chat} header={roomCode} isOwner={isOwner} />
+        <ChatPanel
+          chat={chat}
+          header={roomCode}
+          isOwner={isOwner}
+          {...(historyCode && window.hostbridge?.history
+            ? { historyCode, history: window.hostbridge.history }
+            : {})}
+        />
       ) : tab === 'admin' && admin ? (
         <div className="-m-1.5 flex min-h-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto p-1.5 [scrollbar-width:none]">
           {admin}

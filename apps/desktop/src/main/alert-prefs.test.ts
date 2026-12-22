@@ -11,17 +11,19 @@ import {
 import { loadAlertPrefs, saveAlertPrefs } from './window-settings-store';
 
 describe('alert prefs', () => {
-  it('are all off by default and for anything invalid', () => {
-    expect(DEFAULT_ALERT_PREFS).toEqual({ popup: false, notifications: false, hiddenCheck: false });
+  it('default to popup on, the rest off, also for anything invalid', () => {
+    expect(DEFAULT_ALERT_PREFS).toEqual({ popup: true, notifications: false, hiddenCheck: false });
     for (const bad of [undefined, null, 'x', 1, [], { popup: 'true' }, { popup: 1 }]) {
       expect(parseAlertPrefs(bad)).toEqual(DEFAULT_ALERT_PREFS);
     }
   });
 
   it('turns the dependent switches off when the popup switch is off', () => {
-    expect(parseAlertPrefs({ popup: false, notifications: true, hiddenCheck: true })).toEqual(
-      DEFAULT_ALERT_PREFS,
-    );
+    expect(parseAlertPrefs({ popup: false, notifications: true, hiddenCheck: true })).toEqual({
+      popup: false,
+      notifications: false,
+      hiddenCheck: false,
+    });
     expect(parseAlertPrefs({ popup: true, notifications: true, hiddenCheck: false })).toEqual({
       popup: true,
       notifications: true,
@@ -47,7 +49,18 @@ describe('alert prefs', () => {
     expect(persist).toHaveBeenCalledTimes(3);
   });
 
-  it('is stored in the settings file; a missing file means all off', async () => {
+  it('keeps a saved popup-off choice off after a restart', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'hb-alerts-'));
+    try {
+      const file = join(dir, 'window-settings.json');
+      await saveAlertPrefs(file, { popup: false, notifications: false, hiddenCheck: false });
+      expect((await loadAlertPrefs(file)).popup).toBe(false);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('is stored in the settings file; a missing file means the defaults', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'hb-alerts-'));
     try {
       const file = join(dir, 'window-settings.json');

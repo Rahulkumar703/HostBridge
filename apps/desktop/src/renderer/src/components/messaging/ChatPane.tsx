@@ -6,14 +6,19 @@ import {
   type AnyConversation,
   type DirectConversation,
   type DmCallMedia,
+  type LocalMessage,
 } from '@hostbridge/shared';
 import { senderName } from '../../messaging/conversations';
-import { useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { DmState, DmStoreApi } from '../../messaging/dmStore';
 import { BackIcon, CameraIcon, PhoneIcon } from '../Icons';
 import { Avatar, AvatarStack } from './Avatar';
 import { Composer } from './Composer';
-import { MessageList } from './MessageList';
+import { DeleteMessagesDialog } from './DeleteMessagesDialog';
+import { ForwardDialog } from './ForwardDialog';
+import { MessageList, type MessageActions } from './MessageList';
+import { SelectionBar } from './SelectionBar';
+import { canDeleteForEveryone, copyableText, forwardBlock } from './messageActions';
 
 interface Props {
   store: DmStoreApi;
@@ -36,6 +41,45 @@ export function ChatPane({ store, state, conversation, myId, myName, ...rest }: 
   const direct = conversation.kind === 'room' ? null : conversation;
   const peer = room ? roomTitle(room) : (direct?.peer.displayName ?? '');
 
+  // Select mode, and the two popups it opens. They belong to this pane, not to the store.
+  const [picking, setPicking] = useState<ReadonlySet<string> | null>(null);
+  const [forwarding, setForwarding] = useState<LocalMessage[] | null>(null);
+  const [removing, setRemoving] = useState<LocalMessage[] | null>(null);
+  const [note, setNote] = useState('');
+  useEffect(() => {
+    setPicking(null);
+    setForwarding(null);
+    setRemoving(null);
+    setNote('');
+  }, [id]);
+
+  const chosen = useMemo(
+    () => (picking && messages ? messages.filter((m) => picking.has(m.id)) : []),
+    [picking, messages],
+  );
+  const toggle = (messageId: string) =>
+    setPicking((current) => {
+      const next = new Set(current);
+      if (!next.delete(messageId)) next.add(messageId);
+      return next;
+    });
+  const actions = useMemo<MessageActions>(
+    () => ({
+      onSelect: (m) => setPicking(new Set([m.id])),
+      onCopy: (m) => {
+        const text = copyableText(m);
+        if (!text) return;
+        window.hostbridge.copySubtitleText(text).then(
+          () => setNote('Copied'),
+          () => setNote('Could not copy'),
+        );
+      },
+      onForward: (m) => setForwarding([m]),
+      onDelete: (m) => setRemoving([m]),
+    }),
+    [],
+  );
+
   useEffect(() => {
     store.setActive(id);
     void store.loadMessages(id);
@@ -52,6 +96,13 @@ export function ChatPane({ store, state, conversation, myId, myName, ...rest }: 
     <section
       aria-label={room ? peer : `Conversation with ${peer}`}
       className="flex min-h-0 min-w-0 flex-1 flex-col"
+      onKeyDown={(event) => {
+        // Escape leaves select mode (a menu or popup that is open took the key first).
+        if (event.key === 'Escape' && picking && !event.defaultPrevented) {
+          event.preventDefault();
+          setPicking(null);
+        }
+      }}
     >
       <header className="flex shrink-0 items-center gap-3 border-b border-line px-3 py-2">
         <button
@@ -113,7 +164,21 @@ export function ChatPane({ store, state, conversation, myId, myName, ...rest }: 
             : 'Something went wrong loading messages. We will try again.'}
         </p>
       )}
+      {picking && (
+        <SelectionBar
+          count={chosen.length}
+          forwardBlock={chosen.map(forwardBlock).find((b) => b !== null) ?? null}
+          onForward={() => setForwarding(chosen)}
+          onDelete={() => setRemoving(chosen)}
+          onCancel={() => setPicking(null)}
+        />
+      )}
+      <p aria-live="polite" className="sr-only">
+        {note}
+      </p>
       <MessageList
+        actions={actions}
+        {...(picking ? { selection: { selected: picking, onToggle: toggle } } : {})}
         messages={messages ?? []}
         myId={myId}
         myName={myName}
@@ -134,6 +199,37 @@ export function ChatPane({ store, state, conversation, myId, myName, ...rest }: 
         {...(room ? { max: CHAT_MAX_TEXT } : {})}
         onSend={(text) => store.send(conversation, text)}
       />
+      {forwarding && (
+        <ForwardDialog
+          store={store}
+          messages={forwarding}
+          onClose={() => setForwarding(null)}
+          onAllSent={() => setPicking(null)}
+        />
+      )}
+      {removing && (
+        <DeleteMessagesDialog
+          count={removing.length}
+          everyoneAllowed={removing.every((m) => canDeleteForEveryone(m, myId))}
+          onClose={() => setRemoving(null)}
+          onForMe={() => {
+            store.hideMessages(
+              id,
+              removing.map((m) => m.id),
+            );
+            setRemoving(null);
+            setPicking(null);
+          }}
+          onForEveryone={async () => {
+            for (const m of removing) {
+              if (!(await store.deleteForEveryone(conversation, m.id))) return false;
+            }
+            setRemoving(null);
+            setPicking(null);
+            return true;
+          }}
+        />
+      )}
     </section>
   );
 }

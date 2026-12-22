@@ -147,3 +147,13 @@ describe('key enabled switches', () => {
     ).toBe(true);
   });
 });
+
+describe('question navigation keys', () => {
+  it('have in-app defaults that do not clash with any other default', () => {
+    expect(DEFAULT_KEYMAP.previousQuestion).toBe('Control+Shift+Up');
+    expect(DEFAULT_KEYMAP.nextQuestion).toBe('Control+Shift+Down');
+    expect(DEFAULT_KEY_ENABLED.previousQuestion && DEFAULT_KEY_ENABLED.nextQuestion).toBe(true);
+    const keys = Object.values(DEFAULT_KEYMAP);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+});

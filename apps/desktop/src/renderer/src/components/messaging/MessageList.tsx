@@ -11,7 +11,9 @@ import {
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useWindowShown } from '../../hooks/useWindowShown';
 import { emojiOnlyLook } from '../emojiOnly';
-import { CameraIcon, PhoneIcon } from '../Icons';
+import { CameraIcon, CheckIcon, CopyIcon, PhoneIcon, SendIcon, TrashIcon } from '../Icons';
+import { ContextMenuHost, type MenuItem } from '../ui/ContextMenu';
+import { copyableText, forwardBlock } from './messageActions';
 import { Avatar } from './Avatar';
 import { SubtitleCardView } from './SubtitleCardView';
 
@@ -63,7 +65,26 @@ function useRingClock(messages: readonly LocalMessage[]): number {
   return now;
 }
 
+/** What the message menu can do; the pane that owns the list decides how. */
+export interface MessageActions {
+  /** Starts select mode with this message chosen. */
+  onSelect(message: LocalMessage): void;
+  onCopy(message: LocalMessage): void;
+  onForward(message: LocalMessage): void;
+  onDelete(message: LocalMessage): void;
+}
+
+/** Select mode: a checkbox per message. */
+export interface Selection {
+  selected: ReadonlySet<string>;
+  onToggle(id: string): void;
+}
+
 interface Props {
+  /** Message menu (right-click, Shift+F10, the "more" button); none means no menu. */
+  actions?: MessageActions;
+  /** Set while selecting. */
+  selection?: Selection;
   /** Newest first, as the store keeps them. */
   messages: readonly LocalMessage[];
   myId: string;
@@ -82,7 +103,7 @@ interface Props {
 }
 
 export function MessageList(props: Props) {
-  const { messages, myId, peerName, hasOlder, callsDisabled } = props;
+  const { messages, myId, peerName, hasOlder, callsDisabled, actions, selection } = props;
   const nameOf = props.nameOf ?? (() => peerName);
   const now = useRingClock(messages);
   const rows = useMemo(() => [...buildRows(messages, new Date())].reverse(), [messages]);
@@ -107,6 +128,40 @@ export function MessageList(props: Props) {
     b !== null &&
     a.senderId === b.senderId &&
     Date.parse(b.createdAt) - Date.parse(a.createdAt) < GROUP_MS;
+
+  const menuFor = (m: LocalMessage): MenuItem[] => {
+    if (!actions) return [];
+    const block = forwardBlock(m);
+    const copy = copyableText(m);
+    return [
+      { id: 'select', label: 'Select', icon: <CheckIcon />, onSelect: () => actions.onSelect(m) },
+      {
+        id: 'copy',
+        label: 'Copy',
+        icon: <CopyIcon />,
+        disabled: !copy,
+        reason: 'Nothing to copy.',
+        onSelect: () => actions.onCopy(m),
+      },
+      {
+        id: 'forward',
+        label: 'Forward',
+        icon: <SendIcon />,
+        disabled: block !== null,
+        ...(block ? { reason: block } : {}),
+        onSelect: () => actions.onForward(m),
+      },
+      {
+        id: 'delete',
+        label: 'Delete',
+        icon: <TrashIcon />,
+        tone: 'danger',
+        disabled: m.status !== undefined,
+        reason: 'Wait until it is sent.',
+        onSelect: () => actions.onDelete(m),
+      },
+    ];
+  };
 
   return (
     <div
@@ -149,12 +204,36 @@ export function MessageList(props: Props) {
         const who = nameOf(m.senderId);
         const tail = last ? (mine ? 'rounded-br-sm' : 'rounded-bl-sm') : '';
         const look = emojiOnlyLook(m.text);
+        const picking = selection !== undefined;
+        const picked = picking && selection.selected.has(m.id);
         return (
-          <div
+          <ContextMenuHost
             key={row.key}
             data-side={mine ? 'mine' : 'theirs'}
-            className={`flex items-end gap-2 ${mine ? 'justify-end' : 'justify-start'} ${grouped ? 'mt-0.5' : 'mt-3'}`}
+            label="Message actions"
+            moreLabel={`Actions for message from ${mine ? 'you' : who}, ${clock(m.createdAt)}`}
+            items={menuFor(m)}
+            disabled={!actions || picking}
+            align={mine ? 'end' : 'start'}
+            moreFirst={mine}
+            onRowClick={picking ? () => selection.onToggle(m.id) : undefined}
+            className={`flex items-end gap-2 rounded-card ${mine ? 'justify-end' : 'justify-start'} ${grouped ? 'mt-0.5' : 'mt-3'} ${picked ? 'bg-accent/10' : ''} ${picking ? 'cursor-pointer' : ''}`}
           >
+            {picking && (
+              <button
+                type="button"
+                role="checkbox"
+                aria-checked={picked}
+                aria-label={`Select message from ${mine ? 'you' : who}, ${clock(m.createdAt)}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  selection.onToggle(m.id);
+                }}
+                className={`grid size-5 shrink-0 place-items-center self-center rounded-full border border-line focus-visible:outline-2 focus-visible:outline-accent ${mine ? 'mr-auto' : ''} ${picked ? 'bg-accent text-accent-ink' : ''}`}
+              >
+                {picked && <CheckIcon />}
+              </button>
+            )}
             {!mine && (
               <div className="w-8 shrink-0">
                 {last && (
@@ -176,9 +255,20 @@ export function MessageList(props: Props) {
               </div>
             )}
             <div
-              className={`flex min-w-0 flex-col ${m.kind === 'subtitle' ? 'w-full max-w-md' : 'max-w-[70%]'} ${mine ? 'items-end' : 'items-start'}`}
+              className={`flex min-w-0 flex-col ${m.kind === 'subtitle' && !m.deleted ? 'w-full max-w-md' : 'max-w-[70%]'} ${mine ? 'items-end' : 'items-start'} ${picking ? 'pointer-events-none' : ''}`}
             >
-              {m.kind === 'call_invite' ? (
+              {m.deleted ? (
+                <div
+                  className={`flex items-end gap-x-2 rounded-card border border-line px-3 py-1.5 ${tail}`}
+                >
+                  <p data-testid="message-deleted" className="text-sm text-muted italic">
+                    This message was deleted
+                  </p>
+                  <time dateTime={m.createdAt} className="ml-auto text-[0.7rem] text-muted">
+                    {clock(m.createdAt)}
+                  </time>
+                </div>
+              ) : m.kind === 'call_invite' ? (
                 <InviteCard
                   message={m}
                   mine={mine}
@@ -205,7 +295,7 @@ export function MessageList(props: Props) {
                   </p>
                   <time
                     dateTime={m.createdAt}
-                    className={`ml-auto text-[0.7rem] ${mine && look.count === 0 ? 'text-accent-ink/70' : 'text-muted'}`}
+                    className={`ml-auto text-[0.7rem] ${mine && look.count === 0 ? 'text-accent-ink' : 'text-muted'}`}
                   >
                     {clock(m.createdAt)}
                   </time>
@@ -225,7 +315,7 @@ export function MessageList(props: Props) {
                 </p>
               )}
             </div>
-          </div>
+          </ContextMenuHost>
         );
       })}
     </div>
@@ -259,7 +349,7 @@ function InviteCard({
   const time = clock(message.createdAt);
   const answeredAt = message.call?.answeredAt ?? null;
   const subtitle = callCardSubtitle(time, state, message.call?.durationSeconds);
-  const muted = mine ? 'text-accent-ink/70' : 'text-muted';
+  const muted = mine ? 'text-accent-ink' : 'text-muted';
   const surface = `flex w-full max-w-xs items-center gap-3 rounded-card px-3 py-2 text-left ${tail} ${
     mine ? 'gold-glass text-accent-ink' : 'row-glass'
   }`;

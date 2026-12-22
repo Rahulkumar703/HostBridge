@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CHAT_MAX_TEXT, cleanChatText } from './chat';
+import { CHAT_MAX_TEXT, cleanChatText, cleanMultilineText } from './chat';
 import { roomCodeSchema } from './room-code';
 
 /** Stored direct messages (ADR-0025). Separate from in-call chat (ADR-0015), which is not stored. */
@@ -25,21 +25,36 @@ export const DM_RETENTION_DAYS_DEFAULT = 365;
 
 const uuid = z.string().uuid();
 /** Message ids are 64-bit numbers, sent as decimal strings (JavaScript cannot hold them all). */
-export const dmMessageIdSchema = z.string().regex(/^[0-9]{1,19}$/, 'Invalid message id');
+export const dmMessageIdSchema = z
+  .string()
+  .regex(/^[0-9]{1,19}$/, 'Invalid message id')
+  .refine(
+    (id) => !/^[0-9]{1,19}$/.test(id) || BigInt(id) <= 9_223_372_036_854_775_807n,
+    'Invalid message id',
+  );
 const isoTime = z.string();
 
 /** Subtitles sent into a chat (ADR-0030). */
 export const SUBTITLE_LINES_MAX = 40;
 export const SUBTITLE_SPEAKER_MAX = 40;
-export const SUBTITLE_LINE_TEXT_MAX = 500;
+export const SUBTITLE_LINE_TEXT_MAX = 4000;
 export const SUBTITLE_TOTAL_CHARS_MAX = 8000;
 export const SUBTITLE_TITLE_MAX = 60;
 
 /** One transcript line. `atMs` is the offset from the first line of the card. */
 export const subtitleLineSchema = z.strictObject({
-  speaker: z.string().transform(cleanChatText).pipe(z.string().min(1).max(SUBTITLE_SPEAKER_MAX)),
+  speaker: z
+    .string()
+    .max(SUBTITLE_SPEAKER_MAX * 4)
+    .transform(cleanChatText)
+    .pipe(z.string().min(1).max(SUBTITLE_SPEAKER_MAX)),
   source: z.enum(['microphone', 'screen']).nullable(),
-  text: z.string().transform(cleanChatText).pipe(z.string().min(1).max(SUBTITLE_LINE_TEXT_MAX)),
+  text: z
+    .string()
+    // Cap before cleaning so a huge line is refused cheaply.
+    .max(SUBTITLE_LINE_TEXT_MAX * 2)
+    .transform(cleanMultilineText)
+    .pipe(z.string().min(1).max(SUBTITLE_LINE_TEXT_MAX)),
   atMs: z.number().int().min(0).max(86_400_000),
 });
 export type SubtitleLine = z.infer<typeof subtitleLineSchema>;
@@ -126,6 +141,11 @@ export const dmMessageSchema = z.object({
   call: callOutcomeSchema.nullable().optional(),
   /** Set for kind "subtitle" (then `text` is the preview "Subtitles (N lines)"); null or absent otherwise. */
   subtitle: subtitleCardSchema.nullable().optional(),
+  /**
+   * True after the sender deleted it for everyone: `text` and `subtitle` are then null. Absent
+   * means false (old payloads, and clients that build messages by hand).
+   */
+  deleted: z.boolean().optional(),
 });
 export type DmMessage = z.infer<typeof dmMessageSchema>;
 
@@ -259,6 +279,8 @@ export const syncQuerySchema = z.strictObject({
   after: dmMessageIdSchema.default('0'),
   /** Highest call-update cursor the app has. */
   callAfter: dmMessageIdSchema.optional(),
+  /** Highest delete revision the app has (messages deleted for everyone after it come back). */
+  deletedAfter: dmMessageIdSchema.optional(),
   wait: z.coerce.number().int().min(0).max(DM_SYNC_WAIT_MAX_SECONDS).default(0),
 });
 export type SyncQuery = z.infer<typeof syncQuerySchema>;
@@ -274,6 +296,10 @@ export const syncResponseSchema = z.object({
     .optional(),
   /** Pass as `callAfter` next time. */
   callCursor: dmMessageIdSchema.optional(),
+  /** Messages deleted for everyone after `deletedAfter`, as tombstones (`deleted: true`). */
+  deletedMessages: z.array(dmMessageSchema).max(DM_SYNC_MAX_MESSAGES).optional(),
+  /** Pass as `deletedAfter` next time. */
+  deletedCursor: dmMessageIdSchema.optional(),
   /** Ids of room chats still open; clients drop other room chats. */
   roomConversationIds: z.array(uuid).optional(),
   /** Pass as `after` next time. */

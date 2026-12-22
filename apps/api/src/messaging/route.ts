@@ -23,6 +23,7 @@ import {
   userSearchQuerySchema,
   userSearchResponseSchema,
   dmMessageSchema,
+  dmMessageIdSchema,
 } from '@hostbridge/shared';
 import { audit } from '../audit';
 import { requireAuth, type AuthVariables } from '../auth/middleware';
@@ -35,12 +36,15 @@ import { errorBody } from '../routes/errors';
 import { createRoom } from '../rooms';
 import { DM_RATE_RULES, userRateLimit } from './rate';
 import { withCalls } from './call-outcome';
-import { sendRoomMessage, sendRoomSubtitles } from './room-chat';
+import { deleteRoomMessage, sendRoomMessage, sendRoomSubtitles } from './room-chat';
 import { forgetSavedRoom, listSavedRooms } from './saved-rooms';
 import {
   callUpdatesAfter,
   conversationSummaries,
   currentCallCursor,
+  currentDeletedCursor,
+  deleteMessage,
+  deletedAfter,
   findMembership,
   findLiveCall,
   findReusableRoom,
@@ -53,6 +57,7 @@ import {
   openRoomConversationIds,
   searchUsers,
   sendMessage,
+  sendSubtitles,
   setDiscoverable,
   resetCallState,
 } from './service';
@@ -197,6 +202,51 @@ export function messagingRoute(
     },
   );
 
+  /** POST /m/conversations/:id/subtitles: a subtitle card in a direct chat (ADR-0030). */
+  route.post(
+    '/conversations/:id/subtitles',
+    limitSubtitleBody,
+    userRateLimit(db, DM_RATE_RULES.ROOM_SUBTITLES),
+    async (c) => {
+      const conversation = await member(c);
+      if (!conversation) return c.json(notFound(), 404);
+      if (conversation.kind !== 'direct') {
+        return c.json(errorBody('forbidden', 'Send room subtitles from the room.'), 403);
+      }
+      const request = sendRoomSubtitlesRequestSchema.safeParse(await readJson(c));
+      if (!request.success) return c.json(invalid(), 400);
+      const result = await sendSubtitles(
+        db,
+        conversation.id,
+        c.get('userId'),
+        request.data.card,
+        request.data.clientId,
+      );
+      if (result.kind === 'conflict') {
+        return c.json(errorBody('conflict', 'That message id was already used.'), 409);
+      }
+      return c.json(dmMessageSchema.parse(result.message), result.created ? 201 : 200);
+    },
+  );
+
+  /** DELETE /m/conversations/:id/messages/:messageId: delete your own message for everyone. */
+  route.delete(
+    '/conversations/:id/messages/:messageId',
+    userRateLimit(db, DM_RATE_RULES.SEND),
+    async (c) => {
+      const conversation = await member(c);
+      if (!conversation) return c.json(notFound(), 404);
+      const messageId = dmMessageIdSchema.safeParse(c.req.param('messageId'));
+      if (!messageId.success) return c.json(invalid(), 400);
+      const result = await deleteMessage(db, conversation, messageId.data, c.get('userId'));
+      if (result.kind === 'not_found') return c.json(notFound(), 404);
+      if (result.kind === 'forbidden') {
+        return c.json(errorBody('forbidden', 'You can only delete your own messages.'), 403);
+      }
+      return c.json(dmMessageSchema.parse(result.message));
+    },
+  );
+
   route.post('/conversations/:id/read', limitBody, async (c) => {
     const conversation = await member(c);
     if (!conversation) return c.json(notFound(), 404);
@@ -295,35 +345,46 @@ export function messagingRoute(
     const query = syncQuerySchema.safeParse(c.req.query());
     if (!query.success) return c.json(invalid(), 400);
     const userId = c.get('userId');
-    const { after, callAfter, wait } = query.data;
+    const { after, callAfter, deletedAfter: deletedAfterRev, wait } = query.data;
     const deadline = Date.now() + wait * 1000;
     const signal = c.req.raw.signal;
 
     // Each check is its own short query: no database connection is held while waiting.
     // A first sync (no callAfter) only learns the current call cursor.
     let callCursor = callAfter ?? (await currentCallCursor(db));
+    // Same for deletes: a first sync starts from now (older pages already carry their tombstones).
+    let deletedCursor = deletedAfterRev ?? (await currentDeletedCursor(db));
     const check = async () => {
       const found = await messagesAfter(db, userId, after);
       const calls =
         callAfter === undefined
           ? { updates: [], cursor: callCursor }
           : await callUpdatesAfter(db, userId, callAfter);
-      return { found, calls };
+      const deletes =
+        deletedAfterRev === undefined
+          ? { messages: [], cursor: deletedCursor }
+          : await deletedAfter(db, userId, deletedAfterRev);
+      return { found, calls, deletes };
     };
-    let { found, calls } = await check();
+    let { found, calls, deletes } = await check();
     while (
       found.messages.length === 0 &&
       calls.updates.length === 0 &&
+      deletes.messages.length === 0 &&
       !signal.aborted &&
       Date.now() < deadline
     ) {
       await sleep(Math.min(SYNC_CHECK_MS, Math.max(0, deadline - Date.now())), signal);
       if (signal.aborted) break;
-      ({ found, calls } = await check());
+      ({ found, calls, deletes } = await check());
     }
     callCursor = calls.cursor;
+    deletedCursor = deletes.cursor;
 
-    const ids = [...new Set(found.messages.map((message) => message.conversationId))];
+    // Conversations with a new or deleted message come back too: their last-message preview may change.
+    const ids = [
+      ...new Set([...found.messages, ...deletes.messages].map((message) => message.conversationId)),
+    ];
     const conversations = await conversationSummaries(db, userId, ids);
     const last = found.messages[found.messages.length - 1];
     return c.json(
@@ -332,6 +393,8 @@ export function messagingRoute(
         conversations,
         callUpdates: calls.updates,
         callCursor,
+        deletedMessages: deletes.messages,
+        deletedCursor,
         roomConversationIds: await openRoomConversationIds(db, userId),
         cursor: last?.id ?? after,
         hasMore: found.hasMore,
@@ -422,6 +485,27 @@ export function messagingRoute(
         }),
         result.created ? 201 : 200,
       );
+    },
+  );
+
+  /** DELETE /m/rooms/:code/messages/:messageId: delete your own message in a room chat. */
+  route.delete(
+    '/rooms/:code/messages/:messageId',
+    userRateLimit(db, DM_RATE_RULES.ROOM_SEND),
+    async (c) => {
+      const code = roomCodeSchema.safeParse(c.req.param('code'));
+      const messageId = dmMessageIdSchema.safeParse(c.req.param('messageId'));
+      if (!code.success || !messageId.success) return c.json(invalid(), 400);
+      const result = await deleteRoomMessage(db, {
+        userId: c.get('userId'),
+        roomCode: code.data,
+        messageId: messageId.data,
+      });
+      if (result.kind === 'not_found') return c.json(notFound(), 404);
+      if (result.kind === 'forbidden') {
+        return c.json(errorBody('forbidden', 'You can only delete your own messages.'), 403);
+      }
+      return c.json(dmMessageSchema.parse(result.message));
     },
   );
 

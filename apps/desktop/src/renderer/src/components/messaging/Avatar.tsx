@@ -1,8 +1,13 @@
 import { memberInitials } from '@hostbridge/shared';
 
 /** A round avatar with the first letter of a name (no images: the CSP allows none). */
-export function Avatar({ name, size = 'md' }: { name: string; size?: 'sm' | 'md' }) {
-  const box = size === 'sm' ? 'h-8 w-8 text-sm' : 'h-10 w-10 text-base';
+export function Avatar({ name, size = 'md' }: { name: string; size?: 'sm' | 'md' | 'lg' }) {
+  const box =
+    size === 'sm'
+      ? 'h-8 w-8 text-sm'
+      : size === 'lg'
+        ? 'h-24 w-24 text-5xl short:h-16 short:w-16 short:text-3xl'
+        : 'h-10 w-10 text-base';
   return (
     <span
       aria-hidden

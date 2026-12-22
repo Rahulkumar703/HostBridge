@@ -12,6 +12,8 @@ function fakeApi(enabled: boolean) {
     mode: 'questions',
     includeShareAudio: true,
     autoAnswer: false,
+    rotateKeys: { gemini: true, groq: true, subtitles: true },
+    waitAfterSpeech: 'normal',
     providerOrder: ['gemini', 'groq'],
   };
   const api = {

@@ -14,7 +14,9 @@ export default async function globalSetup(): Promise<void> {
 
 async function checkLiveKit(): Promise<void> {
   try {
-    const response = await fetch('http://127.0.0.1:7880/');
+    const response = await fetch(
+      `${process.env['HOSTBRIDGE_E2E_LIVEKIT_HTTP'] ?? 'http://127.0.0.1:7880'}/`,
+    );
     if (!response.ok) throw new Error(`status ${response.status}`);
   } catch {
     throw new Error(

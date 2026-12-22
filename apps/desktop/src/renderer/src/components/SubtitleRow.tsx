@@ -34,15 +34,7 @@ export function SubtitleRow({
         {share ? <ScreenIcon /> : <MicIcon />}
       </span>
       <div className="min-w-0 flex-1">
-        {!same && (
-          <p className={`${tone} text-xs leading-tight font-semibold`}>
-            {speaker}
-            <span className="font-normal text-muted">
-              {' '}
-              · {share ? 'shared screen' : 'microphone'}
-            </span>
-          </p>
-        )}
+        {!same && <p className={`${tone} text-xs leading-tight font-semibold`}>{speaker}</p>}
         <p className="px-1 text-base leading-snug break-words text-fg select-text">
           {time !== undefined && <span className="mr-2 text-xs text-muted">{time}</span>}
           {text}

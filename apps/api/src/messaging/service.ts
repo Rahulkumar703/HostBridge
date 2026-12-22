@@ -61,6 +61,22 @@ export function escapeLike(text: string): string {
 }
 
 export function toDmMessage(row: MessageRow): DmMessage {
+  if (row.deletedAt) {
+    // A tombstone: who and when stay, what was said does not.
+    return {
+      id: row.id.toString(),
+      conversationId: row.conversationId,
+      senderId: row.senderId,
+      kind: row.kind === 'subtitle' ? 'subtitle' : 'text',
+      text: null,
+      roomCode: null,
+      callMedia: null,
+      clientId: row.clientId,
+      createdAt: row.createdAt.toISOString(),
+      subtitle: null,
+      deleted: true,
+    };
+  }
   return {
     id: row.id.toString(),
     conversationId: row.conversationId,
@@ -73,6 +89,7 @@ export function toDmMessage(row: MessageRow): DmMessage {
     clientId: row.clientId,
     createdAt: row.createdAt.toISOString(),
     subtitle: row.kind === 'subtitle' ? parseCard(row.subtitle) : null,
+    deleted: false,
   };
 }
 
@@ -653,4 +670,88 @@ export async function openRoomConversationIds(db: Database, userId: string): Pro
       ),
     );
   return rows.map((row) => row.id);
+}
+
+export type DeleteResult =
+  { kind: 'ok'; message: DmMessage } | { kind: 'not_found' } | { kind: 'forbidden' };
+
+/**
+ * Deletes one message for everyone: the row stays as a tombstone (body and subtitle cleared, kind
+ * kept) and gets a new delete revision so syncing apps learn about it. Only the sender may, and
+ * only text and subtitle messages. Deleting again returns the same tombstone.
+ */
+export async function deleteMessage(
+  db: Database,
+  conversation: { id: string; visibleFromId: bigint },
+  messageId: string,
+  userId: string,
+): Promise<DeleteResult> {
+  const id = BigInt(messageId);
+  const [row] = await db
+    .select()
+    .from(dmMessages)
+    .where(
+      and(
+        eq(dmMessages.id, id),
+        eq(dmMessages.conversationId, conversation.id),
+        gt(dmMessages.id, conversation.visibleFromId),
+      ),
+    )
+    .limit(1);
+  if (!row) return { kind: 'not_found' };
+  if (row.senderId !== userId || row.kind === 'call_invite') return { kind: 'forbidden' };
+  if (row.deletedAt) return { kind: 'ok', message: toDmMessage(row) };
+  const [updated] = await db
+    .update(dmMessages)
+    .set({
+      body: null,
+      subtitle: null,
+      deletedAt: sql`now()`,
+      deletedRev: sql`nextval('dm_messages_deleted_rev_seq')`,
+    })
+    .where(and(eq(dmMessages.id, id), isNull(dmMessages.deletedAt)))
+    .returning();
+  if (updated) return { kind: 'ok', message: toDmMessage(updated) };
+  // Lost a race with a second delete: the row is a tombstone now.
+  const [again] = await db.select().from(dmMessages).where(eq(dmMessages.id, id)).limit(1);
+  return again ? { kind: 'ok', message: toDmMessage(again) } : { kind: 'not_found' };
+}
+
+/** The highest delete revision now; a first sync starts from here (older pages come as tombstones). */
+export async function currentDeletedCursor(db: Database): Promise<string> {
+  const [row] = await db
+    .select({ value: sql<string>`coalesce(max(${dmMessages.deletedRev}), 0)::text` })
+    .from(dmMessages);
+  return row?.value ?? '0';
+}
+
+/** Tombstones in the account's conversations deleted after `deletedAfter`, oldest delete first. */
+export async function deletedAfter(
+  db: Database,
+  userId: string,
+  after: string,
+): Promise<{ messages: DmMessage[]; cursor: string }> {
+  const rows = await db
+    .select({ message: dmMessages })
+    .from(dmMessages)
+    .innerJoin(
+      dmMembers,
+      and(eq(dmMembers.conversationId, dmMessages.conversationId), eq(dmMembers.userId, userId)),
+    )
+    .innerJoin(dmConversations, eq(dmConversations.id, dmMessages.conversationId))
+    .leftJoin(rooms, eq(rooms.id, dmConversations.roomId))
+    .where(
+      and(
+        gt(dmMessages.deletedRev, BigInt(after)),
+        gt(dmMessages.id, dmMembers.visibleFromId),
+        conversationOpen,
+      ),
+    )
+    .orderBy(asc(dmMessages.deletedRev))
+    .limit(DM_SYNC_MAX_MESSAGES);
+  const last = rows[rows.length - 1]?.message.deletedRev;
+  return {
+    messages: rows.map((row) => toDmMessage(row.message)),
+    cursor: last?.toString() ?? after,
+  };
 }

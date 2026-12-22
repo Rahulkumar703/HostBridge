@@ -3,10 +3,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { SubtitleCard } from '@hostbridge/shared';
 import { SubtitleCardView } from './messaging/SubtitleCardView';
-import { SendToChat } from './SendToChat';
-import { SubtitleSenderContext } from '../messaging/SubtitleSenderContext';
-import type { SubtitleSender } from '../messaging/subtitleSender';
-import type { CardSourceLine } from '../subtitles/subtitleCard';
 
 afterEach(() => {
   cleanup();
@@ -57,65 +53,6 @@ describe('SubtitleCardView', () => {
     const text = (copySubtitleText.mock.calls[0] as unknown as [string])[0];
     expect(text).toContain('Ann: a long sentence number 0');
     expect(await screen.findByText('Copied')).toBeTruthy();
-  });
-});
-
-const lines: CardSourceLine[] = [
-  { speaker: 'Ann', source: 'microphone', text: 'hello there', at: 1000 },
-  { speaker: 'Bo', source: 'screen', text: 'second line', at: 3000 },
-];
-
-function withSender(sender: SubtitleSender | null, code: string | null) {
-  return render(
-    <SubtitleSenderContext.Provider value={sender}>
-      <SendToChat code={code} hasLines getLines={() => lines} />
-    </SubtitleSenderContext.Provider>,
-  );
-}
-
-describe('SendToChat', () => {
-  const sender = (): SubtitleSender => ({
-    isLive: () => true,
-    send: vi.fn(async () => ({ ok: true as const, live: true })),
-  });
-
-  it('is hidden for guests (no sender) and when the room code is unknown', () => {
-    withSender(null, 'ABCDE-FGHJK');
-    expect(screen.queryByRole('button', { name: /send subtitles/i })).toBeNull();
-    cleanup();
-    withSender(sender(), null);
-    expect(screen.queryByRole('button', { name: /send subtitles/i })).toBeNull();
-  });
-
-  it('sends the chosen lines of the room and confirms', async () => {
-    const s = sender();
-    withSender(s, 'ABCDE-FGHJK');
-    fireEvent.click(screen.getByRole('button', { name: 'Send subtitles to the chat' }));
-    fireEvent.click(await screen.findByLabelText(/second line/));
-    fireEvent.click(screen.getByRole('button', { name: /Send to chat/ }));
-    await screen.findByText(/Sent to the chat/);
-    expect(s.send).toHaveBeenCalledTimes(1);
-    const [code, card] = (s.send as ReturnType<typeof vi.fn>).mock.calls[0] as [
-      string,
-      SubtitleCard,
-    ];
-    expect(code).toBe('ABCDE-FGHJK');
-    expect(card.lines.map((l) => l.text)).toEqual(['hello there']);
-  });
-
-  it('shows the friendly message when sending fails', async () => {
-    const s: SubtitleSender = {
-      isLive: () => false,
-      send: vi.fn(async () => ({
-        ok: false as const,
-        message: 'You are sending too fast.',
-        live: false,
-      })),
-    };
-    withSender(s, 'ABCDE-FGHJK');
-    fireEvent.click(screen.getByRole('button', { name: 'Send subtitles to the chat' }));
-    fireEvent.click(await screen.findByRole('button', { name: /Send to chat/ }));
-    expect((await screen.findByRole('alert')).textContent).toMatch(/too fast/);
   });
 });
 

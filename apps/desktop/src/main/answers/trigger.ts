@@ -148,7 +148,9 @@ export const defaultSchedule: Schedule = (ms, fn) => {
   return () => clearTimeout(handle);
 };
 
-export const SETTLE_MS = 600;
+export const SETTLE_MS = 2500;
+/** Extra wait when the last words do not end a sentence (the speaker is probably still thinking). */
+export const INCOMPLETE_EXTRA_MS = 1500;
 const MAX_MERGED_CHARS = 1500;
 
 export interface Candidate {
@@ -162,7 +164,8 @@ export interface QuestionTrackerOptions {
   /** The mode check, for example `isQuestion` or `() => true` for "Every line". */
   accept: (text: string) => boolean;
   schedule?: Schedule;
-  settleMs?: number;
+  /** Quiet time before a source's lines become one candidate; may change while running. */
+  settleMs?: number | (() => number);
 }
 
 export interface QuestionTracker {
@@ -178,7 +181,8 @@ export interface QuestionTracker {
  */
 export function createQuestionTracker(options: QuestionTrackerOptions): QuestionTracker {
   const schedule = options.schedule ?? defaultSchedule;
-  const settleMs = options.settleMs ?? SETTLE_MS;
+  const settleOf = (): number =>
+    typeof options.settleMs === 'function' ? options.settleMs() : (options.settleMs ?? SETTLE_MS);
   const pending = new Map<string, { parts: string[]; cancel: () => void }>();
 
   function settle(source: string): void {
@@ -197,7 +201,9 @@ export function createQuestionTracker(options: QuestionTrackerOptions): Question
       const entry = pending.get(source);
       entry?.cancel();
       const parts = entry ? [...entry.parts, clean] : [clean];
-      pending.set(source, { parts, cancel: schedule(settleMs, () => settle(source)) });
+      // A line that stops mid-sentence waits longer: the question is probably not finished.
+      const wait = settleOf() + (/[.?!？…]["')\s]*$/.test(clean) ? 0 : INCOMPLETE_EXTRA_MS);
+      pending.set(source, { parts, cancel: schedule(wait, () => settle(source)) });
     },
     reset() {
       for (const entry of pending.values()) entry.cancel();

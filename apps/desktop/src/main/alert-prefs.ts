@@ -1,6 +1,8 @@
+import { DEFAULT_ALERT_PREFS as SHARED_DEFAULT_ALERT_PREFS } from '@hostbridge/shared';
+
 /**
- * Call alerts are opt-in (ADR-0029): everything that makes the app visible or active while it is
- * hidden is off until the user turns it on in Settings. Pure logic; no Electron here.
+ * Call alerts (ADR-0029): the incoming-call popup is on by default (user request, 2026-12-21);
+ * notifications and checking while hidden stay off until turned on in Settings. Pure logic.
  */
 
 export interface AlertPrefs {
@@ -12,21 +14,21 @@ export interface AlertPrefs {
   hiddenCheck: boolean;
 }
 
-export const DEFAULT_ALERT_PREFS: AlertPrefs = {
-  popup: false,
-  notifications: false,
-  hiddenCheck: false,
-};
+/** Never saved: the popup is on (ADR-0029 amendment), notifications and hidden check off. */
+export const DEFAULT_ALERT_PREFS: AlertPrefs = { ...SHARED_DEFAULT_ALERT_PREFS };
 
 export const ALERT_IPC = { get: 'alerts:get', set: 'alerts:set' } as const;
 
-/** Only a real `true` turns a switch on; the two dependent switches also need the popup switch. */
+/**
+ * Nothing saved (missing or not an object) gives the defaults. A saved object keeps its own values:
+ * a saved `popup: false` stays off. The two dependent switches only count with the popup on.
+ */
 export function parseAlertPrefs(value: unknown): AlertPrefs {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return { ...DEFAULT_ALERT_PREFS };
   }
   const data = value as Record<string, unknown>;
-  const popup = data['popup'] === true;
+  const popup = typeof data['popup'] === 'boolean' ? data['popup'] : DEFAULT_ALERT_PREFS.popup;
   return {
     popup,
     notifications: popup && data['notifications'] === true,

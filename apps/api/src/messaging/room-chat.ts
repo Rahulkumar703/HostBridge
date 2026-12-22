@@ -4,7 +4,14 @@ import type { Database } from '../db/client';
 import { dmConversations, dmMembers, dmMessages, roomParticipants } from '../db/schema';
 import type { LiveKitGateway } from '../livekit-gateway';
 import { findRoomByCode, isBlocked, isOpen } from '../rooms';
-import { sendMessage, sendSubtitles, toDmMessage } from './service';
+import {
+  deleteMessage,
+  findMembership,
+  sendMessage,
+  sendSubtitles,
+  toDmMessage,
+  type DeleteResult,
+} from './service';
 
 export type RoomSendResult =
   | { kind: 'ok'; conversationId: string; message: DmMessage; created: boolean }
@@ -224,4 +231,23 @@ async function sendInRoom(
       : await sendSubtitles(db, conversationId, userId, payload.card, clientId);
   if (sent.kind === 'conflict') return { kind: 'conflict' };
   return { kind: 'ok', conversationId, message: sent.message, created: sent.created };
+}
+
+/** Deletes the caller's own message in a room's group chat (the room must still be open). */
+export async function deleteRoomMessage(
+  db: Database,
+  input: { userId: string; roomCode: string; messageId: string },
+): Promise<DeleteResult & { conversationId?: string }> {
+  const room = await findRoomByCode(db, input.roomCode);
+  if (!room || !isOpen(room)) return { kind: 'not_found' };
+  const [chat] = await db
+    .select({ id: dmConversations.id })
+    .from(dmConversations)
+    .where(eq(dmConversations.roomId, room.id))
+    .limit(1);
+  if (!chat) return { kind: 'not_found' };
+  const membership = await findMembership(db, chat.id, input.userId);
+  if (!membership) return { kind: 'not_found' };
+  const result = await deleteMessage(db, membership, input.messageId, input.userId);
+  return { ...result, conversationId: chat.id };
 }

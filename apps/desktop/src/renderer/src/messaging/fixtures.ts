@@ -98,6 +98,16 @@ export function fakeApi(): FakeMessagingApi {
       message: msg('11', { conversationId: ROOM_CONV, senderId: ME, text, clientId }),
       stored: true,
     })),
+    sendSubtitles: vi.fn(async (_t: string, c: string, clientId: string, card: SubtitleCard) =>
+      msg('11', {
+        conversationId: c,
+        senderId: ME,
+        kind: 'subtitle',
+        text: `Subtitles (${card.lines.length} lines)`,
+        subtitle: card,
+        clientId,
+      }),
+    ),
     sendRoomSubtitles: vi.fn(
       async (_t: string, _c: string, clientId: string, card: SubtitleCard) => ({
         conversationId: ROOM_CONV,
@@ -111,6 +121,12 @@ export function fakeApi(): FakeMessagingApi {
         }),
         stored: true,
       }),
+    ),
+    deleteMessage: vi.fn(async (_t: string, c: string, id: string) =>
+      msg(id, { conversationId: c, senderId: ME, text: null, deleted: true }),
+    ),
+    deleteRoomMessage: vi.fn(async (_t: string, _c: string, id: string) =>
+      msg(id, { conversationId: ROOM_CONV, senderId: ME, text: null, deleted: true }),
     ),
     sync: vi.fn(async (_t: string, after: string) => ({
       messages: [],

@@ -23,6 +23,8 @@ interface Props {
   store: DmStoreApi;
   myId: string;
   myName: string;
+  /** The screen shown first (the rail switches). Default: direct messages. */
+  initialView?: View;
   /** The rooms screen (create room, join by code, my rooms). */
   rooms: ReactNode;
   callsDisabled: boolean;
@@ -67,7 +69,7 @@ function RailButton({
 export function MessagingHome(props: Props) {
   const { store, myId, myName } = props;
   const state = useSyncExternalStore(store.subscribe, store.getState);
-  const [view, setView] = useState<View>('dm');
+  const [view, setView] = useState<View>(props.initialView ?? 'dm');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [filter, setFilter] = useState('');
   const [openError, setOpenError] = useState<string | null>(null);
@@ -144,7 +146,7 @@ export function MessagingHome(props: Props) {
                 className="field-glass !py-2 !pl-9 text-sm focus-visible:outline-2 focus-visible:outline-accent"
               />
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin]">
+            <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-width:thin]">
               {state.error && (
                 <p role="alert" className="alert-glass mb-2 px-3 py-2 text-sm">
                   {state.error === 'unreachable'

@@ -31,6 +31,10 @@ export const historyEntrySchema = z.object({
   text: z.string().max(HISTORY_LIMITS.maxTextLength),
   /** The question an answer replies to. */
   q: z.string().max(HISTORY_LIMITS.maxTextLength).optional(),
+  /** Id of the question line an answer replies to (the page's line id), so the UI can pair them. */
+  qid: z.number().int().nonnegative().optional(),
+  /** Epoch ms of that question line. */
+  qt: z.number().int().nonnegative().optional(),
   model: z.string().max(100).optional(),
 });
 export type HistoryEntry = z.infer<typeof historyEntrySchema>;

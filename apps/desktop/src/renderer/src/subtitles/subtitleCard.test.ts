@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SUBTITLE_LINES_MAX, SUBTITLE_TOTAL_CHARS_MAX } from '@hostbridge/shared';
-import {
-  buildCard,
-  cardCopyText,
-  formatOffset,
-  linesFromHistory,
-  type CardSourceLine,
-} from './subtitleCard';
+import { buildCard, cardCopyText, formatOffset, type CardSourceLine } from './subtitleCard';
 
 const line = (i: number, text = `line ${i}`): CardSourceLine => ({
   speaker: 'Ann',
@@ -40,10 +34,20 @@ describe('buildCard', () => {
   });
 
   it('splits a text longer than one card line instead of cutting it', () => {
-    const text = `${'word '.repeat(150)}end`;
+    const text = `${'word '.repeat(1000)}end`;
     const built = buildCard([line(0, text)]);
     expect(built?.card.lines.length).toBeGreaterThan(1);
     expect(built?.card.lines.map((l) => l.text).join(' ')).toBe(text);
+  });
+
+  it('keeps one answer as one line with its line breaks (tables need them)', () => {
+    const md =
+      'Hooks:\n\n| Hook | Use |\n|---|---|\n| ngOnInit | Fetch |\n\nIn our project we used it.'.repeat(
+        8,
+      );
+    const built = buildCard([{ ...line(0, md), speaker: 'Answer', source: null }]);
+    expect(built?.card.lines).toHaveLength(1);
+    expect(built?.card.lines[0]?.text).toContain('| Hook | Use |\n|---|---|');
   });
 
   it('returns null for nothing', () => {
@@ -53,14 +57,6 @@ describe('buildCard', () => {
 });
 
 describe('helpers', () => {
-  it('maps history lines and skips answers', () => {
-    const lines = linesFromHistory([
-      { t: 5, kind: 'line', who: 'Bo', src: 'share', text: 'hi' },
-      { t: 6, kind: 'answer', who: 'AI', src: 'mic', text: 'a' },
-    ]);
-    expect(lines).toEqual([{ speaker: 'Bo', source: 'screen', text: 'hi', at: 5 }]);
-  });
-
   it('formats offsets', () => {
     expect(formatOffset(32_000)).toBe('0:32');
     expect(formatOffset(3_789_000)).toBe('1:03:09');

@@ -3,6 +3,11 @@ import type { SubtitleCard } from '@hostbridge/shared';
 import { cardCopyText, formatOffset } from '../../subtitles/subtitleCard';
 import { CaptionsIcon, CheckIcon, CopyIcon } from '../Icons';
 import { SubtitleRow } from '../SubtitleRow';
+import { Markdown } from '../Markdown';
+
+/** Answers travel as lines spoken by "Answer" with no source (a card has no other kind). */
+const isAnswer = (line: { speaker: string; source: string | null }) =>
+  line.speaker === 'Answer' && line.source === null;
 
 /** From this many lines on, the card collapses and offers "Show all". */
 const COLLAPSE_FROM = 4;
@@ -46,7 +51,7 @@ function SubtitleCardViewImpl({
   return (
     <article
       aria-label={`Subtitles, ${count} ${count === 1 ? 'line' : 'lines'}`}
-      className={`w-full min-w-0 rounded-card px-3 py-2 ${mine ? 'gold-glass text-accent-ink' : 'row-glass'}`}
+      className={`w-full min-w-0 rounded-card px-3 py-2 ${mine ? 'row-glass border border-accent/40' : 'row-glass'}`}
     >
       <header className="flex items-center gap-1.5 text-xs font-semibold">
         <span aria-hidden className="[&_svg]:size-4">
@@ -76,6 +81,19 @@ function SubtitleCardViewImpl({
       >
         {card.lines.map((line, i) => {
           const prev = card.lines[i - 1];
+          if (isAnswer(line)) {
+            return (
+              <li key={i} className="my-2 first:mt-0">
+                <div className="answer-glass px-3 py-2">
+                  <p className="text-xs font-semibold text-accent">
+                    Answer
+                    <span className="ml-1.5 font-normal text-muted">{formatOffset(line.atMs)}</span>
+                  </p>
+                  <Markdown text={line.text} />
+                </div>
+              </li>
+            );
+          }
           return (
             <SubtitleRow
               key={i}

@@ -35,10 +35,26 @@ export interface MessagingApi {
   conversations(token: string): Promise<AnyConversation[]>;
   messages(token: string, conversationId: string, before?: string): Promise<MessagePageResponse>;
   send(token: string, conversationId: string, text: string, clientId: string): Promise<DmMessage>;
+  /** Stores a subtitle card in a direct chat (POST /m/conversations/:id/subtitles). */
+  sendSubtitles(
+    token: string,
+    conversationId: string,
+    clientId: string,
+    card: SubtitleCard,
+  ): Promise<DmMessage>;
   markRead(token: string, conversationId: string, lastReadId: string): Promise<void>;
   startCall(token: string, conversationId: string, media: DmCallMedia): Promise<StartCallResponse>;
-  /** `callAfter` is the highest call-update cursor the app has. */
-  sync(token: string, after: string, callAfter?: string): Promise<SyncResponse>;
+  /** `callAfter` is the highest call-update cursor the app has, `deletedAfter` the delete cursor. */
+  sync(
+    token: string,
+    after: string,
+    callAfter?: string,
+    deletedAfter?: string,
+  ): Promise<SyncResponse>;
+  /** Deletes your own message for everyone (DELETE /m/conversations/:id/messages/:messageId). */
+  deleteMessage(token: string, conversationId: string, messageId: string): Promise<DmMessage>;
+  /** The same in a room chat (DELETE /m/rooms/:code/messages/:messageId). */
+  deleteRoomMessage(token: string, code: string, messageId: string): Promise<DmMessage>;
   /** Saved rooms of the signed-in user (GET /m/rooms/recent). */
   recentRooms(token: string): Promise<RecentRoom[]>;
   /** Forgets a saved room (DELETE /m/rooms/recent/:code). */
@@ -109,16 +125,34 @@ export function createMessagingApi(getApiUrl: () => Promise<string>): MessagingA
       ),
     send: (token, id, text, clientId) =>
       call(token, `${conv(id)}/messages`, dmMessageSchema, { text, clientId }),
+    sendSubtitles: (token, id, clientId, card) =>
+      call(token, `${conv(id)}/subtitles`, dmMessageSchema, { clientId, card }),
     markRead: (token, id, lastReadId) => call(token, `${conv(id)}/read`, null, { lastReadId }),
     startCall: (token, id, media) =>
       call(token, `${conv(id)}/calls`, startCallResponseSchema, { media }),
-    sync: (token, after, callAfter) =>
+    sync: (token, after, callAfter, deletedAfter) =>
       call(
         token,
         `/m/sync?after=${encodeURIComponent(after)}${
           callAfter ? `&callAfter=${encodeURIComponent(callAfter)}` : ''
-        }&wait=0`,
+        }${deletedAfter ? `&deletedAfter=${encodeURIComponent(deletedAfter)}` : ''}&wait=0`,
         syncResponseSchema,
+      ),
+    deleteMessage: (token, id, messageId) =>
+      call(
+        token,
+        `${conv(id)}/messages/${encodeURIComponent(messageId)}`,
+        dmMessageSchema,
+        undefined,
+        'DELETE',
+      ),
+    deleteRoomMessage: (token, code, messageId) =>
+      call(
+        token,
+        `/m/rooms/${plainCode(code)}/messages/${encodeURIComponent(messageId)}`,
+        dmMessageSchema,
+        undefined,
+        'DELETE',
       ),
     recentRooms: async (token) =>
       (await call(token, '/m/rooms/recent', recentRoomsResponseSchema)).rooms,

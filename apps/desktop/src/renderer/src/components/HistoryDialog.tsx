@@ -14,16 +14,11 @@ import {
   TrashIcon,
 } from './Icons';
 import type { RoomHistoryApi } from './RoomHistory';
-import { SendToChat } from './SendToChat';
-import { linesFromHistory } from '../subtitles/subtitleCard';
+import { Markdown } from './Markdown';
 
-/** "Tue 8 Dec · 8:29 PM", in the user's locale. */
-export function meetingLabel(start: number): string {
-  const d = new Date(start);
-  const day = d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
-  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  return `${day} · ${time}`;
-}
+import { meetingLabel } from './MeetingPreview';
+
+export { meetingLabel };
 
 function timeText(t: number): string {
   return new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -51,9 +46,7 @@ function Line({ entry, prev }: { entry: HistoryEntry; prev: HistoryEntry | undef
             </time>
           </p>
           {entry.q && <p className="text-xs break-words text-muted">{entry.q}</p>}
-          <p className="text-lg leading-snug break-words whitespace-pre-wrap text-fg">
-            {entry.text}
-          </p>
+          <Markdown text={entry.text} />
           {entry.model && <p className="truncate text-xs text-muted">{entry.model}</p>}
         </article>
       </li>
@@ -71,15 +64,7 @@ function Line({ entry, prev }: { entry: HistoryEntry; prev: HistoryEntry | undef
         {share ? <ScreenIcon /> : <MicIcon />}
       </span>
       <div className="min-w-0 flex-1">
-        {!same && (
-          <p className={`${tone} text-xs leading-tight font-semibold`}>
-            {entry.who}
-            <span className="font-normal text-muted">
-              {' '}
-              · {share ? 'shared screen' : 'microphone'}
-            </span>
-          </p>
-        )}
+        {!same && <p className={`${tone} text-xs leading-tight font-semibold`}>{entry.who}</p>}
         <p className="px-1 text-lg leading-snug break-words text-fg">
           <time dateTime={new Date(entry.t).toISOString()} className="mr-2 text-xs text-muted">
             {timeText(entry.t)}
@@ -187,11 +172,6 @@ export function HistoryDialog({
           >
             <DownloadIcon />
           </IconButton>
-          <SendToChat
-            code={code}
-            hasLines={!!entries?.some((e) => e.kind === 'line')}
-            getLines={() => linesFromHistory(entries ?? [])}
-          />
           <IconButton
             label="Delete this meeting"
             tone="danger"

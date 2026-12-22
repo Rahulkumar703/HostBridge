@@ -24,3 +24,7 @@ Transcripts of other speakers are stored in plaintext in the chat (like all mess
 
 - Clients on old versions ignore unknown kinds poorly: they show kind `subtitle` as text with the preview ("Subtitles (N lines)").
 - Migration `0004_certain_hellion.sql` must run before this API version starts.
+
+## Amendment 2026-12-21: sender code path removed
+
+The "Send to chat" button, `SendSubtitlesDialog`, `SendToChat`, `SubtitleSenderContext`, `subtitleSender` and `linesFromLive` / `linesFromHistory` were removed from the desktop app. The desktop no longer sends `subtitle` cards or the live `hb.subtitlecard.v1` packet. Saved subtitles are shared as ordinary text messages (Q:/A: lines, up to 500 characters, at most 4 messages, ADR-0015 limits) from the chat Attach popup and from Settings > My rooms. Receiving and showing `subtitle` cards (desktop, mobile) and the API endpoint are unchanged. [decision]

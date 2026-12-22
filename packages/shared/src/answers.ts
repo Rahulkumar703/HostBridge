@@ -15,7 +15,25 @@ export const ANSWER_MODES = ['questions', 'every'] as const;
 export const answerModeSchema = z.enum(ANSWER_MODES);
 export type AnswerMode = z.infer<typeof answerModeSchema>;
 
+/** Round-robin over several keys (one switch per key list). In memory only; old files lack it. */
+export const answerRotateKeysSchema = z.object({
+  gemini: z.boolean().default(true),
+  groq: z.boolean().default(true),
+  subtitles: z.boolean().default(true),
+});
+export type AnswerRotateKeys = z.infer<typeof answerRotateKeysSchema>;
+export const DEFAULT_ROTATE_KEYS: AnswerRotateKeys = { gemini: true, groq: true, subtitles: true };
+
+/** How long a pause counts as "finished asking" before an answer starts (fewer split questions). */
+export const ANSWER_WAIT_VALUES = ['short', 'normal', 'long'] as const;
+export const answerWaitSchema = z.enum(ANSWER_WAIT_VALUES);
+export type AnswerWait = z.infer<typeof answerWaitSchema>;
+export const ANSWER_WAIT_MS: Record<AnswerWait, number> = { short: 1500, normal: 2500, long: 4000 };
+
 export const answerSettingsSchema = z.object({
+  /** Wait this long after the speaker stops before answering. Old files lack it. */
+  waitAfterSpeech: answerWaitSchema.default('normal'),
+  rotateKeys: answerRotateKeysSchema.default(DEFAULT_ROTATE_KEYS),
   enabled: z.boolean(),
   mode: answerModeSchema,
   /** Shared-screen sound counts as a source (decision 2). */
@@ -35,6 +53,8 @@ export const DEFAULT_ANSWER_SETTINGS: AnswerSettings = {
   mode: 'questions',
   includeShareAudio: true,
   autoAnswer: false,
+  rotateKeys: DEFAULT_ROTATE_KEYS,
+  waitAfterSpeech: 'normal',
   providerOrder: ['groq', 'gemini'],
 };
 

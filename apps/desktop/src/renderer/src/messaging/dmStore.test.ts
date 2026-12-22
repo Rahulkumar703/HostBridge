@@ -218,3 +218,95 @@ describe('DmStore', () => {
     expect(store.getState().discoverable).toBe(false);
   });
 });
+
+describe('deleting messages', () => {
+  const memory = new Map<string, string>();
+  beforeEach(() => {
+    memory.clear();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => memory.get(k) ?? null,
+      setItem: (k: string, v: string) => void memory.set(k, v),
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('"delete for me" hides the message now, keeps it hidden when it comes again, and remembers it per account', async () => {
+    api.messages.mockResolvedValue({ messages: [msg('5'), msg('4')], nextBefore: null });
+    await started();
+    await store.loadMessages(CONV);
+    store.hideMessages(CONV, ['5']);
+    expect(store.getState().messages[CONV]?.map((m) => m.id)).toEqual(['4']);
+    // The same message arrives again from the server (a reload or a poll): still hidden.
+    await store.loadMessages(CONV);
+    expect(store.getState().messages[CONV]?.map((m) => m.id)).toEqual(['4']);
+    expect(api.deleteMessage).not.toHaveBeenCalled();
+
+    // A new run for the same account still hides it; another account does not.
+    store.stop();
+    store.start(ME);
+    await flush();
+    await store.loadMessages(CONV);
+    expect(store.getState().messages[CONV]?.map((m) => m.id)).toEqual(['4']);
+    store.stop();
+    store.start('99999999-9999-4999-8999-999999999999');
+    await flush();
+    await store.loadMessages(CONV);
+    expect(store.getState().messages[CONV]?.map((m) => m.id)).toEqual(['5', '4']);
+  });
+
+  it('"delete for everyone" calls the API and shows the tombstone', async () => {
+    api.messages.mockResolvedValue({
+      messages: [msg('5', { senderId: ME })],
+      nextBefore: null,
+    });
+    await started();
+    await store.loadMessages(CONV);
+    expect(await store.deleteForEveryone(conv(), '5')).toBe(true);
+    expect(api.deleteMessage).toHaveBeenCalledWith('token', CONV, '5');
+    const m = store.getState().messages[CONV]?.[0];
+    expect(m).toMatchObject({ id: '5', deleted: true, text: null });
+    expect(store.getState().conversations[0]?.lastMessage).toMatchObject({ deleted: true });
+  });
+
+  it('keeps the message when the server refuses', async () => {
+    api.messages.mockResolvedValue({ messages: [msg('5', { senderId: ME })], nextBefore: null });
+    api.deleteMessage.mockRejectedValueOnce(new ApiError(500, null));
+    await started();
+    await store.loadMessages(CONV);
+    expect(await store.deleteForEveryone(conv(), '5')).toBe(false);
+    expect(store.getState().messages[CONV]?.[0]?.deleted).toBeUndefined();
+  });
+
+  it('applies tombstones from sync and passes the delete cursor on the next poll', async () => {
+    api.messages.mockResolvedValue({ messages: [msg('5')], nextBefore: null });
+    await started();
+    await store.loadMessages(CONV);
+    api.sync.mockResolvedValueOnce({
+      messages: [],
+      conversations: [],
+      cursor: '5',
+      hasMore: false,
+      deletedMessages: [msg('5', { text: null, deleted: true })],
+      deletedCursor: '3',
+    });
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(store.getState().messages[CONV]?.[0]).toMatchObject({ deleted: true, text: null });
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(api.sync).toHaveBeenLastCalledWith('token', '5', '0', '3');
+  });
+
+  it('does not let a tombstone of an unloaded chat move the message cursor', async () => {
+    await started();
+    api.sync.mockResolvedValueOnce({
+      messages: [],
+      conversations: [],
+      cursor: '5',
+      hasMore: false,
+      deletedMessages: [msg('900', { text: null, deleted: true })],
+      deletedCursor: '1',
+    });
+    await vi.advanceTimersByTimeAsync(11_000);
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(api.sync).toHaveBeenLastCalledWith('token', '5', '0', '1');
+  });
+});

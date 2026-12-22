@@ -36,6 +36,13 @@
       "when": 1797703437167,
       "tag": "0004_certain_hellion",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797903960981,
+      "tag": "0005_message_tombstones",
+      "breakpoints": true
     }
   ]
 }

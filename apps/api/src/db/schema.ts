@@ -62,6 +62,9 @@ export const refreshSessions = pgTable(
 /** Counter for call outcome changes: sync clients ask for rooms with a higher `call_rev` (ADR-0028). */
 export const roomsCallRevSeq = pgSequence('rooms_call_rev_seq');
 
+/** Counter for "deleted for everyone": sync clients ask for messages with a higher `deleted_rev` (ADR-0026). */
+export const dmMessagesDeletedRevSeq = pgSequence('dm_messages_deleted_rev_seq');
+
 /** Rooms. A room exists only if an account created it. */
 export const rooms = pgTable(
   'rooms',
@@ -260,17 +263,23 @@ export const dmMessages = pgTable(
     /** Chosen by the sender's app; sending it again returns the same message. */
     clientId: uuid('client_id').notNull(),
     createdAt: time('created_at').notNull().defaultNow(),
+    /** Set when the sender deleted it for everyone; body and subtitle are then cleared (a tombstone). */
+    deletedAt: time('deleted_at'),
+    /** Sequence value taken when deleted, so syncing apps can ask "deleted after X" (ids do not change). */
+    deletedRev: bigint('deleted_rev', { mode: 'bigint' }),
   },
   (table) => [
     check('dm_messages_kind', sql`${table.kind} in ('text', 'call_invite', 'subtitle')`),
     check(
       'dm_messages_shape',
-      sql`(${table.kind} = 'text' and ${table.body} is not null and char_length(${table.body}) between 1 and 2000 and ${table.roomCode} is null and ${table.callMedia} is null and ${table.subtitle} is null)
+      sql`${table.deletedAt} is not null
+        or (${table.kind} = 'text' and ${table.body} is not null and char_length(${table.body}) between 1 and 2000 and ${table.roomCode} is null and ${table.callMedia} is null and ${table.subtitle} is null)
         or (${table.kind} = 'call_invite' and ${table.roomCode} is not null and ${table.callMedia} in ('voice', 'video') and (${table.body} is null or char_length(${table.body}) between 1 and 2000) and ${table.subtitle} is null)
         or (${table.kind} = 'subtitle' and ${table.subtitle} is not null and ${table.body} is not null and char_length(${table.body}) between 1 and 2000 and ${table.roomCode} is null and ${table.callMedia} is null)`,
     ),
     unique('dm_messages_sender_client_unique').on(table.senderId, table.clientId),
     index('dm_messages_conversation_idx').on(table.conversationId, table.id),
+    index('dm_messages_deleted_rev_idx').on(table.deletedRev),
   ],
 );
 

@@ -302,6 +302,31 @@ describe('room chat creation and access', () => {
   });
 });
 
+describe('delete in a room chat', () => {
+  it('lets the sender delete for everyone; others and outsiders cannot', async () => {
+    const code = await newRoom(alice);
+    await joinCall(alice, code);
+    await joinCall(bob, code);
+    await joinCall(carol, code);
+    const sent = roomMessageResponseSchema.parse(await (await sendIn(alice, code, 'oops')).json());
+    const path = `/m/rooms/${code}/messages/${sent.message.id}`;
+
+    expect((await call('DELETE', path, bob.headers)).status).toBe(403);
+    expect((await call('DELETE', `/m/rooms/${code}/messages/abc`, alice.headers)).status).toBe(400);
+    const dave = await signUp('dave@example.com', 'Dave Dunn');
+    expect((await call('DELETE', path, dave.headers)).status).toBe(404);
+
+    const res = await call('DELETE', path, alice.headers);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ id: sent.message.id, deleted: true, text: null });
+    expect(await page(bob, sent.conversationId)).toMatchObject([{ deleted: true, text: null }]);
+
+    // After the room ended the chat is gone for everyone.
+    await call('POST', `/rooms/${code}/end`, alice.headers);
+    expect((await call('DELETE', path, alice.headers)).status).toBe(404);
+  });
+});
+
 describe('call from a conversation', () => {
   it('uses the 1:1 for the two members and the room chat once a third joins', async () => {
     const { code, conversationId } = await callFromDm();

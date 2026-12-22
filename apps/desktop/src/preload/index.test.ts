@@ -89,6 +89,7 @@ describe('preload bridge', () => {
           mode: 'questions',
           includeShareAudio: true,
           autoAnswer: false,
+          rotateKeys: { gemini: true, groq: true, subtitles: true },
           providerOrder: ['gemini'],
         },
         false,

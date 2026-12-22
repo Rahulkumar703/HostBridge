@@ -32,6 +32,15 @@ describe('buildPrompt', () => {
     expect(at('PROJECT-TEXT')).toBeGreaterThan(at('RESUME-TEXT'));
   });
 
+  it('asks for spoken first-person Markdown answers and repair of misheard words', () => {
+    const { system } = buildPrompt({ context, history: [], question: 'Q?' });
+    expect(system).toContain('live speech-to-text');
+    expect(system).toContain('silently repair');
+    expect(system).toContain('30 to 40 seconds');
+    expect(system).not.toContain('no markdown');
+    expect(system).toContain('never address a listener');
+  });
+
   it('puts history before the question and the question last', () => {
     const { turns } = buildPrompt({
       context,

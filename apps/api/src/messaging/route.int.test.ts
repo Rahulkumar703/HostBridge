@@ -505,6 +505,94 @@ describe('calls', () => {
   });
 });
 
+describe('delete for everyone', () => {
+  const del = (s: Session, conversationId: string, id: string) =>
+    call('DELETE', `/m/conversations/${conversationId}/messages/${id}`, s.headers);
+
+  it('turns the sender own message into a tombstone; others see it on sync and in pages', async () => {
+    const ab = await open(alice, bob);
+    const sent = dmMessageSchema.parse(await (await send(alice, ab.id, 'secret')).json());
+    const first = syncResponseSchema.parse(
+      await (await call('GET', '/m/sync?after=0', bob.headers)).json(),
+    );
+    const startRev = first.deletedCursor ?? '0';
+
+    const res = await del(alice, ab.id, sent.id);
+    expect(res.status).toBe(200);
+    const tomb = dmMessageSchema.parse(await res.json());
+    expect(tomb).toMatchObject({ id: sent.id, deleted: true, text: null, kind: 'text' });
+    const [row] = await db
+      .select()
+      .from(dmMessages)
+      .where(eq(dmMessages.id, BigInt(sent.id)));
+    expect(row?.body).toBeNull();
+    expect(row?.deletedAt).not.toBeNull();
+    // Deleting again returns the same tombstone.
+    expect((await del(alice, ab.id, sent.id)).status).toBe(200);
+
+    // The id did not change, so the message cursor misses it; the delete cursor does not.
+    const sync = syncResponseSchema.parse(
+      await (
+        await call('GET', `/m/sync?after=${first.cursor}&deletedAfter=${startRev}`, bob.headers)
+      ).json(),
+    );
+    expect(sync.messages).toHaveLength(0);
+    expect(sync.deletedMessages?.map((m) => [m.id, m.deleted, m.text])).toEqual([
+      [sent.id, true, null],
+    ]);
+    expect(sync.conversations.map((c) => c.id)).toEqual([ab.id]);
+    const again = syncResponseSchema.parse(
+      await (
+        await call(
+          'GET',
+          `/m/sync?after=${sync.cursor}&deletedAfter=${sync.deletedCursor ?? '0'}`,
+          bob.headers,
+        )
+      ).json(),
+    );
+    expect(again.deletedMessages).toHaveLength(0);
+
+    const pageRes = messagePageResponseSchema.parse(
+      await (await call('GET', `/m/conversations/${ab.id}/messages`, bob.headers)).json(),
+    );
+    expect(pageRes.messages[0]).toMatchObject({ deleted: true, text: null });
+  });
+
+  it('clears a subtitle card too, and refuses other people, call cards and bad ids', async () => {
+    const ab = await open(alice, bob);
+    const card = {
+      lines: [{ speaker: 'Ann', source: null, text: 'hi', atMs: 0 }],
+      startedAt: new Date().toISOString(),
+    };
+    const cardRes = await call('POST', `/m/conversations/${ab.id}/subtitles`, alice.headers, {
+      clientId: crypto.randomUUID(),
+      card,
+    });
+    const cardMsg = dmMessageSchema.parse(await cardRes.json());
+    const text = dmMessageSchema.parse(await (await send(alice, ab.id, 'mine')).json());
+
+    expect((await del(bob, ab.id, text.id)).status).toBe(403);
+    expect((await del(carol, ab.id, text.id)).status).toBe(404);
+    expect((await del(alice, ab.id, '999999')).status).toBe(404);
+    expect((await del(alice, ab.id, 'abc')).status).toBe(400);
+
+    const gone = dmMessageSchema.parse(await (await del(alice, ab.id, cardMsg.id)).json());
+    expect(gone).toMatchObject({ kind: 'subtitle', deleted: true, subtitle: null, text: null });
+
+    const started = await call('POST', `/m/conversations/${ab.id}/calls`, alice.headers, {
+      media: 'voice',
+    });
+    const invite = startCallResponseSchema.parse(await started.json()).message;
+    expect((await del(alice, ab.id, invite.id)).status).toBe(403);
+  });
+
+  it('shares the send rate limit', async () => {
+    const ab = await open(alice, bob);
+    for (let i = 0; i < 30; i++) await send(alice, ab.id, `m${i}`);
+    expect((await del(alice, ab.id, '1')).status).toBe(429);
+  });
+});
+
 describe('sync', () => {
   it('returns new messages across conversations and a cursor', async () => {
     const ab = await open(alice, bob);

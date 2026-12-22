@@ -21,13 +21,19 @@ import type {
 } from './keymap';
 
 /** IPC channel names, `domain:action`. Every channel needs a schema here before it is used. */
-/** Call alert switches (ADR-0029): all start OFF. */
+/** Call alert switches (ADR-0029): the popup starts on, notifications and hidden check off. */
 export const alertPrefsSchema = z.object({
   popup: z.boolean(),
   notifications: z.boolean(),
   hiddenCheck: z.boolean(),
 });
 export type AlertPrefsValue = z.infer<typeof alertPrefsSchema>;
+/** Defaults for a person who never saved: the call popup is on (ADR-0029 amendment), the rest off. */
+export const DEFAULT_ALERT_PREFS: AlertPrefsValue = {
+  popup: true,
+  notifications: false,
+  hiddenCheck: false,
+};
 
 export const IPC = {
   getAppInfo: 'app:getInfo',

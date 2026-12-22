@@ -117,19 +117,14 @@ describe('SettingsDialog', () => {
   describe('Alerts (opt-in, ADR-0029)', () => {
     const sw = (name: string) => screen.getByRole('switch', { name });
 
-    it('starts with all three switches off, and the two dependent ones unavailable', async () => {
+    it('starts with the popup on and notifications and hidden check off', async () => {
       setup('window');
       await act(async () => undefined);
-      for (const name of [
-        'Incoming call popup',
-        'Desktop notifications',
-        'Check for calls while hidden',
-      ]) {
+      expect(sw('Incoming call popup').getAttribute('aria-checked')).toBe('true');
+      for (const name of ['Desktop notifications', 'Check for calls while hidden']) {
         expect(sw(name).getAttribute('aria-checked')).toBe('false');
+        expect((sw(name) as HTMLButtonElement).disabled).toBe(false);
       }
-      expect((sw('Desktop notifications') as HTMLButtonElement).disabled).toBe(true);
-      expect((sw('Check for calls while hidden') as HTMLButtonElement).disabled).toBe(true);
-      expect(screen.getAllByText('Turn on Incoming call popup first.')).toHaveLength(2);
     });
 
     it('turns on at once, saves through the bridge, and the hidden check hint warns about cost', async () => {

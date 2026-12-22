@@ -48,7 +48,7 @@ test('close chat: the guest cannot send, the owner still can', async () => {
       timeout: 15_000,
     });
     await expect(b.page.getByLabel('Message everyone')).toBeDisabled();
-    await expect(b.page.getByRole('button', { name: 'Add emoji' })).toBeDisabled();
+    await expect(b.page.getByRole('button', { name: 'Attach' })).toBeDisabled();
 
     await a.page.getByRole('button', { name: 'Chat', exact: true }).click();
     await expect(a.page.getByText('Chat is closed for others')).toBeVisible();

@@ -54,8 +54,6 @@ const dm = new DmStore({
 
 dmRef.current = dm;
 
-// Sending subtitles into the room chat (ADR-0030): live packet while connected to that room, plus
-// the stored copy. Only signed-in people are given it (see App).
 const subtitleSender = createSubtitleSender({
   api: messagingApi,
   getAccessToken: auth.getAccessToken,
@@ -63,9 +61,7 @@ const subtitleSender = createSubtitleSender({
   publisherFor: (code) => {
     const connected = session.connectedCode();
     return connected !== null && sameRoomCode(connected, code)
-      ? session.chat.sendSubtitleCard
-        ? session.chat.sendSubtitleCard
-        : null
+      ? (session.chat.sendSubtitleCard ?? null)
       : null;
   },
   adopt: (result) => dm.adoptRoomMessage(result),

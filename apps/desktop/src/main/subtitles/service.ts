@@ -76,6 +76,8 @@ export interface AnswerSink {
 }
 
 export interface SubtitleService {
+  /** Cloud key round-robin on or off; applies at the next session start. */
+  setKeyRotation(on: boolean): void;
   /** Starts (sink) or stops (null) the copy of final lines to main. Nothing is posted while null. */
   setAnswering(sink: AnswerSink | null): void;
   /** Gives the service the main end of the audio port (from the preload). */
@@ -546,6 +548,9 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
   }
 
   return {
+    setKeyRotation(on) {
+      options.keys?.setRotation(on);
+    },
     setAnswering(sink) {
       answerSink = sink;
       worker?.postMessage({ type: 'answering', enabled: sink !== null });

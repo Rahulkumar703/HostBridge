@@ -38,12 +38,12 @@ describe('subtitle card', () => {
     expect(subtitleCardSchema.safeParse(card(Array(SUBTITLE_LINES_MAX).fill(line()))).success).toBe(
       true,
     );
-    expect(subtitleCardSchema.safeParse(card([line('a'.repeat(501))])).success).toBe(false);
+    expect(subtitleCardSchema.safeParse(card([line('a'.repeat(4001))])).success).toBe(false);
     expect(subtitleCardSchema.safeParse(card([line('a', 'b'.repeat(41))])).success).toBe(false);
     expect(subtitleCardSchema.safeParse({ ...card(), title: 'x'.repeat(61) }).success).toBe(false);
     expect(subtitleCardSchema.safeParse(card([{ ...line(), source: 'tv' }])).success).toBe(false);
-    // 20 lines x 500 chars = 10000 > 8000 total
-    expect(subtitleCardSchema.safeParse(card(Array(20).fill(line('a'.repeat(500))))).success).toBe(
+    // 3 lines x 4000 chars = 12000 > 8000 total
+    expect(subtitleCardSchema.safeParse(card(Array(3).fill(line('a'.repeat(4000))))).success).toBe(
       false,
     );
     expect(subtitleCardSchema.safeParse({ ...card(), extra: 1 }).success).toBe(false);

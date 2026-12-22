@@ -1,6 +1,7 @@
 import { DM_TEXT_MAX } from '@hostbridge/shared';
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { EmojiPicker } from '../EmojiPicker';
+import { COMPOSER_BUTTON, COMPOSER_INPUT, COMPOSER_ROW } from '../composerStyles';
 import { SendIcon } from '../Icons';
 
 /** The counter shows from this many characters on. */
@@ -55,9 +56,15 @@ export function Composer({
         event.preventDefault();
         submit();
       }}
-      className="flex shrink-0 items-end gap-2 px-3 pt-2 pb-3"
+      className="flex shrink-0 flex-col gap-1 px-3 pt-2 pb-3"
     >
-      <div className="min-w-0 flex-1">
+      {text.length >= max - 200 && (
+        <p className="px-2 text-right text-xs text-muted">
+          {text.length} / {max}
+        </p>
+      )}
+      <div className={COMPOSER_ROW}>
+        <EmojiPicker onPick={insert} />
         <textarea
           ref={ref}
           value={text}
@@ -67,24 +74,18 @@ export function Composer({
           rows={1}
           aria-label={`Message ${name}`}
           placeholder={`Message ${name}`}
-          className="field-glass max-h-28 min-h-11 resize-none !rounded-field !py-2.5 focus-visible:outline-2 focus-visible:outline-accent"
+          className={COMPOSER_INPUT}
         />
-        {text.length >= max - 200 && (
-          <p className="px-2 pt-1 text-right text-xs text-muted">
-            {text.length} / {max}
-          </p>
-        )}
+        <button
+          type="submit"
+          disabled={!canSend}
+          aria-label="Send message"
+          title="Send message (Enter)"
+          className={`ctl-glass-on ${COMPOSER_BUTTON}`}
+        >
+          <SendIcon />
+        </button>
       </div>
-      <EmojiPicker onPick={insert} />
-      <button
-        type="submit"
-        disabled={!canSend}
-        aria-label="Send message"
-        title="Send message (Enter)"
-        className="ctl-glass-on !h-11 !w-11 shrink-0 focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40 [&_svg]:size-5"
-      >
-        <SendIcon />
-      </button>
     </form>
   );
 }

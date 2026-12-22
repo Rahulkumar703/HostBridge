@@ -58,7 +58,7 @@ describe('recent rooms', () => {
     expiresAt: '2099-01-01T00:00:00.000Z',
   });
 
-  it('lists open rooms with Join and remove, and ended rooms greyed with no Join', async () => {
+  it('shows open rooms as tiles with Join and remove, and hides ended rooms', async () => {
     api.recentRooms.mockResolvedValue([
       recent('ABCDEFGHJK', 'open'),
       recent('KJHGFEDCBA', 'ended'),
@@ -68,20 +68,27 @@ describe('recent rooms', () => {
     await flush();
     const list = screen.getByRole('list', { name: '' });
     const items = within(list).getAllByRole('listitem');
+    expect(items).toHaveLength(1);
     expect(items[0]?.textContent).toContain('ABC-DEFG-HJK');
+    expect(screen.queryByText('KJH-GFED-CBA')).toBeNull();
     expect(
       within(items[0] as HTMLElement).getByRole('button', { name: /^Join room/ }),
     ).toBeTruthy();
-    expect(items[1]?.textContent).toContain('Ended');
-    expect(items[1]?.className).toContain('opacity-60');
-    expect(
-      within(items[1] as HTMLElement).queryByRole('button', { name: /^Join room/ }),
-    ).toBeNull();
 
     fireEvent.click(within(items[0] as HTMLElement).getByRole('button', { name: /^Remove room/ }));
     await flush();
     expect(api.removeRecentRoom).toHaveBeenCalledWith('token', 'ABCDEFGHJK');
     expect(screen.queryByText('ABC-DEFG-HJK')).toBeNull();
+    expect(screen.getByText('No recent rooms')).toBeTruthy();
+  });
+
+  it('shows an empty state when every recent room has ended', async () => {
+    api.recentRooms.mockResolvedValue([recent('KJHGFEDCBA', 'ended')]);
+    await show();
+    fireEvent.click(screen.getByRole('button', { name: 'Rooms' }));
+    await flush();
+    expect(screen.getByText('No recent rooms')).toBeTruthy();
+    expect(screen.queryByRole('listitem')).toBeNull();
   });
 
   it('joins an open recent room with the plain code', async () => {

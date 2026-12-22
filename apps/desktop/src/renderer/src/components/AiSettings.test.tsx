@@ -47,7 +47,7 @@ describe('AI tab', () => {
     });
     expect(await screen.findByRole('radio', { name: /Groq/ })).toBeTruthy();
     expect(screen.getByRole('radio', { name: /Groq/ }).getAttribute('aria-checked')).toBe('true');
-    expect(screen.getByRole('switch', { name: 'Suggest answers' })).toBeTruthy();
+    expect(screen.queryByRole('switch', { name: 'Suggest answers' })).toBeNull();
     expect(screen.getByRole('switch', { name: 'Answer automatically' })).toBeTruthy();
     expect(screen.getByRole('switch', { name: 'Include shared-screen sound' })).toBeTruthy();
     const main = await screen.findByLabelText('Key Main');
@@ -72,33 +72,38 @@ describe('AI tab', () => {
 
   it('turning answers on needs the confirmation; cancel changes nothing', async () => {
     const api = setup();
-    fireEvent.click(await screen.findByRole('switch', { name: 'Suggest answers' }));
+    fireEvent.click(await screen.findByRole('switch', { name: 'Answer automatically' }));
     expect(api.setSettings).not.toHaveBeenCalled();
     const dialog = screen.getByRole('alertdialog', { name: 'Turn on answers?' });
     expect(dialog.textContent).toContain('Audio is never sent');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(api.setSettings).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('switch', { name: 'Suggest answers' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Answer automatically' }));
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Turn on' })));
     expect(api.setSettings).toHaveBeenCalledWith(
-      { ...DEFAULT_ANSWER_SETTINGS, enabled: true },
+      { ...DEFAULT_ANSWER_SETTINGS, enabled: true, autoAnswer: true },
       true,
     );
   });
 
-  it('shows the mode choice only when answering automatically', async () => {
-    const api = setup({}, { autoAnswer: false });
-    const toggle = await screen.findByRole('switch', { name: 'Answer automatically' });
+  it('shows the mode choice only when answering automatically is on', async () => {
+    setup({}, { enabled: false });
+    await screen.findByRole('switch', { name: 'Answer automatically' });
     expect(screen.queryByRole('tablist', { name: 'Answer mode' })).toBeNull();
-    await act(async () => fireEvent.click(toggle));
-    expect(api.setSettings).toHaveBeenCalledWith(
-      expect.objectContaining({ autoAnswer: true }),
-      false,
-    );
     cleanup();
-    setup({}, { autoAnswer: true });
+    setup({}, { enabled: true });
     await screen.findByRole('switch', { name: 'Answer automatically' });
     expect(screen.getByRole('tablist', { name: 'Answer mode' })).toBeTruthy();
+  });
+
+  it('turning the one switch off turns off both answers and automatic answering', async () => {
+    const api = setup({}, { enabled: true, autoAnswer: true });
+    const toggle = await screen.findByRole('switch', { name: 'Answer automatically' });
+    await act(async () => fireEvent.click(toggle));
+    expect(api.setSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ enabled: false, autoAnswer: false }),
+      false,
+    );
   });
 
   it('the + tile opens the add dialog and sends the key once for the chosen provider', async () => {

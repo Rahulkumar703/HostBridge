@@ -44,6 +44,25 @@ export function cleanChatText(text: string): string {
   return out.trim();
 }
 
+/**
+ * Like cleanChatText but keeps line breaks (for subtitle cards that carry Markdown answers): CRLF
+ * becomes LF, other unwanted characters go, three or more line breaks become two, then trims.
+ */
+export function cleanMultilineText(text: string): string {
+  let out = '';
+  for (const char of text.replace(/\r\n?/g, '\n')) {
+    const code = char.codePointAt(0) ?? 0;
+    if (code === 10 || !isUnwanted(code)) out += char;
+  }
+  // Per-line trim keeps this linear (a regex over a long run of spaces can backtrack badly).
+  return out
+    .split('\n')
+    .map((l) => l.trimEnd())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 /** What travels: only a version and the text. The sender comes from LiveKit, never from here. */
 export const chatMessageSchema = z.strictObject({
   v: z.literal(1),

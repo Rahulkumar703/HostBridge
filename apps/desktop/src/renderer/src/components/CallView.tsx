@@ -276,6 +276,7 @@ export function CallView({
         tab={sidebarTab}
         chat={chat}
         isOwner={owner !== null}
+        {...(owner ? { historyCode: owner.code } : {})}
         // The Admin tab exists for the host only; it mounts (and loads) only while it shows.
         admin={
           owner ? (
@@ -340,7 +341,7 @@ export function CallView({
   const rowPad = active && !subtitlesShown && !chromeHidden ? 'pb-24 short:pb-[4.5rem]' : '';
   // Subtitles stretched over the whole call area: the tiles and sidebar are hidden (display:none),
   // not unmounted, so every subscription and the RemoteAudio elements keep running.
-  const rowHide = subsFull && subtitlesShown && !locked ? 'hidden' : '';
+  const rowHide = subsFull && subtitlesShown ? 'hidden' : '';
   // The room code floats in the control bar's row (bottom right). On a narrow window the bar moves
   // left to leave it room, so they never overlap and the code stays in the same row.
   const codeFloating = !participantsOpen && !subtitlesShown && !chromeHidden;
@@ -492,10 +493,10 @@ export function CallView({
             {sidebar}
           </div>
         )}
-        {/* Locked: the subtitle panel is hidden (not unmounted), so subtitles keep running. */}
-        <div className={locked ? 'hidden' : 'contents'}>
+        {/* Locked: the subtitle panel stays visible (and can still go full area); the room code pill goes. */}
+        <div className="contents">
           {subtitleBar?.(
-            !participantsOpen && subtitlesShown
+            !participantsOpen && subtitlesShown && !locked
               ? codePill('shrink-0 gap-1.5 px-2 py-0.5 text-xs [&_.font-mono]:tracking-wide')
               : null,
             active,
