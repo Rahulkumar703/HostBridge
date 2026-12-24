@@ -131,6 +131,29 @@ requirement.md    Original requirements (never edited)
 
 Capture exclusion (`setContentProtection`) is a privacy feature, on by default and switchable. It is not meant to evade exam proctoring, workplace monitoring or anti-cheat systems.
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+- **What is signed:** the Windows installer (`HostBridge-Setup-<version>.exe`) and the program inside it (`HostBridge.exe`), from the GitHub releases of this repository. They are built from this repository's `main` branch by the [Desktop release (signed)](.github/workflows/desktop-release.yml) workflow on GitHub-hosted runners, and nothing built elsewhere is signed. Files from other projects (Electron, sherpa-onnx) are shipped as their authors publish them. How it works: [ADR-0032](docs/architecture/decisions/0032-free-code-signing-signpath.md).
+- **Team:** committers and reviewers: [Rahul Kumar](https://github.com/Rahulkumar703). Approvers (approve every signing request): [Rahul Kumar](https://github.com/Rahulkumar703).
+- **Updates:** the app installs only updates signed by SignPath Foundation (builds from 1.7.3 on; earlier builds were unsigned).
+- **What the app does that you should know:** the app hides its own window from screen capture (on by default, switchable in Settings, Window, Privacy). It can also stay on top of other windows, change its transparency and let clicks pass through it (low-profile window). It never hides other programs, and it never records anything without the indicator that shows when the microphone, camera or screen share is on.
+
+## Privacy
+
+HostBridge sends no telemetry, and crash reports stay on your PC. Data leaves your PC only as described here:
+
+- **Your HostBridge server** (the API and the LiveKit media server, run by you or your group): your account (email, display name, a password hash), rooms, saved direct messages and room chats, and the calls themselves. The media of a call passes through the LiveKit server and is not stored.
+- **AI answers (Gemini, Groq):** only when you add your own key and switch answers on (Settings, AI). Then the subtitle text of the call and the context you enter are sent to the provider you chose.
+- **Cloud subtitles (AssemblyAI):** only when you add your own key and choose cloud subtitles (Settings, Subtitles). Then the call audio is sent to AssemblyAI. Local subtitles stay on your PC.
+- **Downloads:** update checks and installers from this repository's GitHub releases; speech models from GitHub and Hugging Face when you choose to download them.
+- **On your PC:** saved subtitle history is encrypted with Windows' own protection and kept at most 24 hours.
+
+## License
+
+[MIT](LICENSE).
+
 ## Documentation
 
 - **Start here: [`docs/HANDOVER.md`](docs/HANDOVER.md)** (state of the project, how to work, what to do next)

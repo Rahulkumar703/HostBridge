@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SignPath artifact configuration "hostbridge-installer" (ADR-0032). Paste it into the SignPath project.
+  Input: the NSIS installer built from the signed app, uploaded as a zipped GitHub artifact.
+  SignPath cannot open NSIS installers, so only the installer itself is signed (not the uninstaller
+  inside it).
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file path="HostBridge-Setup-*.exe" product-name="HostBridge">
+      <authenticode-sign/>
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

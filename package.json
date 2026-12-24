@@ -1,6 +1,7 @@
 {
   "name": "hostbridge",
   "version": "0.0.0",
+  "license": "MIT",
   "private": true,
   "description": "Windows desktop app for voice, video and multi-person screen sharing",
   "packageManager": "pnpm@12.23.0",
@@ -10,7 +11,7 @@
   "scripts": {
     "setup:env": "node scripts/create-local-env.mjs",
     "host:set": "node scripts/set-host.mjs",
-    "test:scripts": "node --test scripts/set-host.test.mjs",
+    "test:scripts": "node --test scripts/set-host.test.mjs apps/desktop/scripts/update-files.test.mjs apps/desktop/scripts/check-installer.test.mjs",
     "dev:desktop": "pnpm --filter @hostbridge/desktop dev",
     "dev:api": "pnpm --filter @hostbridge/api dev",
     "build": "pnpm -r run build",

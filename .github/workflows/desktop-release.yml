@@ -1,0 +1,192 @@
+# Signed desktop release (ADR-0032): builds the Windows installer from main, has SignPath Foundation
+# sign the app and then the installer, rewrites the update files for the signed installer, and
+# publishes the GitHub release v<version> on the commit it built.
+#
+# Start it by hand: Actions > Desktop release (signed) > Run workflow, on main, with preprod or prod.
+# Each signing request waits for an approver (you) in SignPath; approve within an hour.
+#
+# Needs (repository settings, never in this file):
+#   secret   SIGNPATH_API_TOKEN       SignPath API token of a user who may submit signing requests
+#   variable SIGNPATH_ORGANIZATION_ID SignPath organization id
+#   variable PREPROD_API_URL / PREPROD_LIVEKIT_URL, PROD_API_URL / PROD_LIVEKIT_URL
+#            the server addresses built into the app (ADR-0014, ADR-0020)
+# SignPath project "hostbridge", signing policy "release-signing", artifact configurations
+# "hostbridge-app" and "hostbridge-installer" (.signpath/artifact-configurations/).
+name: Desktop release (signed)
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Which build to release
+        type: choice
+        options: [preprod, prod]
+        default: preprod
+
+permissions:
+  contents: write # create the GitHub release and its tag
+  actions: read # SignPath reads the uploaded artifacts
+
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+
+env:
+  PUBLISHER: SignPath Foundation
+  SIGNPATH_PROJECT: hostbridge
+  SIGNPATH_POLICY: release-signing
+
+jobs:
+  release:
+    # Releases come only from main (.claude/rules/release.md); SignPath also checks the branch.
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest # SignPath requires GitHub-hosted runners for open-source projects
+    timeout-minutes: 180
+    defaults:
+      run:
+        # Steps that run several programs set $PSNativeCommandUseErrorActionPreference, so any failing
+        # program stops the job (GitHub's pwsh only checks the last one).
+        shell: pwsh
+        working-directory: apps/desktop
+    env:
+      MODE: ${{ inputs.mode }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Install pnpm
+        working-directory: .
+        run: npm install -g --allow-scripts=pnpm pnpm@12.23.0
+
+      - name: Install dependencies
+        working-directory: .
+        run: pnpm install --frozen-lockfile
+
+      - name: Checks (type check, lint, unit and script tests)
+        working-directory: .
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          pnpm typecheck
+          pnpm lint
+          pnpm test
+          pnpm test:scripts
+
+      - name: Release settings
+        id: cfg
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($env:MODE -eq 'prod') { $dir = 'release-prod'; $channel = 'latest' }
+          else { $dir = 'release-preprod'; $channel = 'preprod' }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "dir=$dir" >> $env:GITHUB_OUTPUT
+          "channel=$channel" >> $env:GITHUB_OUTPUT
+          "installer=HostBridge-Setup-$version.exe" >> $env:GITHUB_OUTPUT
+
+      # Stage 1: a full installer build. Only its unpacked app is used: electron-builder writes
+      # resources/app-update.yml (with the publisher name) only in an installer build, not with --dir.
+      - name: Build the app (unsigned)
+        env:
+          MAIN_VITE_API_URL: ${{ inputs.mode == 'prod' && vars.PROD_API_URL || vars.PREPROD_API_URL }}
+          MAIN_VITE_LIVEKIT_URL: ${{ inputs.mode == 'prod' && vars.PROD_LIVEKIT_URL || vars.PREPROD_LIVEKIT_URL }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          node scripts/check-build-env.mjs $env:MODE
+          pnpm exec electron-vite build --mode $env:MODE
+          pnpm exec electron-builder --win nsis --publish never `
+            "--config.publish.channel=${{ steps.cfg.outputs.channel }}" `
+            "--config.directories.output=${{ steps.cfg.outputs.dir }}" `
+            "--config.win.signtoolOptions.publisherName=$env:PUBLISHER"
+
+      - name: Upload the app for signing
+        id: upload-app
+        uses: actions/upload-artifact@v7
+        with:
+          name: hostbridge-app-unsigned
+          path: apps/desktop/${{ steps.cfg.outputs.dir }}/win-unpacked
+          if-no-files-found: error
+
+      - name: Sign the app (SignPath, waits for approval)
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ env.SIGNPATH_PROJECT }}
+          signing-policy-slug: ${{ env.SIGNPATH_POLICY }}
+          artifact-configuration-slug: hostbridge-app
+          github-artifact-id: ${{ steps.upload-app.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: apps/desktop/${{ steps.cfg.outputs.dir }}/win-unpacked-signed
+
+      - name: Check the app signature
+        run: |
+          $sig = Get-AuthenticodeSignature "${{ steps.cfg.outputs.dir }}/win-unpacked-signed/HostBridge.exe"
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch "CN=$env:PUBLISHER") {
+            throw "HostBridge.exe is not validly signed by $env:PUBLISHER ($($sig.Status))"
+          }
+
+      # Stage 2: the installer, built from the signed app.
+      - name: Build the installer from the signed app
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          pnpm exec electron-builder --win nsis --publish never `
+            --prepackaged "${{ steps.cfg.outputs.dir }}/win-unpacked-signed" `
+            "--config.publish.channel=${{ steps.cfg.outputs.channel }}" `
+            "--config.directories.output=${{ steps.cfg.outputs.dir }}" `
+            "--config.win.signtoolOptions.publisherName=$env:PUBLISHER"
+          node scripts/check-installer.mjs "${{ steps.cfg.outputs.dir }}/${{ steps.cfg.outputs.installer }}" `
+            "${{ steps.cfg.outputs.channel }}" "$env:PUBLISHER"
+
+      - name: Upload the installer for signing
+        id: upload-installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: hostbridge-installer-unsigned
+          path: apps/desktop/${{ steps.cfg.outputs.dir }}/${{ steps.cfg.outputs.installer }}
+          if-no-files-found: error
+
+      - name: Sign the installer (SignPath, waits for approval)
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ env.SIGNPATH_PROJECT }}
+          signing-policy-slug: ${{ env.SIGNPATH_POLICY }}
+          artifact-configuration-slug: hostbridge-installer
+          github-artifact-id: ${{ steps.upload-installer.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: apps/desktop/${{ steps.cfg.outputs.dir }}/signed
+
+      - name: Use the signed installer and rewrite the update files
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $dir = "${{ steps.cfg.outputs.dir }}"
+          $name = "${{ steps.cfg.outputs.installer }}"
+          Move-Item -Force "$dir/signed/$name" "$dir/$name"
+          $sig = Get-AuthenticodeSignature "$dir/$name"
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch "CN=$env:PUBLISHER") {
+            throw "$name is not validly signed by $env:PUBLISHER ($($sig.Status))"
+          }
+          node scripts/check-installer.mjs "$dir/$name" "${{ steps.cfg.outputs.channel }}" "$env:PUBLISHER"
+          node scripts/update-files.mjs $env:MODE --app-dir "$dir/win-unpacked-signed"
+
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TARGET: ${{ github.sha }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          node scripts/release.mjs $env:MODE --signed
+
+      - name: Check the tag is on the built commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "v${{ steps.cfg.outputs.version }}"
+          $remote = (git ls-remote --tags origin "refs/tags/$tag").Split("`t")[0]
+          if ($remote -ne '${{ github.sha }}') { throw "$tag points at $remote, not ${{ github.sha }}" }
+          "$tag is on ${{ github.sha }}"
