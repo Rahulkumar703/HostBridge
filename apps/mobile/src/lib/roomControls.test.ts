@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   NO_PERMISSIONS,
+  cameToForeground,
   chatNoticeFor,
   endNotice,
   expiryText,
@@ -113,6 +114,15 @@ describe('room tile', () => {
   });
   it('shares the code and the link', () => {
     expect(joinShareText('ABCDEFGHJK')).toContain('hostbridge://join/');
+  });
+});
+
+describe('cameToForeground', () => {
+  it('is true only when the app becomes active again', () => {
+    expect(cameToForeground('background', 'active')).toBe(true);
+    expect(cameToForeground('inactive', 'active')).toBe(true);
+    expect(cameToForeground('active', 'active')).toBe(false);
+    expect(cameToForeground('active', 'background')).toBe(false);
   });
 });
 

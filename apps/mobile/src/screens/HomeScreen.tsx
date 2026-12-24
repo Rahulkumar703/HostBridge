@@ -1,8 +1,14 @@
 import { formatRoomCode, type MyRoom, type RecentRoom } from '@hostbridge/shared';
-import { useCallback, useEffect, useState } from 'react';
-import { Clipboard, ScrollView, Share, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState, Clipboard, ScrollView, Share, Text, View } from 'react-native';
 import { OpenRoomTile } from '../components/OpenRoomTile';
-import { hostActionMessage, patchExtra, roomTileView, type RoomExtra } from '../lib/roomControls';
+import {
+  cameToForeground,
+  hostActionMessage,
+  patchExtra,
+  roomTileView,
+  type RoomExtra,
+} from '../lib/roomControls';
 import { JoinRoomCard } from '../components/JoinRoomCard';
 import { api, ApiFailure } from '../lib/api';
 import { StartFailureNotice } from '../components/StartFailureNotice';
@@ -116,6 +122,18 @@ export function HomeScreen({ onJoin }: { onJoin: (join: JoinRequest) => void }) 
     void loadRooms();
     void loadRecent();
   }, [loadRooms, loadRecent]);
+
+  // Back from the background: the end time may have moved (the owner joined from another
+  // device, ADR-0009), so read the open rooms again. Leaving a call remounts this screen.
+  const appState = useRef<string | null | undefined>(AppState.currentState);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => {
+      const previous = appState.current;
+      appState.current = next;
+      if (cameToForeground(previous, next)) void loadRooms();
+    });
+    return () => sub.remove();
+  }, [loadRooms]);
 
   async function createRoom() {
     setBusy(true);

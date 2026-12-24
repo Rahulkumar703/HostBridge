@@ -5,8 +5,13 @@ import { roomCodeSchema } from './room-code';
 export const ROOM_MAX_PARTICIPANTS = 8;
 export const ROOM_MAX_SHARERS = 3;
 
-/** A room lives at most 24 hours (ADR-0009). */
+/**
+ * A room lives 24 hours from its creation or from the owner's last join, whichever is later
+ * (ADR-0009, amended 2026-12-24).
+ */
 export const ROOM_LIFETIME_SECONDS = 24 * 3600;
+/** However often the owner joins, a room never lives longer than this from its creation. */
+export const ROOM_MAX_LIFETIME_SECONDS = 7 * 24 * 3600;
 /** After the last person leaves, a room stays open this long, then expires. */
 export const ROOM_EMPTY_GRACE_SECONDS = 2 * 3600;
 

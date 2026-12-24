@@ -1,12 +1,8 @@
-import { and, eq, gt, isNull, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { TrackSource, WebhookReceiver } from 'livekit-server-sdk';
-import {
-  ROOM_EMPTY_GRACE_SECONDS,
-  ROOM_LIFETIME_SECONDS,
-  roomCodeSchema,
-} from '@hostbridge/shared';
+import { ROOM_EMPTY_GRACE_SECONDS, roomCodeSchema } from '@hostbridge/shared';
 import { audit } from '../audit';
 import type { AppConfig } from '../config';
 import type { Database } from '../db/client';
@@ -22,6 +18,7 @@ import { closeRoomChats } from '../messaging/retention';
 import type { LiveKitGateway } from '../livekit-gateway';
 import type { Logger } from '../logger';
 import { findRoomByCode, isBlocked, isOpen } from '../rooms';
+import { extendOnJoin } from '../room-expiry';
 import { recordMeetingStart } from '../meeting-start';
 import { enforceShareLimit, withPermissionsLock } from '../screen-share-limit';
 import { errorBody } from './errors';
@@ -139,16 +136,10 @@ export function webhookRoute(
           await livekit.removeParticipant(room.code, identity);
           logger.info({ roomId: room.id }, 'removed a blocked participant on re-join');
         } else {
-          // Someone is in again: undo a shrink caused by a late participant_left, then make sure
-          // the share permission they were given still matches the real number of shares.
-          await db
-            .update(rooms)
-            .set({
-              expiresAt: sql`${rooms.createdAt} + make_interval(secs => ${ROOM_LIFETIME_SECONDS})`,
-            })
-            .where(
-              and(eq(rooms.id, room.id), isNull(rooms.endedAt), gt(rooms.expiresAt, sql`now()`)),
-            );
+          // Someone is in again: undo a shrink caused by a late participant_left, and when it is
+          // the owner, the room lives 24 hours from now (at most 7 days, ADR-0009). Then make
+          // sure the share permission they were given still matches the real number of shares.
+          await extendOnJoin(db, room.id, identity);
           await trackJoin(room.id, identity);
           await enforceWithRetry({ db, logger, livekit }, room, identity);
           // Someone who joins while the owner has the chat closed must not keep data rights

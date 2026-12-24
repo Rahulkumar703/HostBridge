@@ -40,6 +40,7 @@ erDiagram
     timestamptz created_at
     timestamptz expires_at
     timestamptz ended_at
+    timestamptz owner_last_joined_at "null until the owner joins"
   }
   room_participants {
     uuid id PK
@@ -79,7 +80,7 @@ Differences from the original minimum (`users`, `rooms`, `sessions`, requirement
 
 - **users:** email is unique and stored lowercase; display name is required. Password only as an Argon2 hash.
 - **refresh_sessions:** only the **hash** of the token is stored. Each use creates a new row in the same `family_id` and revokes the old one; presenting a revoked token revokes the whole family.
-- **rooms:** `code` is unique. **Proposal (needs your approval):** 10 characters from a 31-symbol alphabet without look-alike characters (about 49 bits), generated with a secure random source. A room expires **24 hours after creation**, or when the owner ends it, or 2 hours after the last participant leaves (whichever first). Codes are stored as text because the owner must be able to show them again; rooms are short-lived, so a leaked database exposes only live rooms (accepted trade-off).
+- **rooms:** `code` is unique. **Proposal (needs your approval):** 10 characters from a 31-symbol alphabet without look-alike characters (about 49 bits), generated with a secure random source. A room expires **24 hours after creation**, or when the owner ends it, or 2 hours after the last participant leaves (whichever first). **Decision (2026-12-24, ADR-0009 addendum):** each time the owner joins, the 24 hours count from that join (`owner_last_joined_at`), never more than 7 days after creation. Codes are stored as text because the owner must be able to show them again; rooms are short-lived, so a leaked database exposes only live rooms (accepted trade-off).
 - **room_participants:** one row per join. `identity` matches the LiveKit identity. A non-null `removed_at` blocks that identity for that room.
 - **audit_events:** events `register`, `login`, `login_failed`, `room_create`, `room_join`, `room_leave`, `participant_remove`, `room_end`. No passwords, tokens or call content. IP is truncated (for example /24) or hashed. Retention period still open (Q-15; recommendation 90 days) with a periodic cleanup job.
 - **rate_limits:** key such as `login:ip:<prefix>`, `join:code:<code>`; fixed windows; old windows deleted by the same cleanup job.

@@ -77,6 +77,8 @@ export const rooms = pgTable(
     createdAt: time('created_at').notNull().defaultNow(),
     expiresAt: time('expires_at').notNull(),
     endedAt: time('ended_at'),
+    /** The owner's last join (LiveKit webhook): the room lives 24 hours from it, at most 7 days (ADR-0009). */
+    ownerLastJoinedAt: time('owner_last_joined_at'),
     /** The owner locked the room: only the owner can get a token (ADR-0009). */
     locked: boolean('locked').notNull().default(false),
     /** The owner closed the chat: only the owner can publish data (ADR-0015). */
