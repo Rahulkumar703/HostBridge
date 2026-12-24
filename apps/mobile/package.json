@@ -1,6 +1,7 @@
 {
   "name": "@hostbridge/mobile",
   "version": "0.3.0",
+  "license": "MIT",
   "private": true,
   "description": "HostBridge mobile app (Android first)",
   "main": "index.ts",

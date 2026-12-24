@@ -2,11 +2,13 @@
 // installed apps can auto-update. It uploads exactly what the updater needs: the installer, its
 // .blockmap and the channel file (preprod.yml or latest.yml). Run from apps/desktop.
 //
-//   node scripts/release.mjs <preprod|prod> [--dry-run] [--force]
+//   node scripts/release.mjs <preprod|prod> [--dry-run] [--force] [--signed]
 //
 // - No build here: run pack:win:<mode> first (the pnpm release:<mode> script does both).
 // - The release is `v<version from package.json>`. It is created when missing; when it exists only the
 //   missing files are added. --force replaces files that already exist.
+// - --signed (the signed GitHub Actions release, ADR-0032) adds the code signing policy that
+//   SignPath requires to the release text.
 // - Needs the GitHub CLI (`gh auth login` once). No token is ever stored in this repo.
 import { spawnSync } from 'node:child_process';
 import {
@@ -25,12 +27,18 @@ import { fileURLToPath } from 'node:url';
 const mode = process.argv[2];
 const dryRun = process.argv.includes('--dry-run');
 const force = process.argv.includes('--force');
+const signed = process.argv.includes('--signed');
 const CHANNELS = {
   preprod: { dir: 'release-preprod', yml: 'preprod.yml' },
   prod: { dir: 'release-prod', yml: 'latest.yml' },
 };
 if (!CHANNELS[mode]) fail('mode must be preprod or prod');
 
+/** Text SignPath Foundation requires on every release page (ADR-0032; README "Code signing policy"). */
+const SIGNING_POLICY = [
+  'Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).',
+  'Code signing policy and privacy: https://github.com/Rahulkumar703/HostBridge#code-signing-policy',
+].join('\n');
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const { dir, yml } = CHANNELS[mode];
 const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
@@ -154,8 +162,12 @@ const result = existing
         '--title',
         `HostBridge ${version}`,
         '--notes',
-        `HostBridge ${version} (${mode}).`,
+        signed
+          ? `HostBridge ${version} (${mode}).\n\n${SIGNING_POLICY}`
+          : `HostBridge ${version} (${mode}).`,
         '--latest',
+        // The workflow passes the commit it built, so the tag lands on that commit (release.md).
+        ...(process.env.RELEASE_TARGET ? ['--target', process.env.RELEASE_TARGET] : []),
       ],
       { stdio: 'inherit' },
     );

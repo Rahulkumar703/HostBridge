@@ -38,6 +38,9 @@ jobs:
       - name: Unit tests
         run: pnpm test
 
+      - name: Script tests (host setup, release update files)
+        run: pnpm test:scripts
+
       - name: Build
         run: pnpm build
 

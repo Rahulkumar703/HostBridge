@@ -30,3 +30,14 @@ Silent auto-download (rejected by you); a hand-made GitHub API updater (more cod
 
 ## Verify later
 A real update from one installed version to the next on a clean PC; behaviour with no network; the restart during and after a call.
+
+## Amendment (2026-12-24): signed releases (ADR-0032, Q-11 answered)
+
+Q-11 is decided: installers are signed for free by SignPath Foundation and built by the GitHub
+Actions workflow `desktop-release.yml`, not on this PC. Builds made by that workflow carry
+`publisherName: SignPath Foundation` in `app-update.yml`, so they install only updates signed by it
+(this closes the risk above). Signing changes the installer, so `scripts/update-files.mjs` rewrites
+the channel file and `.blockmap` afterwards. Builds up to 1.7.2 have no publisher name and accept
+the first signed update. Once a signed release is out, do not publish unsigned builds
+(`pnpm release:<mode>`): signed apps would refuse them.
+

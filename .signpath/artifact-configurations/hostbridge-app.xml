@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SignPath artifact configuration "hostbridge-app" (ADR-0032). Paste it into the SignPath project.
+  Input: the unpacked app (electron-builder win-unpacked), uploaded by the desktop release workflow
+  as a zipped GitHub artifact, so the zip root holds HostBridge.exe. Only our own program is signed;
+  Electron's and sherpa-onnx's files stay as they are (SignPath restricts signing upstream code).
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file path="HostBridge.exe" product-name="HostBridge">
+      <authenticode-sign/>
+    </pe-file>
+  </zip-file>
+</artifact-configuration>
