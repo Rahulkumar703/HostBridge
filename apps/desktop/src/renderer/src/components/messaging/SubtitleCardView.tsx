@@ -1,13 +1,15 @@
 import { memo, useEffect, useId, useRef, useState } from 'react';
 import type { SubtitleCard } from '@hostbridge/shared';
-import { cardCopyText, formatOffset } from '../../subtitles/subtitleCard';
+import {
+  cardCopyText,
+  formatOffset,
+  isAnswerLine,
+  isQuestionLine,
+} from '../../subtitles/subtitleCard';
 import { CaptionsIcon, CheckIcon, CopyIcon } from '../Icons';
 import { SubtitleRow } from '../SubtitleRow';
+import { AnswerQuestion } from '../AnswerQuestion';
 import { Markdown } from '../Markdown';
-
-/** Answers travel as lines spoken by "Answer" with no source (a card has no other kind). */
-const isAnswer = (line: { speaker: string; source: string | null }) =>
-  line.speaker === 'Answer' && line.source === null;
 
 /** From this many lines on, the card collapses and offers "Show all". */
 const COLLAPSE_FROM = 4;
@@ -81,14 +83,19 @@ function SubtitleCardViewImpl({
       >
         {card.lines.map((line, i) => {
           const prev = card.lines[i - 1];
-          if (isAnswer(line)) {
+          const next = card.lines[i + 1];
+          // A question line is drawn inside the answer after it, like the saved-history popup.
+          if (isQuestionLine(line) && next && isAnswerLine(next)) return null;
+          if (isAnswerLine(line)) {
+            const question = prev && isQuestionLine(prev) ? prev.text : null;
             return (
               <li key={i} className="my-2 first:mt-0">
-                <div className="answer-glass px-3 py-2">
+                <div className="answer-glass flex flex-col gap-1 px-3 py-2">
                   <p className="text-xs font-semibold text-accent">
                     Answer
                     <span className="ml-1.5 font-normal text-muted">{formatOffset(line.atMs)}</span>
                   </p>
+                  {question && <AnswerQuestion text={question} />}
                   <Markdown text={line.text} />
                 </div>
               </li>

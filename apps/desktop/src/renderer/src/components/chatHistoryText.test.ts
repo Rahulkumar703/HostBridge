@@ -39,3 +39,12 @@ describe('buildChatMessages', () => {
     expect(out.sent).toBeLessThan(out.total);
   });
 });
+
+describe('buildChatMessages without answers', () => {
+  it('keeps a question that was only saved inside an answer (your own voice)', () => {
+    const own: HistoryEntry[] = [
+      { t: 1, kind: 'answer', who: 'Answer', src: 'mic', text: 'Because.', q: 'Why?' },
+    ];
+    expect(buildChatMessages(own, { includeAnswers: false }).messages).toEqual(['Question: Why?']);
+  });
+});

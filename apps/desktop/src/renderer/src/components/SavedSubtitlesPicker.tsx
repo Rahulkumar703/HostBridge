@@ -9,6 +9,7 @@ import { useSubtitleSender } from '../messaging/SubtitleSenderContext';
 import { buildCard, linesFromHistory } from '../subtitles/subtitleCard';
 import { EmptySubtitlesArt } from './ComposerIcons';
 import { SendIcon } from './Icons';
+import { IncludeAnswersToggle } from './IncludeAnswersToggle';
 import { MeetingPreview } from './MeetingPreview';
 
 export type SavedSubtitlesApi = Pick<HistoryApi, 'sessions' | 'get'>;
@@ -43,7 +44,7 @@ export function SavedSubtitlesPicker({
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
-  const [includeAnswers, setIncludeAnswers] = useState(true);
+  const [includeAnswers, setIncludeAnswers] = useState(false);
   const alive = useRef(true);
   const sender = useSubtitleSender();
 
@@ -139,18 +140,14 @@ export function SavedSubtitlesPicker({
         </>
       )}
       {picked && hasAnswers && (
-        <label className="flex items-center gap-2 text-xs">
-          <input
-            type="checkbox"
-            checked={includeAnswers}
-            disabled={busy}
-            onChange={(event) => {
-              setIncludeAnswers(event.target.checked);
-              setDone(false);
-            }}
-          />
-          Include answers
-        </label>
+        <IncludeAnswersToggle
+          checked={includeAnswers}
+          disabled={busy}
+          onChange={(on) => {
+            setIncludeAnswers(on);
+            setDone(false);
+          }}
+        />
       )}
       {built && (
         <p role="status" className="text-xs text-muted">

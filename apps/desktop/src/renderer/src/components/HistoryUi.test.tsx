@@ -75,10 +75,26 @@ describe('RoomHistory', () => {
     expect(api.get).toHaveBeenCalledWith('ABCDEFGH', 'new');
     await screen.findByText('Hello everyone');
     expect(dialog.querySelector('[data-kind="answer"]')?.textContent).toContain('How to scale?');
+    expect(
+      dialog.querySelector('[data-kind="answer"] [data-testid="answer-question"]')?.textContent,
+    ).toBe('How to scale?');
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'queue' } });
     expect(screen.queryByText('Hello everyone')).toBeNull();
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'zzz' } });
     expect(screen.getByText('No matches.')).toBeTruthy();
+  });
+
+  it('does not repeat a question that was saved as a spoken line', async () => {
+    const api = historyApi([
+      { t: 1, kind: 'line', who: 'Me', src: 'mic', text: 'How to scale?' },
+      { t: 2, kind: 'line', who: 'Me', src: 'mic', text: 'A line with no answer.' },
+      { t: 3, kind: 'answer', who: 'Answer', src: 'mic', text: 'Use a queue', q: 'How to scale?' },
+    ]);
+    api.sessions.mockResolvedValue(meetings);
+    const dialog = await openFirst(api);
+    await screen.findByText('A line with no answer.');
+    expect(screen.getAllByText('How to scale?')).toHaveLength(1);
+    expect(dialog.querySelector('[data-testid="answer-question"]')).toBeNull();
   });
 
   it('copies and exports one meeting, with an unencrypted note', async () => {

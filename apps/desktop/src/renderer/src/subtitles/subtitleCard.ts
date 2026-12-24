@@ -82,24 +82,73 @@ export function buildCard(lines: readonly CardSourceLine[], title?: string): Bui
   return { card: parsed.data, available: flat.length, trimmed: chosen.length < flat.length };
 }
 
-/** Saved history as card lines. Answers become "Answer" lines (question order kept) when asked. */
+/** Speaker of a card line that carries the question of the answer after it (no source). */
+export const QUESTION_SPEAKER = 'Question';
+/** Speaker of a card line that carries an answer (no source). */
+export const ANSWER_SPEAKER = 'Answer';
+
+/** Answers travel as lines spoken by "Answer" with no source (a card has no other kind). */
+export const isAnswerLine = (line: { speaker: string; source: string | null }) =>
+  line.speaker === ANSWER_SPEAKER && line.source === null;
+
+/** The question of the next answer, when it was not saved as a spoken line. */
+export const isQuestionLine = (line: { speaker: string; source: string | null }) =>
+  line.speaker === QUESTION_SPEAKER && line.source === null;
+
+const squash = (text: string) => text.toLowerCase().replace(/\s+/g, ' ').trim();
+
+/**
+ * The answers whose question (`q`) is not among the spoken lines since the previous answer, so it
+ * must be shown with the answer (your own voice when it was not saved, or an older file). Saved
+ * history and subtitle cards both use this, so a question shows once in either.
+ */
+export function answersWithUnspokenQuestion(entries: readonly HistoryEntry[]): Set<HistoryEntry> {
+  const out = new Set<HistoryEntry>();
+  let spoken: string[] = [];
+  for (const e of entries) {
+    if (e.kind === 'line') {
+      spoken.push(e.text);
+      continue;
+    }
+    const question = e.q?.trim() ?? '';
+    if (question && !squash(spoken.join(' ')).includes(squash(question))) out.add(e);
+    spoken = [];
+  }
+  return out;
+}
+
+/**
+ * Saved history as card lines. Answers become "Answer" lines (question order kept) when asked. An
+ * answer's question that is not among the saved lines is what you said, so it is a "Question" line
+ * before the answer, and stays when answers are left out.
+ */
 export function linesFromHistory(
   entries: readonly HistoryEntry[],
   includeAnswers: boolean,
 ): CardSourceLine[] {
-  return entries
-    .filter((e) => e.kind === 'line' || (includeAnswers && e.kind === 'answer'))
-    .map((e) => ({
-      speaker: e.kind === 'answer' ? 'Answer' : e.who,
-      source:
-        e.kind === 'answer'
-          ? null
-          : e.src === 'share'
-            ? ('screen' as const)
-            : ('microphone' as const),
-      text: e.text,
-      at: e.t,
-    }));
+  const unspoken = answersWithUnspokenQuestion(entries);
+  const out: CardSourceLine[] = [];
+  for (const e of entries) {
+    if (e.kind === 'line') {
+      out.push({
+        speaker: e.who,
+        source: e.src === 'share' ? 'screen' : 'microphone',
+        text: e.text,
+        at: e.t,
+      });
+      continue;
+    }
+    if (unspoken.has(e)) {
+      out.push({
+        speaker: QUESTION_SPEAKER,
+        source: null,
+        text: e.q?.trim() ?? '',
+        at: Math.min(e.qt ?? e.t, e.t),
+      });
+    }
+    if (includeAnswers) out.push({ speaker: ANSWER_SPEAKER, source: null, text: e.text, at: e.t });
+  }
+  return out;
 }
 
 /** A stable colour class (0 to 3 for voices, 4 to 7 for shared screens) from the speaker's name. */
