@@ -360,6 +360,7 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
     answers: answers.answers,
     nameOf: subtitleNameOf,
     isOwnVoice,
+    saveOwnVoice: subtitlePrefs.subtitleMyVoice,
   });
   // Tell the others (a tiny notice over the chat data channel) while your subtitles are on,
   // whether AI answers are on too, and whether you save them as history.

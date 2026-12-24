@@ -73,7 +73,7 @@ describe('chat attach popup', () => {
     expect(screen.getByText(/Settings > Subtitles/)).toBeTruthy();
   });
 
-  it('shows saved meetings as tiles with a preview and sends one as Q and A text', async () => {
+  it('shows saved meetings as tiles and sends only what was said by default', async () => {
     const send = vi.fn(async () => undefined);
     const history = { sessions: vi.fn(async () => [meeting]), get: vi.fn(async () => entries) };
     render(<ChatPanel chat={chat(send)} historyCode="ABCDE-FGHJK" history={history} />);
@@ -84,12 +84,15 @@ describe('chat attach popup', () => {
     expect(screen.getByText('Has answers')).toBeTruthy();
     fireEvent.click(tile);
     await screen.findByText(/1 item will be sent in 1 message/);
+    expect(
+      screen.getByRole('switch', { name: 'Include answers' }).getAttribute('aria-checked'),
+    ).toBe('false');
     fireEvent.click(screen.getByRole('button', { name: /Send subtitles/ }));
     await screen.findByText('Sent to the chat.');
-    expect(send).toHaveBeenCalledWith('Q: Why? A: Because.');
+    expect(send).toHaveBeenCalledWith('Ann: Why?');
   });
 
-  it('can leave the answers out and the count updates', async () => {
+  it('adds the answers when Include answers is turned on', async () => {
     const send = vi.fn(async () => undefined);
     const history = { sessions: vi.fn(async () => [meeting]), get: vi.fn(async () => entries) };
     render(<ChatPanel chat={chat(send)} historyCode="ABCDE-FGHJK" history={history} />);
@@ -97,9 +100,9 @@ describe('chat attach popup', () => {
     fireEvent.click(tab('Subtitles'));
     fireEvent.click(await screen.findByRole('button', { name: /1 line · 1 answer/ }));
     await screen.findByText(/1 item will be sent/);
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Include answers' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Include answers' }));
     fireEvent.click(screen.getByRole('button', { name: /Send subtitles/ }));
     await screen.findByText('Sent to the chat.');
-    expect(send).toHaveBeenCalledWith('Ann: Why?');
+    expect(send).toHaveBeenCalledWith('Q: Why? A: Because.');
   });
 });

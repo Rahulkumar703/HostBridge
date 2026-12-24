@@ -24,6 +24,9 @@ interface MyRoomsProps {
   dm?: DmStoreApi;
 }
 
+/** How long after joining a room the list is read again, to show the end time the join moved. */
+export const JOIN_REFRESH_DELAY_MS = 3000;
+
 function expiresText(iso: string): string {
   const minutes = Math.max(0, Math.round((new Date(iso).getTime() - Date.now()) / 60_000));
   if (minutes >= 60) return `Expires in ${Math.round(minutes / 60)} h`;
@@ -62,6 +65,20 @@ export function MyRooms({
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  // The end time moves when the owner joins (ADR-0009): read it again when the window comes
+  // back, and a moment after joining (the media server reports the join a little later).
+  useEffect(() => {
+    const onFocus = () => void refresh();
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [refresh]);
+
+  useEffect(() => {
+    if (!currentCode) return;
+    const timer = setTimeout(() => void refresh(), JOIN_REFRESH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [currentCode, refresh]);
 
   async function end(code: string) {
     setBusy(true);

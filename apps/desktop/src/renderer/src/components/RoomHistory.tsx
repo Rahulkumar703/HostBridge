@@ -5,7 +5,6 @@ import { TrashIcon } from './Icons';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { HistoryDialog } from './HistoryDialog';
 import { MeetingPreview } from './MeetingPreview';
-import { ShareButton, ShareSubtitlesDialog, useShareStore } from './ShareSubtitlesDialog';
 
 export type RoomHistoryApi = Pick<
   HistoryApi,
@@ -20,8 +19,6 @@ export default function RoomHistory({ code, api }: { code: string; api: RoomHist
   const [open, setOpen] = useState<HistorySessionSummary | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [sharing, setSharing] = useState<HistorySessionSummary | null>(null);
-  const shareStore = useShareStore();
 
   const load = useCallback(() => {
     let current = true;
@@ -77,15 +74,14 @@ export default function RoomHistory({ code, api }: { code: string; api: RoomHist
             className="grid max-h-64 gap-1.5 overflow-x-hidden overflow-y-auto"
           >
             {meetings.map((m) => (
-              <li key={m.session} className="flex items-center gap-2">
+              <li key={m.session}>
                 <button
                   type="button"
                   onClick={() => setOpen(m)}
-                  className="row-glass block min-w-0 flex-1 rounded-field px-3 py-2 text-left transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-accent"
+                  className="row-glass block w-full min-w-0 rounded-field px-3 py-2 text-left transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-accent"
                 >
                   <MeetingPreview code={code} meeting={m} api={api} />
                 </button>
-                <ShareButton onClick={() => setSharing(m)} />
               </li>
             ))}
           </ul>
@@ -112,15 +108,6 @@ export default function RoomHistory({ code, api }: { code: string; api: RoomHist
             </ConfirmDialog>
           )}
         </>
-      )}
-      {sharing && shareStore && (
-        <ShareSubtitlesDialog
-          code={code}
-          meeting={sharing}
-          api={api}
-          store={shareStore}
-          onClose={() => setSharing(null)}
-        />
       )}
       {open && (
         <HistoryDialog

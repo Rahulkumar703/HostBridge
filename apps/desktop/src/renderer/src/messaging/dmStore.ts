@@ -141,6 +141,11 @@ export class DmStore implements DmStoreApi {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private polling = false;
   private generation = 0;
+  /**
+   * The Rooms view asked for recent rooms. A start bumps the generation and drops a reply that was
+   * still on its way (the view asks on mount, before the app starts the store), so start asks again.
+   */
+  private wantRecentRooms = false;
   private readonly nextBefore: Record<string, string | null> = {};
 
   constructor(private readonly deps: DmStoreDeps) {}
@@ -174,6 +179,7 @@ export class DmStore implements DmStoreApi {
     void this.refresh().then(() => {
       if (generation === this.generation) this.schedule(0);
     });
+    if (this.wantRecentRooms) void this.loadRecentRooms();
   }
 
   stop(): void {
@@ -576,6 +582,7 @@ export class DmStore implements DmStoreApi {
   }
 
   async loadRecentRooms(): Promise<void> {
+    this.wantRecentRooms = true;
     const generation = this.generation;
     try {
       const rooms = await this.request((t) => this.deps.api.recentRooms(t));

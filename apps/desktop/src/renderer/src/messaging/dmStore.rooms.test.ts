@@ -131,6 +131,15 @@ describe('recent rooms', () => {
     expiresAt: '2026-01-02T00:00:00.000Z',
   });
 
+  it('loads them when the view asked before the store started (the reply is not lost)', async () => {
+    api.recentRooms.mockResolvedValue([room('ABCDEFGHJK', 'open')]);
+    const early = store.loadRecentRooms();
+    await started();
+    await early;
+    await flush();
+    expect(store.getState().recentRooms).toHaveLength(1);
+  });
+
   it('loads them and removes one at once, putting it back when the server refuses', async () => {
     api.recentRooms.mockResolvedValue([room('ABCDEFGHJK', 'open'), room('KJHGFEDCBA', 'ended')]);
     await started();

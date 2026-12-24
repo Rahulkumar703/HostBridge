@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 import type { HistoryEntry, HistorySessionSummary } from '@hostbridge/shared';
 import type { DmStoreApi } from '../messaging/dmStore';
 import { Dialog } from './ui/Dialog';
-import { Toggle } from './ui/Toggle';
+import { IncludeAnswersToggle } from './IncludeAnswersToggle';
 import {
   ChatTargetPicker,
   sendSummary,
@@ -16,29 +16,13 @@ import { buildCard, linesFromHistory } from '../subtitles/subtitleCard';
 import { MeetingPreview, meetingLabel, type MeetingPreviewApi } from './MeetingPreview';
 import { SendIcon } from './Icons';
 
-/** My rooms provides the chat store so the saved-history lists can offer "Share". */
+/** My rooms provides the chat store so an opened saved meeting can offer "Share". */
 const ShareStoreContext = createContext<DmStoreApi | null>(null);
 export const ShareStoreProvider = ShareStoreContext.Provider;
 export const useShareStore = () => useContext(ShareStoreContext);
 
 /** One saved meeting that can be shared. */
 export type ShareApi = MeetingPreviewApi;
-
-/** The Share button for one saved meeting; hidden when no chat store is provided. */
-export function ShareButton({ onClick }: { onClick(): void }) {
-  if (!useShareStore()) return null;
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label="Share saved subtitles"
-      className="btn-secondary-glass btn-sm shrink-0"
-    >
-      <SendIcon />
-      Share
-    </button>
-  );
-}
 
 /**
  * Share one saved meeting to any chats (ADR-0026, ADR-0015): pick existing chats or people found
@@ -50,6 +34,7 @@ export function ShareSubtitlesDialog({
   api,
   store,
   onClose,
+  onSent,
   pauseMs = 300,
 }: {
   code: string;
@@ -57,12 +42,14 @@ export function ShareSubtitlesDialog({
   api: ShareApi;
   store: DmStoreApi;
   onClose(): void;
+  /** Called with the summary when every chat got it; the dialog then closes. */
+  onSent?(summary: string): void;
   /** Pause between messages to one chat (tests use 0). */
   pauseMs?: number;
 }) {
   const [entries, setEntries] = useState<HistoryEntry[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [includeAnswers, setIncludeAnswers] = useState(true);
+  const [includeAnswers, setIncludeAnswers] = useState(false);
   const [picked, setPicked] = useState<Map<string, Target>>(new Map());
   const [running, setRunning] = useState(false);
   const [status, setStatus] = useState('');
@@ -124,9 +111,15 @@ export function ShareSubtitlesDialog({
       else failed.push(target);
     }
     if (!live.current) return;
+    const summary = sendSummary(sent, failed);
+    if (failed.length === 0) {
+      onSent?.(summary);
+      onClose();
+      return;
+    }
     setRunning(false);
     setPicked(new Map(failed.map((t) => [t.key, t])));
-    setStatus(sendSummary(sent, failed));
+    setStatus(summary);
   }
 
   const failedNote = status.includes('Could not send');
@@ -162,9 +155,7 @@ export function ShareSubtitlesDialog({
           </p>
         )}
         {hasAnswers && (
-          <Toggle
-            label="Include answers"
-            description="Turn off to share only what was said."
+          <IncludeAnswersToggle
             checked={includeAnswers}
             onChange={setIncludeAnswers}
             disabled={running}

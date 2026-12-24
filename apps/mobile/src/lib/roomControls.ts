@@ -111,6 +111,14 @@ export interface RoomTileView {
   shareText: string;
 }
 
+/**
+ * The app came back to the foreground: reload the open rooms, since the owner's join moves a
+ * room's end time (ADR-0009). States are React Native `AppState` values.
+ */
+export function cameToForeground(previous: string | null | undefined, next: string): boolean {
+  return previous !== 'active' && next === 'active';
+}
+
 /** "Expires in 3h 20m", "Expires in 12m", "Expired". */
 export function expiryText(expiresAt: string, now: Date): string {
   const ms = Date.parse(expiresAt) - now.getTime();

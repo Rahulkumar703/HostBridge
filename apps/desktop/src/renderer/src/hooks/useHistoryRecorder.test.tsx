@@ -25,6 +25,7 @@ const card = (id: string, state: AnswerCard['state'], text = 'Because.'): Answer
 
 type Props = {
   record: boolean;
+  saveOwnVoice?: boolean;
   lines: SubtitleLine[];
   answers: AnswerCard[];
 };
@@ -88,6 +89,23 @@ describe('useHistoryRecorder', () => {
       ['Guest', 'share', 'Movie.'],
     ]);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('saves your own voice lines when Subtitles for my voice is on', () => {
+    const { append } = setup({
+      record: true,
+      saveOwnVoice: true,
+      lines: [line(1, 'mic:me', 'What is DNS?'), line(2, 'mic:me', 'No answer for this.')],
+      answers: [],
+    });
+    vi.advanceTimersByTime(10_000);
+    const entries = (
+      (append.mock.calls[0] as unknown[])[0] as { entries: Array<{ src: string; text: string }> }
+    ).entries;
+    expect(entries.map((e) => [e.src, e.text])).toEqual([
+      ['mic', 'What is DNS?'],
+      ['mic', 'No answer for this.'],
+    ]);
   });
 
   it('sends at once when 20 entries wait', () => {

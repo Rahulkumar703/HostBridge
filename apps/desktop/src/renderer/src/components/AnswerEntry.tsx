@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { describeFailure, type AnswerProviderId, type FailureText } from '@hostbridge/shared';
 import type { AnswerCard } from '../hooks/useAnswers';
 import { CheckIcon, SparkIcon } from './Icons';
+import { AnswerQuestion } from './AnswerQuestion';
 import { Markdown } from './Markdown';
 import { ProblemRow } from './ProblemRow';
 
@@ -104,11 +105,7 @@ export function AnswerEntry({
           )}
         </div>
       </div>
-      {answer.question !== '' && (
-        <p className="truncate text-xs text-muted" title={answer.question}>
-          {answer.question}
-        </p>
-      )}
+      {answer.question !== '' && <AnswerQuestion text={answer.question} compact />}
       {answer.text === '' ? (
         answering && <div aria-hidden className="skeleton-glass h-2 w-full" />
       ) : (

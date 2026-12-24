@@ -1,0 +1,1 @@
+ALTER TABLE "rooms" ADD COLUMN "owner_last_joined_at" timestamp with time zone;

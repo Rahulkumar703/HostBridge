@@ -1,4 +1,5 @@
 import { cleanChatText, CHAT_MAX_TEXT, type HistoryEntry } from '@hostbridge/shared';
+import { linesFromHistory } from '../subtitles/subtitleCard';
 
 /**
  * Chat messages are limited to 500 characters and others drop more than 5 messages in 5 seconds
@@ -18,7 +19,8 @@ export interface ChatHistoryText {
 function items(entries: readonly HistoryEntry[], includeAnswers: boolean): string[] {
   const answers = includeAnswers ? entries.filter((e) => e.kind === 'answer') : [];
   if (answers.length === 0) {
-    return entries.filter((e) => e.kind === 'line').map((e) => `${e.who}: ${e.text}`);
+    // What was said, with the questions that were only saved inside answers (your own voice).
+    return linesFromHistory(entries, false).map((l) => `${l.speaker}: ${l.text}`);
   }
   const byId = new Map<number, string>();
   for (const e of entries) if (e.kind === 'line') byId.set(e.t, e.text);

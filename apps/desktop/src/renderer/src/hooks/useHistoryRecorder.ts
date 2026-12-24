@@ -14,7 +14,8 @@ const cut = (text: string) => text.slice(0, HISTORY_LIMITS.maxTextLength);
  * Saves finished subtitle lines and completed answers of a room the user owns, when the user turned
  * history on. Entries wait in memory and are sent in batches: at 20 entries, 10 seconds after the
  * first waiting one, and when recording stops (subtitles off, call end). The timer runs only while
- * something waits. Not saved: partial lines, the owner's own voice, cancelled or failed answers.
+ * something waits. Not saved: partial lines, cancelled or failed answers, and the owner's own voice
+ * unless `saveOwnVoice` (Subtitles for my voice is on, so those lines are shown and saved alike).
  * A dismissed answer stays saved.
  */
 export function useHistoryRecorder({
@@ -25,6 +26,7 @@ export function useHistoryRecorder({
   answers,
   nameOf,
   isOwnVoice,
+  saveOwnVoice = false,
 }: {
   api: Pick<HistoryApi, 'append'> | null;
   /** True only for an owned room, with saving on, subtitles on and in the call. */
@@ -34,6 +36,8 @@ export function useHistoryRecorder({
   answers: readonly AnswerCard[];
   nameOf(sourceId: string): string;
   isOwnVoice(sourceId: string): boolean;
+  /** Save your own voice lines too (Subtitles for my voice is on). */
+  saveOwnVoice?: boolean;
 }): void {
   const active = record && api !== null && code !== null;
   const buffer = useRef<HistoryEntry[]>([]);
@@ -46,6 +50,8 @@ export function useHistoryRecorder({
   nameRef.current = nameOf;
   const ownRef = useRef(isOwnVoice);
   ownRef.current = isOwnVoice;
+  const saveOwnRef = useRef(saveOwnVoice);
+  saveOwnRef.current = saveOwnVoice;
 
   useEffect(() => {
     const target = apiRef.current;
@@ -83,7 +89,7 @@ export function useHistoryRecorder({
       const key = `l${line.id}`;
       if (!line.final || line.text.trim() === '' || seen.current.has(key)) continue;
       seen.current.add(key);
-      if (ownRef.current(line.sourceId)) continue;
+      if (!saveOwnRef.current && ownRef.current(line.sourceId)) continue;
       fresh.push({
         t: Date.now(),
         kind: 'line',

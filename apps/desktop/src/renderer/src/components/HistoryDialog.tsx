@@ -10,11 +10,15 @@ import {
   MicIcon,
   ScreenIcon,
   SearchIcon,
+  SendIcon,
   SparkIcon,
   TrashIcon,
 } from './Icons';
 import type { RoomHistoryApi } from './RoomHistory';
+import { AnswerQuestion } from './AnswerQuestion';
+import { answersWithUnspokenQuestion } from '../subtitles/subtitleCard';
 import { Markdown } from './Markdown';
+import { ShareSubtitlesDialog, useShareStore } from './ShareSubtitlesDialog';
 
 import { meetingLabel } from './MeetingPreview';
 
@@ -31,7 +35,16 @@ function toneOf(who: string, share: boolean): string {
   return `sub-c${share ? h + 4 : h}`;
 }
 
-function Line({ entry, prev }: { entry: HistoryEntry; prev: HistoryEntry | undefined }) {
+function Line({
+  entry,
+  prev,
+  showQuestion,
+}: {
+  entry: HistoryEntry;
+  prev: HistoryEntry | undefined;
+  /** The question was not spoken in the saved lines, so the answer shows it. */
+  showQuestion: boolean;
+}) {
   if (entry.kind === 'answer') {
     return (
       <li data-kind="answer" className="mt-2 first:mt-0">
@@ -45,7 +58,7 @@ function Line({ entry, prev }: { entry: HistoryEntry; prev: HistoryEntry | undef
               · {timeText(entry.t)}
             </time>
           </p>
-          {entry.q && <p className="text-xs break-words text-muted">{entry.q}</p>}
+          {showQuestion && entry.q && <AnswerQuestion text={entry.q} />}
           <Markdown text={entry.text} />
           {entry.model && <p className="truncate text-xs text-muted">{entry.model}</p>}
         </article>
@@ -96,6 +109,8 @@ export function HistoryDialog({
   const [query, setQuery] = useState('');
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const shareStore = useShareStore();
   const live = useRef(true);
 
   useEffect(() => {
@@ -109,6 +124,7 @@ export function HistoryDialog({
     };
   }, [api, code, meeting.session]);
 
+  const unspoken = useMemo(() => answersWithUnspokenQuestion(entries ?? []), [entries]);
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!entries || !q) return entries ?? [];
@@ -172,6 +188,15 @@ export function HistoryDialog({
           >
             <DownloadIcon />
           </IconButton>
+          {shareStore && (
+            <IconButton
+              label="Share saved subtitles"
+              disabled={busy || !entries?.length}
+              onClick={() => setSharing(true)}
+            >
+              <SendIcon />
+            </IconButton>
+          )}
           <IconButton
             label="Delete this meeting"
             tone="danger"
@@ -199,6 +224,16 @@ export function HistoryDialog({
               This meeting&apos;s saved lines are deleted from this PC.
             </ConfirmDialog>
           )}
+          {sharing && shareStore && (
+            <ShareSubtitlesDialog
+              code={code}
+              meeting={meeting}
+              api={api}
+              store={shareStore}
+              onClose={() => setSharing(false)}
+              onSent={setNote}
+            />
+          )}
         </div>
         <p className="text-xs text-muted">The exported file is not encrypted.</p>
         <p role="status" className="text-xs text-muted">
@@ -218,7 +253,12 @@ export function HistoryDialog({
           ) : (
             <ul aria-label="Meeting lines" className="sub-scroll">
               {shown.map((entry, i) => (
-                <Line key={`${entry.t}-${i}`} entry={entry} prev={shown[i - 1]} />
+                <Line
+                  key={`${entry.t}-${i}`}
+                  entry={entry}
+                  prev={shown[i - 1]}
+                  showQuestion={unspoken.has(entry)}
+                />
               ))}
             </ul>
           ))}

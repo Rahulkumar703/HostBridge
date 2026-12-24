@@ -29,3 +29,17 @@ Webhook delivery and signature verification; `auto_create`; behavior of `deleteR
 ## Addendum (2026-12-05): lock room (user request)
 
 The owner can lock a room: `POST /rooms/:code/lock` with `{ locked: boolean }` (owner only, same checks as remove and end; audit events `room_lock` and `room_unlock`). It is stored in the database (`rooms.locked`, migration `0001_room_lock_chat_closed.sql`, default false so older rows and servers keep working). While locked, `POST /rooms/:code/token` refuses everyone except the owner with 403 and the error code `room_locked` ("This room is locked by the owner."). People already in the call stay, and someone already in the call can get a fresh token to reconnect; unlocking restores joining. This gives the owner real join control and replaces the declined remedy for risk R-08 (a removed guest rejoining with a new identity): lock the room after everyone has arrived. The 24-hour life and the empty-room grace period are unchanged.
+
+## Addendum (2026-12-24): owner joins move the end time (user request, approved 2026-12-24)
+
+**Context.** A room ended 24 hours after it was created, even when its owner was still using it every day; the owner then had to make a new room and send a new code.
+
+**Decision.** Each time the **owner** connects to an open room (the LiveKit `participant_joined` webhook with identity `user:<ownerId>`, not just asking for a token), the room lives 24 hours from that join, and never more than **7 days** after its creation (`ROOM_MAX_LIFETIME_SECONDS` in `packages/shared/src/rooms.ts`). Guests' joins do not move it. Formula (`apps/api/src/room-expiry.ts`, `expiryAfterJoin`): `expiresAt = min(max(expiresAt, max(createdAt, ownerLastJoinedAt) + 24 h), createdAt + 7 days)`, where an owner join first sets `ownerLastJoinedAt = now`. Any join still undoes the 2-hour empty-room shortening, now back to the owner's last join + 24 hours (before, back to creation + 24 hours). The end time never moves earlier on a join. The update runs in a transaction with the room row locked, so a guest joining at the same moment cannot write an older end time over the owner's. Ended and expired rooms stay closed.
+
+**Unchanged.** An empty room still ends 2 hours after the last person leaves; ending a room by hand; the daily limit (counted by creation time). Rooms made for chat calls follow the same rule.
+
+**Storage.** New nullable column `rooms.owner_last_joined_at` (migration `0006_room_owner_last_joined.sql`); null means the owner has not joined, and creation time is used.
+
+**Alternatives.** Extend when the owner asks for a token (simpler, but a token that is never used would keep the room alive); no cap (a room could live for ever while the owner keeps joining; the code is a long-lived secret); a fixed 24 hours (the old rule).
+
+**Consequences.** A room in use keeps counting toward the 3 open rooms per account until it ends or expires, so a busy owner may need to end rooms by hand. The room code stays valid for up to 7 days. The apps read the end time from `GET /rooms` as before: desktop My rooms reads it again when the window gets focus and 3 seconds after joining a room; the phone's Home screen reads it again when the app comes back to the foreground and whenever the screen opens (after a call).

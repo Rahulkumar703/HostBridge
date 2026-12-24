@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { SUBTITLE_LINES_MAX, SUBTITLE_TOTAL_CHARS_MAX } from '@hostbridge/shared';
-import { buildCard, cardCopyText, formatOffset, type CardSourceLine } from './subtitleCard';
+import {
+  buildCard,
+  cardCopyText,
+  formatOffset,
+  linesFromHistory,
+  type CardSourceLine,
+} from './subtitleCard';
 
 const line = (i: number, text = `line ${i}`): CardSourceLine => ({
   speaker: 'Ann',
@@ -67,5 +73,44 @@ describe('helpers', () => {
     const { text, count } = cardCopyText(built!.card);
     expect(text.length).toBeLessThanOrEqual(4000);
     expect(count).toBeLessThan(built!.card.lines.length);
+  });
+});
+
+describe('linesFromHistory questions', () => {
+  const ans = {
+    t: 5000,
+    kind: 'answer',
+    who: 'Answer',
+    src: 'mic',
+    text: 'A.',
+    q: 'Why?',
+  } as const;
+
+  it('adds the question before an answer when no saved line holds it', () => {
+    expect(linesFromHistory([ans], true).map((l) => `${l.speaker}: ${l.text}`)).toEqual([
+      'Question: Why?',
+      'Answer: A.',
+    ]);
+    expect(cardCopyText(buildCard(linesFromHistory([ans], true))!.card).text).toBe(
+      'Question: Why?\nAnswer: A.',
+    );
+  });
+
+  it('only looks at lines since the previous answer', () => {
+    const lines = linesFromHistory(
+      [{ t: 1, kind: 'line', who: 'Ann', src: 'mic', text: 'Why?' }, { ...ans, t: 2 }, ans],
+      true,
+    );
+    expect(lines.map((l) => l.speaker)).toEqual(['Ann', 'Answer', 'Question', 'Answer']);
+  });
+
+  it('keeps a question you said when the answers are left out', () => {
+    expect(linesFromHistory([ans], false).map((l) => `${l.speaker}: ${l.text}`)).toEqual([
+      'Question: Why?',
+    ]);
+    const spoken = [{ t: 1, kind: 'line', who: 'Ann', src: 'mic', text: 'Why?' } as const, ans];
+    expect(linesFromHistory(spoken, false).map((l) => `${l.speaker}: ${l.text}`)).toEqual([
+      'Ann: Why?',
+    ]);
   });
 });

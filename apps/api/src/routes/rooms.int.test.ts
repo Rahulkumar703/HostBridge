@@ -669,6 +669,81 @@ describe('POST /webhooks/livekit', () => {
     expect(await hoursLeft()).toBeGreaterThan(23);
   });
 
+  describe('owner joins move the end time (ADR-0009 amendment)', () => {
+    const HOUR = 3_600_000;
+    async function agedRoom(ageHours: number, hoursLeft: number) {
+      const owner = await signUp('o@example.com');
+      const code = await newRoom(owner);
+      await db
+        .update(rooms)
+        .set({
+          createdAt: new Date(Date.now() - ageHours * HOUR),
+          expiresAt: new Date(Date.now() + hoursLeft * HOUR),
+        })
+        .where(eq(rooms.code, code));
+      return { owner, code, ownerIdentity: `user:${owner.userId}` };
+    }
+    const roomRow = async (code: string) =>
+      (await db.select().from(rooms).where(eq(rooms.code, code)))[0];
+    const hoursLeft = async (code: string) =>
+      (((await roomRow(code))?.expiresAt.getTime() ?? 0) - Date.now()) / HOUR;
+    const join = (code: string, identity: string) =>
+      signed({ event: 'participant_joined', room: { name: code }, participant: { identity } });
+
+    it('gives the room 24 hours from the owner’s join', async () => {
+      const { code, ownerIdentity } = await agedRoom(20, 4);
+      expect((await join(code, ownerIdentity)).status).toBe(204);
+      expect(await hoursLeft(code)).toBeGreaterThan(23.9);
+      expect(await hoursLeft(code)).toBeLessThanOrEqual(24.01);
+      expect((await roomRow(code))?.ownerLastJoinedAt).not.toBeNull();
+    });
+
+    it('does not move the end time when a guest joins', async () => {
+      const { code } = await agedRoom(20, 4);
+      await join(code, 'guest:someone');
+      expect(await hoursLeft(code)).toBeLessThan(4.01);
+      expect((await roomRow(code))?.ownerLastJoinedAt).toBeNull();
+    });
+
+    it('never keeps a room open more than 7 days after it was made', async () => {
+      const { code, ownerIdentity } = await agedRoom(160, 1);
+      await join(code, ownerIdentity);
+      expect(await hoursLeft(code)).toBeGreaterThan(7.9);
+      expect(await hoursLeft(code)).toBeLessThanOrEqual(8.01);
+    });
+
+    it('still closes an empty room 2 hours later, and a guest join restores the owner’s time', async () => {
+      const { code, ownerIdentity } = await agedRoom(20, 4);
+      await join(code, ownerIdentity);
+      livekit.rooms.get(code)?.clear();
+      await signed({
+        event: 'participant_left',
+        room: { name: code, numParticipants: 0 },
+        participant: { identity: ownerIdentity },
+      });
+      expect(await hoursLeft(code)).toBeLessThan(2.01);
+      await join(code, 'guest:back');
+      expect(await hoursLeft(code)).toBeGreaterThan(23.9);
+    });
+
+    it('shows the new end time in GET /rooms', async () => {
+      const { owner, code, ownerIdentity } = await agedRoom(20, 4);
+      await join(code, ownerIdentity);
+      const body = (await (await call('GET', '/rooms', undefined, owner.headers)).json()) as {
+        expiresAt: string;
+      }[];
+      expect((Date.parse(body[0]?.expiresAt ?? '') - Date.now()) / HOUR).toBeGreaterThan(23.9);
+    });
+
+    it('does not reopen an ended room when the owner joins', async () => {
+      const { owner, code, ownerIdentity } = await agedRoom(20, 4);
+      await call('POST', `/rooms/${code}/end`, undefined, owner.headers);
+      await join(code, ownerIdentity);
+      expect(await hoursLeft(code)).toBeLessThan(4.01);
+      expect((await roomRow(code))?.ownerLastJoinedAt).toBeNull();
+    });
+  });
+
   it('retries the share limit when the media server fails once', async () => {
     const code = await newRoom(await signUp('o@example.com'));
     for (let i = 0; i < 4; i++) livekit.join(code, `guest:${i}`);
