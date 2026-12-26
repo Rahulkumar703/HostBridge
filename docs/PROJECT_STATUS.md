@@ -2,7 +2,7 @@
 
 _Last updated: 2026-12-26_
 
-**Version 1.8.0 (2026-12-26, preprod; feat/browser-mode merged into `main`):** browser with ChatGPT, film captions, chat Markdown and ticks, settings tiles, tables updated on API start (entries below). Unsigned: the SignPath setup is not done. Preprod address 100.121.82.97.
+**Version 1.8.0 (2026-12-26, preprod; feat/browser-mode merged into `main`):** browser with ChatGPT, film captions, chat Markdown and ticks, settings tiles, tables updated on API start (entries below). Unsigned: the SignPath setup is not done. Preprod address 100.121.82.97. **Published** as GitHub release `v1.8.0` (installer, blockmap, `preprod.yml`); the tag is on the merge commit `f8b6313`, and the files downloaded from GitHub are identical to the build.
 - **Checked by running:** typecheck, lint, format:check, build; unit tests shared 245, mobile 123, API 59, desktop 1402; API integration 145; app E2E 32 of 33; call tests 30 of 35 (12 more are skipped on purpose), and the 5 that failed passed when run again with the screen kept on (they fail when Windows turns the screen off, because the app then counts as hidden).
 - **Open:** the app E2E test "the question goes to the top while the answer grows" fails about every second run (the question ends above the visible part). Cause not found; it may be a real fault in how ChatGPT's page is scrolled. Testing was stopped here on your request.
 - **Not checked:** updating an installed 1.7.2 to 1.8.0, a call between two PCs. The shared server still runs the older API until `pnpm services:up:preprod`.
