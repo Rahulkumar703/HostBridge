@@ -79,7 +79,10 @@ const HEAD = `(data) => {
       let lastBusy = 0;
       let result = 'no-question';
       const INPUT = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
-      const byPerson = (event) => event.isTrusted && end('by-person');
+      // Ctrl, Alt, Shift or Windows alone moves nothing: it is mostly the start of an app shortcut.
+      const ALONE = ['Control', 'Alt', 'AltGraph', 'Shift', 'Meta'];
+      const byPerson = (event) =>
+        event.isTrusted && !ALONE.includes(event.key) && end('by-person');
       let ended = false;
       const end = (kind) => {
         ended = true;

@@ -85,7 +85,7 @@ Run them before every commit. `pnpm format` fixes formatting.
 
 ## 5. Packaging
 
-`pnpm --filter @hostbridge/desktop pack:win:preprod` (or `pack:win:prod`) builds the Windows installer with electron-builder; plain `pack:win` refuses to run so a dev build (addresses 127.0.0.1) is never packaged by accident, and `pack:win:dev` makes an unpacked local-only build. It downloads installer tooling on first run. Installers are published as GitHub releases, and the installed app updates itself from there (ADR-0017). Releases up to 1.8.0 are unsigned; the workflow for signed releases is in the repository but its SignPath setup is not finished (ADR-0032). How to release: `.claude/rules/release.md`.
+`pnpm --filter @hostbridge/desktop pack:win:preprod` (or `pack:win:prod`) builds the Windows installer with electron-builder; plain `pack:win` refuses to run so a dev build (addresses 127.0.0.1) is never packaged by accident, and `pack:win:dev` makes an unpacked local-only build. It downloads installer tooling on first run. Installers are published as GitHub releases, and the installed app updates itself from there (ADR-0017). Releases up to 1.8.1 are unsigned; the workflow for signed releases is in the repository but its SignPath setup is not finished (ADR-0032). How to release: `.claude/rules/release.md`.
 
 `pack:win` builds the real, hardened app: Electron fuses are set (no run-as-node, no Node env or inspect switches, asar integrity and only-load-from-asar on). Because Playwright attaches through the inspector, which that hardening blocks, the end-to-end test runs against a separate test build with only inspect enabled:
 
