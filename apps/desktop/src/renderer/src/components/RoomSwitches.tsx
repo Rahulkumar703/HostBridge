@@ -1,11 +1,11 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import type { ParticipantsResponse } from '@hostbridge/shared';
 import type { RoomsApi } from '../api/roomsClient';
 import type { ChatSource } from './chatSource';
 import { hostActionMessage } from './hostErrors';
 import { ManagePeople } from './ManagePeople';
 import { ChatIcon, LockIcon } from './Icons';
 import { RoomTile } from './RoomTile';
-import { Toggle } from './ui/Toggle';
 
 const noopSubscribe = () => () => undefined;
 
@@ -13,21 +13,21 @@ interface RoomSwitchesProps {
   code: string;
   rooms: RoomsApi;
   getAccessToken(): Promise<string | null>;
-  /** When given, the "Close chat" switch follows the chat's own state (it changes for everyone). */
+  /** When given, the "Lock chat" switch follows the chat's own state (it changes for everyone). */
   chat?: ChatSource;
-  /** Also show mute, camera and per-person host actions (the room settings panel). Default on. */
-  people?: boolean;
   /** The host's own identity, left out of the people list. */
   selfIdentity?: string;
 }
 
-/** The owner's room switches (Lock room, Close chat) and, in the call, the people actions. Optimistic, with rollback and a plain error. */
+/**
+ * The owner's controls of the call: Lock room, Lock chat and the people actions. Optimistic, with
+ * rollback and a plain error. The server keeps every choice, so they show as they were left (ADR-0035).
+ */
 export function RoomSwitches({
   code,
   rooms,
   getAccessToken,
   chat,
-  people = true,
   selfIdentity,
 }: RoomSwitchesProps) {
   const [locked, setLocked] = useState(false);
@@ -38,24 +38,10 @@ export function RoomSwitches({
     chat ? chat.getSnapshot().chatClosed : undefined,
   );
 
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const token = await getAccessToken();
-        if (!token) return;
-        const state = await rooms.getRoomState(code, token);
-        if (cancelled) return;
-        setLocked(state.locked);
-        setClosed(state.chatClosed);
-      } catch {
-        // the switches start Off; a change shows an error if the service is unreachable
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [code, rooms, getAccessToken]);
+  const loaded = useCallback((room: ParticipantsResponse) => {
+    setLocked(room.locked);
+    setClosed(room.chatClosed);
+  }, []);
 
   useEffect(() => {
     if (fromChat !== undefined) setClosed(fromChat);
@@ -87,69 +73,45 @@ export function RoomSwitches({
       {error}
     </p>
   );
-  if (people) {
-    const tiles = (
-      <>
-        <RoomTile
-          icon={<LockIcon open={!locked} />}
-          label="Lock room"
-          state={locked ? 'Locked' : 'Open'}
-          hint="Nobody new can join, except you."
-          pressed={locked}
-          disabled={busy}
-          onClick={() =>
-            void change(!locked, setLocked, locked, (token) =>
-              rooms.setRoomLocked(code, !locked, token),
-            )
-          }
-        />
-        <RoomTile
-          icon={<ChatIcon />}
-          label="Lock chat"
-          state={closed ? 'Closed' : 'Open'}
-          hint="Only you can send messages."
-          pressed={closed}
-          disabled={busy}
-          onClick={() =>
-            void change(!closed, setClosed, closed, (token) =>
-              rooms.setChatClosed(code, !closed, token),
-            )
-          }
-        />
-      </>
-    );
-    return (
-      <ManagePeople
-        code={code}
-        rooms={rooms}
-        getAccessToken={getAccessToken}
-        selfIdentity={selfIdentity}
-        leadTiles={tiles}
-        notice={alert}
-      />
-    );
-  }
-  return (
-    <div className="row-glass grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1 rounded-field px-2.5 py-1">
-      <Toggle
+  const tiles = (
+    <>
+      <RoomTile
+        icon={<LockIcon open={!locked} />}
         label="Lock room"
-        description="Nobody new can join, except you."
-        checked={locked}
+        state={locked ? 'Locked' : 'Open'}
+        hint="Nobody new can join, except you."
+        pressed={locked}
         disabled={busy}
-        onChange={(next) =>
-          void change(next, setLocked, locked, (token) => rooms.setRoomLocked(code, next, token))
+        onClick={() =>
+          void change(!locked, setLocked, locked, (token) =>
+            rooms.setRoomLocked(code, !locked, token),
+          )
         }
       />
-      <Toggle
-        label="Close chat"
-        description="Only you can send messages."
-        checked={closed}
+      <RoomTile
+        icon={<ChatIcon />}
+        label="Lock chat"
+        state={closed ? 'Closed' : 'Open'}
+        hint="Only you can send messages."
+        pressed={closed}
         disabled={busy}
-        onChange={(next) =>
-          void change(next, setClosed, closed, (token) => rooms.setChatClosed(code, next, token))
+        onClick={() =>
+          void change(!closed, setClosed, closed, (token) =>
+            rooms.setChatClosed(code, !closed, token),
+          )
         }
       />
-      {alert}
-    </div>
+    </>
+  );
+  return (
+    <ManagePeople
+      code={code}
+      rooms={rooms}
+      getAccessToken={getAccessToken}
+      selfIdentity={selfIdentity}
+      onLoaded={loaded}
+      leadTiles={tiles}
+      notice={alert}
+    />
   );
 }

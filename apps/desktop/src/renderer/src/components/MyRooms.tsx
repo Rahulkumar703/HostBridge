@@ -1,10 +1,10 @@
 import { MyRoomsSkeleton } from './skeletons/RoomSkeletons';
 import { formatRoomCode } from '@hostbridge/shared';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { MyRoom } from '@hostbridge/shared';
-import { CloseIcon, GearIcon, LogInIcon, TrashIcon } from './Icons';
+import { CloseIcon, LogInIcon, TrashIcon } from './Icons';
 import { DirectCallHistory } from './DirectCallHistory';
-import { RoomControls } from './RoomControls';
+import { HistoryDisclosure } from './HistoryDisclosure';
 import { deleteRoomHistory, pruneRoomHistory } from './historyCleanup';
 import type { RoomsApi } from '../api/roomsClient';
 import type { DmStoreApi } from '../messaging/dmStore';
@@ -18,8 +18,6 @@ interface MyRoomsProps {
   onJoin(code: string): void;
   /** Called after the room they are in was ended, so the call screen can close. */
   onEndedCurrent(): void;
-  /** Owner controls for the open room (people, switches, end room), shown as a Live now card. */
-  renderLive?(code: string): ReactNode;
   /** The chat store: lets saved subtitles be shared to any chat. Omit to hide Share. */
   dm?: DmStoreApi;
 }
@@ -40,14 +38,12 @@ export function MyRooms({
   currentCode,
   onJoin,
   onEndedCurrent,
-  renderLive,
   dm,
 }: MyRoomsProps) {
   const [list, setList] = useState<MyRoom[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [expanded, setExpanded] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -87,6 +83,7 @@ export function MyRooms({
       if (!token) return;
       await rooms.endRoom(code, token);
       void deleteRoomHistory(code);
+      void dm?.loadRecentRooms(); // its tile on the start screen goes too
       setConfirming(null);
       if (code === currentCode) onEndedCurrent();
       await refresh();
@@ -111,102 +108,66 @@ export function MyRooms({
         {list === null && !failed && <MyRoomsSkeleton label="Loading" />}
         {list?.length === 0 && <p className="text-muted">You have no open rooms.</p>}
         <ul className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
-          {list?.map((room) =>
-            room.code === currentCode && renderLive ? (
-              <li
-                key={room.code}
-                aria-label={`Live room ${formatRoomCode(room.code)}`}
-                className="grid gap-3 row-glass rounded-card border-accent p-4"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="font-mono tracking-widest text-accent">
-                      {formatRoomCode(room.code)}
-                    </p>
-                    <p className="text-sm text-muted">{expiresText(room.expiresAt)}</p>
-                  </div>
-                  <span className="pill-glass text-accent">
-                    <span aria-hidden className="dot bg-current" />
-                    Live now
-                  </span>
+          {list?.map((room) => (
+            <li key={room.code} className="grid gap-3 row-glass rounded-card p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="font-mono tracking-widest text-accent">
+                    {formatRoomCode(room.code)}
+                  </p>
+                  <p className="text-sm text-muted">
+                    {room.code === currentCode ? 'You are in this room · ' : ''}
+                    {expiresText(room.expiresAt)}
+                  </p>
                 </div>
-                {renderLive(room.code)}
-              </li>
-            ) : (
-              <li key={room.code} className="grid gap-3 row-glass rounded-card p-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <p className="font-mono tracking-widest text-accent">
-                      {formatRoomCode(room.code)}
-                    </p>
-                    <p className="text-sm text-muted">
-                      {room.code === currentCode ? 'You are in this room · ' : ''}
-                      {expiresText(room.expiresAt)}
-                    </p>
+                {confirming === room.code ? (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void end(room.code)}
+                      className="btn btn-danger btn-sm"
+                    >
+                      <TrashIcon />
+                      Yes, end {formatRoomCode(room.code)}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirming(null)}
+                      className="btn-secondary-glass btn-sm"
+                    >
+                      <CloseIcon />
+                      Keep it
+                    </button>
                   </div>
-                  {confirming === room.code ? (
-                    <div className="flex items-center gap-2">
+                ) : (
+                  <div className="flex items-center gap-2">
+                    {room.code !== currentCode && (
                       <button
                         type="button"
-                        disabled={busy}
-                        onClick={() => void end(room.code)}
-                        className="btn btn-danger btn-sm"
+                        onClick={() => onJoin(room.code)}
+                        aria-label={`Join room ${formatRoomCode(room.code)}`}
+                        className="btn btn-primary btn-sm"
                       >
-                        <TrashIcon />
-                        Yes, end {formatRoomCode(room.code)}
+                        <LogInIcon />
+                        Join
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirming(null)}
-                        className="btn-secondary-glass btn-sm"
-                      >
-                        <CloseIcon />
-                        Keep it
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-2">
-                      {room.code !== currentCode && (
-                        <button
-                          type="button"
-                          onClick={() => onJoin(room.code)}
-                          aria-label={`Join room ${formatRoomCode(room.code)}`}
-                          className="btn btn-primary btn-sm"
-                        >
-                          <LogInIcon />
-                          Join
-                        </button>
-                      )}
-                      {room.code !== currentCode && (
-                        <button
-                          type="button"
-                          onClick={() => setExpanded(expanded === room.code ? null : room.code)}
-                          aria-label={`Controls for room ${formatRoomCode(room.code)}`}
-                          aria-expanded={expanded === room.code}
-                          className={`btn-secondary-glass btn-sm ${expanded === room.code ? 'gold-glass border-transparent text-accent-ink' : ''}`}
-                        >
-                          <GearIcon />
-                          Controls
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => setConfirming(room.code)}
-                        aria-label={`End room ${formatRoomCode(room.code)}`}
-                        className="btn-secondary-glass btn-sm"
-                      >
-                        <TrashIcon />
-                        End
-                      </button>
-                    </div>
-                  )}
-                </div>
-                {expanded === room.code && room.code !== currentCode && (
-                  <RoomControls code={room.code} rooms={rooms} getAccessToken={getAccessToken} />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setConfirming(room.code)}
+                      aria-label={`End room ${formatRoomCode(room.code)}`}
+                      className="btn-secondary-glass btn-sm"
+                    >
+                      <TrashIcon />
+                      End
+                    </button>
+                  </div>
                 )}
-              </li>
-            ),
-          )}
+              </div>
+              <HistoryDisclosure code={room.code} />
+            </li>
+          ))}
         </ul>
         {list && <DirectCallHistory exclude={list.map((room) => room.code)} />}
       </section>

@@ -9,7 +9,6 @@ import { useSubtitleSender } from '../messaging/SubtitleSenderContext';
 import { buildCard, linesFromHistory } from '../subtitles/subtitleCard';
 import { EmptySubtitlesArt } from './ComposerIcons';
 import { SendIcon } from './Icons';
-import { IncludeAnswersToggle } from './IncludeAnswersToggle';
 import { MeetingPreview } from './MeetingPreview';
 
 export type SavedSubtitlesApi = Pick<HistoryApi, 'sessions' | 'get'>;
@@ -25,9 +24,9 @@ function Empty({ children }: { children: string }) {
 
 /**
  * The "Subtitles" tab of the composer popup. Saved meetings of this room show as tiles; picking
- * one shows what will be sent, and "Send subtitles" posts it as text ("Q: ... A: ..." when it has
- * answers, else the subtitle lines) within the chat limits. Without a room code or history API
- * it only explains where subtitles are saved.
+ * one shows what will be sent, and "Send subtitles" posts the subtitle lines (only what was said)
+ * within the chat limits. Without a room code or history API it only explains where subtitles are
+ * saved.
  */
 export function SavedSubtitlesPicker({
   code,
@@ -44,7 +43,6 @@ export function SavedSubtitlesPicker({
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
-  const [includeAnswers, setIncludeAnswers] = useState(false);
   const alive = useRef(true);
   const sender = useSubtitleSender();
 
@@ -81,11 +79,8 @@ export function SavedSubtitlesPicker({
       .catch(() => alive.current && setProblem('Could not load this meeting. Try again.'));
   };
 
-  const built = entries ? buildChatMessages(entries, { includeAnswers }) : null;
-  const hasAnswers = !!meetings?.find((m) => m.session === picked)?.answers;
-  const card = entries
-    ? (buildCard(linesFromHistory(entries, includeAnswers))?.card ?? null)
-    : null;
+  const built = entries ? buildChatMessages(entries) : null;
+  const card = entries ? (buildCard(linesFromHistory(entries))?.card ?? null) : null;
   const canSend = !!built && built.messages.length > 0 && !busy && !done;
 
   const sendAll = async () => {
@@ -138,16 +133,6 @@ export function SavedSubtitlesPicker({
             ))}
           </ul>
         </>
-      )}
-      {picked && hasAnswers && (
-        <IncludeAnswersToggle
-          checked={includeAnswers}
-          disabled={busy}
-          onChange={(on) => {
-            setIncludeAnswers(on);
-            setDone(false);
-          }}
-        />
       )}
       {built && (
         <p role="status" className="text-xs text-muted">

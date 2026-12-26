@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useRegisterOverlay } from '../hooks/useOverlayOpen';
 
 export interface DropdownOption {
   id: string;
@@ -12,6 +13,10 @@ interface DropdownProps {
   value: string;
   options: DropdownOption[];
   onChange(id: string): void;
+  /** A line under the label. */
+  description?: string;
+  /** A settings row: the name on the left, the choice on the right. */
+  inline?: boolean;
 }
 
 /** Matches the popup's max-h-56 (14rem). */
@@ -38,15 +43,24 @@ function Chevron({ open }: { open: boolean }) {
  * The app's own dropdown (a listbox), used instead of the browser's select so it matches the
  * design everywhere. Keyboard: arrows, Home, End, Enter, Space, Escape. Click outside closes it.
  */
-export function Dropdown({ label, value, options, onChange }: DropdownProps) {
+export function Dropdown({
+  label,
+  value,
+  options,
+  onChange,
+  description,
+  inline = false,
+}: DropdownProps) {
   const uid = useId();
   const labelId = `${uid}-label`;
   const buttonId = `${uid}-button`;
   const listId = `${uid}-list`;
+  const descId = `${uid}-description`;
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const [up, setUp] = useState(false);
   const root = useRef<HTMLDivElement>(null);
+  useRegisterOverlay(open);
 
   const selectedIndex = Math.max(
     0,
@@ -89,6 +103,8 @@ export function Dropdown({ label, value, options, onChange }: DropdownProps) {
     if (option?.disabled) return;
     if (option) onChange(option.id);
     setOpen(false);
+    // A click on the list moved the focus away; a dialog opened by the choice returns it here.
+    root.current?.querySelector('button')?.focus();
   }
 
   function onKeyDown(event: KeyboardEvent) {
@@ -134,48 +150,67 @@ export function Dropdown({ label, value, options, onChange }: DropdownProps) {
   }
 
   return (
-    <div ref={root} className="relative grid gap-2 short:gap-1" onKeyDown={onKeyDown}>
-      <span id={labelId} className="label">
-        {label}
+    <div
+      ref={root}
+      className={
+        inline
+          ? 'flex items-center justify-between gap-4 py-2.5 short:py-1.5'
+          : 'relative grid gap-2 short:gap-1'
+      }
+      onKeyDown={onKeyDown}
+    >
+      <span className={inline ? 'min-w-0' : 'contents'}>
+        <span id={labelId} className={inline ? 'block font-medium' : 'label'}>
+          {label}
+        </span>
+        {description && (
+          <span id={descId} className="block text-sm text-muted">
+            {description}
+          </span>
+        )}
       </span>
-      <button
-        type="button"
-        id={buttonId}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-controls={open ? listId : undefined}
-        aria-labelledby={`${labelId} ${buttonId}`}
-        aria-activedescendant={open ? `${listId}-${active}` : undefined}
-        onClick={() => (open ? setOpen(false) : openList())}
-        className="field-glass flex items-center justify-between gap-3 text-left"
-      >
-        <span className="truncate">{selected?.label ?? ''}</span>
-        <Chevron open={open} />
-      </button>
-      {open && (
-        <ul
-          id={listId}
-          role="listbox"
-          aria-labelledby={labelId}
-          className={`glass-popover absolute right-0 left-0 z-50 max-h-56 overflow-x-hidden overflow-y-auto p-1.5 [scrollbar-width:none] ${up ? 'bottom-full mb-2' : 'top-full mt-2'}`}
+      {/* The list opens under (or over) the button, as wide as the button. */}
+      <div className={inline ? 'relative w-1/2 max-w-72 shrink-0' : 'contents'}>
+        <button
+          type="button"
+          id={buttonId}
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          aria-controls={open ? listId : undefined}
+          aria-labelledby={`${labelId} ${buttonId}`}
+          aria-describedby={description ? descId : undefined}
+          aria-activedescendant={open ? `${listId}-${active}` : undefined}
+          onClick={() => (open ? setOpen(false) : openList())}
+          className={`field-glass flex items-center justify-between gap-3 text-left ${inline ? '!px-3.5 !py-2 text-sm' : ''}`}
         >
-          {options.map((option, index) => (
-            <li
-              key={option.id}
-              id={`${listId}-${index}`}
-              role="option"
-              aria-selected={option.id === value}
-              aria-disabled={option.disabled || undefined}
-              onMouseEnter={() => setActive(index)}
-              onClick={() => choose(index)}
-              className={`flex items-center justify-between gap-3 rounded-field px-3 py-2 ${option.disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'} ${index === active ? 'bg-white/10' : ''} ${option.id === value ? 'text-accent' : ''}`}
-            >
-              <span className="truncate">{option.label}</span>
-              {option.id === value && <span aria-hidden>✓</span>}
-            </li>
-          ))}
-        </ul>
-      )}
+          <span className="truncate">{selected?.label ?? ''}</span>
+          <Chevron open={open} />
+        </button>
+        {open && (
+          <ul
+            id={listId}
+            role="listbox"
+            aria-labelledby={labelId}
+            className={`glass-popover absolute right-0 left-0 z-50 max-h-56 overflow-x-hidden overflow-y-auto p-1.5 [scrollbar-width:none] ${up ? 'bottom-full mb-2' : 'top-full mt-2'}`}
+          >
+            {options.map((option, index) => (
+              <li
+                key={option.id}
+                id={`${listId}-${index}`}
+                role="option"
+                aria-selected={option.id === value}
+                aria-disabled={option.disabled || undefined}
+                onMouseEnter={() => setActive(index)}
+                onClick={() => choose(index)}
+                className={`flex items-center justify-between gap-3 rounded-field px-3 py-2 ${option.disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'} ${index === active ? 'bg-white/10' : ''} ${option.id === value ? 'text-accent' : ''}`}
+              >
+                <span className="truncate">{option.label}</span>
+                {option.id === value && <span aria-hidden>✓</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }

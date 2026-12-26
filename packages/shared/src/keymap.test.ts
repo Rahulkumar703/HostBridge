@@ -112,6 +112,17 @@ describe('schemas', () => {
   });
 });
 
+describe('Enter as a key', () => {
+  it('is allowed only together with Alt, from both Enter keys', () => {
+    expect(isValidAccelerator('Control+Alt+Enter')).toBe(true);
+    expect(isValidAccelerator('Enter')).toBe(false);
+    const press = { key: 'Enter', ctrlKey: true, altKey: true, shiftKey: false };
+    for (const code of ['Enter', 'NumpadEnter']) {
+      expect(acceleratorFromKeyEvent({ ...press, code })).toBe('Control+Alt+Enter');
+    }
+  });
+});
+
 describe('key enabled switches', () => {
   it('defaults every mapping to on except the capture-visibility key', () => {
     for (const action of KEYMAP_ACTIONS) {
@@ -145,15 +156,5 @@ describe('key enabled switches', () => {
         enabled: DEFAULT_KEY_ENABLED,
       }).success,
     ).toBe(true);
-  });
-});
-
-describe('question navigation keys', () => {
-  it('have in-app defaults that do not clash with any other default', () => {
-    expect(DEFAULT_KEYMAP.previousQuestion).toBe('Control+Shift+Up');
-    expect(DEFAULT_KEYMAP.nextQuestion).toBe('Control+Shift+Down');
-    expect(DEFAULT_KEY_ENABLED.previousQuestion && DEFAULT_KEY_ENABLED.nextQuestion).toBe(true);
-    const keys = Object.values(DEFAULT_KEYMAP);
-    expect(new Set(keys).size).toBe(keys.length);
   });
 });

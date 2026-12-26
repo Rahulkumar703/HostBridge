@@ -49,7 +49,6 @@ describe('direct-call history (ADR-0021 amendment)', () => {
           record: true,
           code,
           lines: [line],
-          answers: [],
           nameOf: () => 'Bob',
           isOwnVoice: () => false,
         }),

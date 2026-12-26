@@ -32,29 +32,3 @@ export function IconButton({
     </button>
   );
 }
-
-/** A compact text pill button (for confirmations). */
-export function PillButton({
-  onClick,
-  children,
-  tone = 'plain',
-}: {
-  onClick(): void;
-  children: React.ReactNode;
-  tone?: 'plain' | 'danger' | 'primary';
-}) {
-  const tones = {
-    plain: 'btn-secondary-glass',
-    danger: 'btn-secondary-glass text-danger',
-    primary: 'btn-primary',
-  } as const;
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`btn !px-3 !py-1.5 !text-sm !font-medium focus-visible:outline-2 focus-visible:outline-accent ${tones[tone]}`}
-    >
-      {children}
-    </button>
-  );
-}

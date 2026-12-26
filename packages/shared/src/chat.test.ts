@@ -22,6 +22,15 @@ describe('chat message', () => {
     expect(decodeChatMessage(encoded as Uint8Array)).toBe('hello');
   });
 
+  it('keeps line breaks, tabs and indentation, and fits the longest text in a packet', () => {
+    const text = '- one\r\n    - two\n\n```\n\tx\n```';
+    expect(decodeChatMessage(encodeChatMessage(text) as Uint8Array)).toBe(
+      '- one\n    - two\n\n```\n\tx\n```',
+    );
+    const hindi = '\u0915'.repeat(CHAT_MAX_TEXT);
+    expect(decodeChatMessage(encodeChatMessage(hindi) as Uint8Array)).toBe(hindi);
+  });
+
   it('refuses empty, blank and too long text', () => {
     expect(encodeChatMessage('   ')).toBeNull();
     expect(encodeChatMessage('a'.repeat(CHAT_MAX_TEXT + 1))).toBeNull();

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { HistoryApi, SubtitlePrefs } from '@hostbridge/shared';
+import { SUBTITLE_PREFS_CHANGED } from '../hooks/useSubtitlePrefs';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { Toggle } from './ui/Toggle';
 
 type PrefsApi = Pick<HistoryApi, 'getSubtitlePrefs' | 'setSubtitlePrefs'>;
 
-/** Loads the subtitle preferences and saves each change at once. */
-function useSubtitlePrefs(api: PrefsApi) {
+/** Loads the subtitle preferences and saves each change at once; a running call follows it. */
+function usePrefsForm(api: PrefsApi) {
   const [prefs, setPrefs] = useState<SubtitlePrefs | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -22,10 +23,13 @@ function useSubtitlePrefs(api: PrefsApi) {
   }, [api]);
 
   const update = useCallback(
-    async (next: SubtitlePrefs): Promise<boolean> => {
+    async (change: Partial<SubtitlePrefs>): Promise<boolean> => {
       setError(null);
       try {
-        setPrefs(await api.setSubtitlePrefs(next));
+        // The newest saved values first: another part of the page may have changed them.
+        const latest = await api.getSubtitlePrefs();
+        setPrefs(await api.setSubtitlePrefs({ ...latest, ...change }));
+        window.dispatchEvent(new Event(SUBTITLE_PREFS_CHANGED));
         return true;
       } catch {
         setError('Could not save the setting. Try again.');
@@ -39,65 +43,76 @@ function useSubtitlePrefs(api: PrefsApi) {
 
 function Failure({ message }: { message: string | null }) {
   return message ? (
-    <p role="alert" className="alert-glass p-3 text-sm">
+    <p role="alert" className="alert-glass my-2 p-3 text-sm">
       {message}
     </p>
   ) : null;
 }
 
+/** Whose voice gets subtitles (Settings > Subtitles and the call options). */
+export function SubtitleSourceToggles({ api }: { api: PrefsApi }) {
+  const { prefs, error, update } = usePrefsForm(api);
+  return (
+    <>
+      <Failure message={error} />
+      {prefs && (
+        <>
+          <Toggle
+            label="Other people"
+            description="Their voices, and the sound of a screen they share."
+            checked={prefs.subtitleOthers}
+            onChange={(subtitleOthers) => void update({ subtitleOthers })}
+          />
+          <Toggle
+            label="My own voice"
+            checked={prefs.subtitleMyVoice}
+            onChange={(subtitleMyVoice) => void update({ subtitleMyVoice })}
+          />
+          <Toggle
+            label="My computer sound"
+            description="What this PC plays, like a video or a meeting. You do not have to share your screen."
+            checked={prefs.subtitleMySound}
+            onChange={(subtitleMySound) => void update({ subtitleMySound })}
+          />
+        </>
+      )}
+    </>
+  );
+}
+
 /** Settings > Subtitles: auto copy of finished lines and the optional saved history. */
-export function SubtitleHistoryToggles({ api }: { api: HistoryApi }) {
-  const { prefs, error, update } = useSubtitlePrefs(api);
+export function SubtitleHistorySettings({
+  api,
+}: {
+  api: PrefsApi & Pick<HistoryApi, 'deleteAll'>;
+}) {
+  const { prefs, error, update } = usePrefsForm(api);
   const [asking, setAsking] = useState(false);
   const [offering, setOffering] = useState(false);
 
-  if (!prefs) return <Failure message={error} />;
-
   return (
-    <section aria-label="Copy and history" className="grid gap-2">
+    <>
       <Failure message={error} />
-      <div className="glass rounded-field px-4">
-        <Toggle
-          label="Subtitle other people"
-          description="Their voices and shared screen sound get subtitles and AI answers."
-          checked={prefs.subtitleOthers}
-          onChange={(subtitleOthers) => void update({ ...prefs, subtitleOthers })}
-        />
-        <Toggle
-          label="Subtitle my own voice"
-          description="Your microphone gets subtitles and AI answers too."
-          checked={prefs.subtitleMyVoice}
-          onChange={(subtitleMyVoice) => void update({ ...prefs, subtitleMyVoice })}
-        />
-        <Toggle
-          label="Subtitle my computer sound"
-          description="What this PC plays, like a video or a meeting, even when you are not sharing your screen."
-          checked={prefs.subtitleMySound}
-          onChange={(subtitleMySound) => void update({ ...prefs, subtitleMySound })}
-        />
-        <Toggle
-          label="Auto copy finished lines"
-          description="Each finished subtitle line is copied to the clipboard."
-          checked={prefs.autoCopyLines}
-          onChange={(autoCopyLines) => void update({ ...prefs, autoCopyLines })}
-        />
-        <Toggle
-          label="Always scroll to the newest line"
-          description="The list jumps to the newest line or answer, even if you scrolled up."
-          checked={prefs.scrollToLatest}
-          onChange={(scrollToLatest) => void update({ ...prefs, scrollToLatest })}
-        />
-        <Toggle
-          label="Save subtitle and answer history on this PC"
-          description="Saves subtitles and AI answers for rooms you own and direct calls. Kept encrypted on this PC for up to 24 hours."
-          checked={prefs.saveHistory}
-          onChange={(on) => {
-            if (!on) setOffering(true);
-            else if (prefs.historyNoticeAccepted) void update({ ...prefs, saveHistory: true });
-            else setAsking(true);
-          }}
-        />
-      </div>
+      {prefs && (
+        <>
+          <Toggle
+            label="Auto copy finished lines"
+            description="Each finished line goes to the clipboard."
+            checked={prefs.autoCopyLines}
+            onChange={(autoCopyLines) => void update({ autoCopyLines })}
+          />
+          <Toggle
+            label="Save subtitles on this PC"
+            description="For rooms you own and direct calls. Kept encrypted for up to 24 hours."
+            checked={prefs.saveHistory}
+            onChange={(on) => {
+              if (!on) setOffering(true);
+              else if (prefs.historyNoticeAccepted) void update({ saveHistory: true });
+              else setAsking(true);
+            }}
+          />
+        </>
+      )}
 
       {offering && (
         <ConfirmDialog
@@ -108,11 +123,11 @@ export function SubtitleHistoryToggles({ api }: { api: HistoryApi }) {
           onDismiss={() => setOffering(false)}
           onCancel={() => {
             setOffering(false);
-            void update({ ...prefs, saveHistory: false });
+            void update({ saveHistory: false });
           }}
           onConfirm={() => {
             setOffering(false);
-            void update({ ...prefs, saveHistory: false }).then(async (ok) => {
+            void update({ saveHistory: false }).then(async (ok) => {
               if (ok) await api.deleteAll().catch(() => undefined);
             });
           }}
@@ -128,13 +143,13 @@ export function SubtitleHistoryToggles({ api }: { api: HistoryApi }) {
           onCancel={() => setAsking(false)}
           onConfirm={() => {
             setAsking(false);
-            void update({ ...prefs, saveHistory: true, historyNoticeAccepted: true });
+            void update({ saveHistory: true, historyNoticeAccepted: true });
           }}
         >
-          This stores other people&apos;s words, encrypted, on this PC for rooms you own. It is kept
-          for up to 24 hours and deleted when the room ends.
+          This stores other people&apos;s words, encrypted, on this PC, for rooms you own and direct
+          calls. It is kept for up to 24 hours and deleted when the room ends.
         </ConfirmDialog>
       )}
-    </section>
+    </>
   );
 }

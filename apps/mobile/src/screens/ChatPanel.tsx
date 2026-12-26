@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { FlatList, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { CHAT_MAX_TEXT } from '@hostbridge/shared';
 import type { ChatItem } from '../lib/chat';
 import { BUBBLE_MAX, colors, nameColor, radius, space } from '../theme';
 import { Composer } from '../components/Composer';
@@ -169,7 +170,7 @@ export function ChatPanel({
           )
         }
       />
-      <Composer onSend={send} maxLength={500} />
+      <Composer onSend={send} maxLength={CHAT_MAX_TEXT} />
     </Keyboard>
   );
 }

@@ -6,10 +6,7 @@ export const KEYMAP_ACTIONS = [
   'toggleMicrophone',
   'toggleCamera',
   'toggleLock',
-  'answerLatest',
   'toggleSubtitles',
-  'previousQuestion',
-  'nextQuestion',
   'moveToCorner',
   'cycleSize',
   'nudgeLeft',
@@ -21,6 +18,9 @@ export const KEYMAP_ACTIONS = [
   'toggleClickThrough',
   'toggleCaptureVisibility',
   'pauseOnTopForScreenshot',
+  'browserScrollUp',
+  'browserScrollDown',
+  'browserSendScreen',
 ] as const;
 export type KeymapAction = (typeof KEYMAP_ACTIONS)[number];
 
@@ -38,6 +38,9 @@ export const GLOBAL_KEYMAP_ACTIONS = [
   'toggleClickThrough',
   'toggleCaptureVisibility',
   'pauseOnTopForScreenshot',
+  'browserScrollUp',
+  'browserScrollDown',
+  'browserSendScreen',
 ] as const satisfies readonly KeymapAction[];
 export type GlobalKeymapAction = (typeof GLOBAL_KEYMAP_ACTIONS)[number];
 
@@ -51,13 +54,8 @@ export const DEFAULT_KEYMAP: Readonly<Record<KeymapAction, string>> = {
   toggleMicrophone: 'Control+D',
   toggleCamera: 'Control+E',
   toggleLock: 'Control+L',
-  /** A for "answer": answers the newest line from others. In-app only. */
-  answerLatest: 'Control+Shift+A',
   /** S for "subtitles": turns subtitles on or off. In-app only. */
   toggleSubtitles: 'Control+Shift+S',
-  /** Up and down arrows with Shift: step through the questions of the subtitle list. In-app only. */
-  previousQuestion: 'Control+Shift+Up',
-  nextQuestion: 'Control+Shift+Down',
   moveToCorner: 'Control+Alt+C',
   cycleSize: 'Control+Alt+S',
   nudgeLeft: 'Control+Alt+Left',
@@ -71,6 +69,11 @@ export const DEFAULT_KEYMAP: Readonly<Record<KeymapAction, string>> = {
   toggleCaptureVisibility: 'Control+Alt+H',
   /** P for "pause on top": lowers the window for a screenshot with the Windows snipping tool. */
   pauseOnTopForScreenshot: 'Control+Alt+P',
+  /** U for up, D for down: scroll the website in the browser. */
+  browserScrollUp: 'Control+Alt+U',
+  browserScrollDown: 'Control+Alt+D',
+  /** Sends a picture of the screen to ChatGPT in the browser. */
+  browserSendScreen: 'Control+Alt+Enter',
 };
 
 /**
@@ -82,10 +85,7 @@ export const DEFAULT_KEY_ENABLED: Readonly<Record<KeymapAction, boolean>> = {
   toggleMicrophone: true,
   toggleCamera: true,
   toggleLock: true,
-  answerLatest: true,
   toggleSubtitles: true,
-  previousQuestion: true,
-  nextQuestion: true,
   moveToCorner: true,
   cycleSize: true,
   nudgeLeft: true,
@@ -97,6 +97,9 @@ export const DEFAULT_KEY_ENABLED: Readonly<Record<KeymapAction, boolean>> = {
   toggleClickThrough: true,
   toggleCaptureVisibility: false,
   pauseOnTopForScreenshot: true,
+  browserScrollUp: true,
+  browserScrollDown: true,
+  browserSendScreen: true,
 };
 
 export type KeyEnabled = Record<KeymapAction, boolean>;
@@ -110,7 +113,6 @@ export const setKeyEnabledPayloadSchema = z.object({
   action: z.enum(KEYMAP_ACTIONS),
   enabled: z.boolean(),
 });
-export type SetKeyEnabledPayload = z.infer<typeof setKeyEnabledPayloadSchema>;
 
 /** `unavailable`: another app owns the key (the mapping stays off), or the choice could not be saved. */
 export const setKeyEnabledResultSchema = z.discriminatedUnion('ok', [
@@ -128,7 +130,7 @@ export const keymapSchema = z.record(keymapActionSchema, z.string().max(40)) as 
 export type Keymap = Record<KeymapAction, string>;
 
 const MODIFIERS = ['Control', 'Alt', 'Shift'] as const;
-const KEY_PATTERN = /^(?:[A-Z0-9]|F(?:[1-9]|1[0-2])|Left|Right|Up|Down|[\\/;',.\-=[\]`])$/;
+const KEY_PATTERN = /^(?:[A-Z0-9]|F(?:[1-9]|1[0-2])|Left|Right|Up|Down|Enter|[\\/;',.\-=[\]`])$/;
 
 /** Splits into modifiers and key, or null if the syntax is not allowed. */
 function parse(accelerator: string): { modifiers: string[]; key: string } | null {
@@ -141,12 +143,13 @@ function parse(accelerator: string): { modifiers: string[]; key: string } | null
   if (new Set(parts).size !== parts.length) return null;
   if (!parts.every((p) => (MODIFIERS as readonly string[]).includes(p))) return null;
   if (!parts.includes('Control') && !parts.includes('Alt')) return null;
+  if (key === 'Enter' && !parts.includes('Alt')) return null; // Control+Enter sends in many apps
   return { modifiers: parts, key };
 }
 
 /**
  * True for 1-3 modifiers (Control, Alt, Shift; at least one of Control or Alt) plus exactly one
- * key from A-Z, 0-9, F1-F12, the arrow keys or \ / ; ' , . - = [ ] `. No Meta/Super.
+ * key from A-Z, 0-9, F1-F12, the arrow keys, Enter (with Alt) or \ / ; ' , . - = [ ] `. No Meta/Super.
  */
 export function isValidAccelerator(accelerator: string): boolean {
   return parse(accelerator) !== null;
@@ -183,6 +186,8 @@ const PUNCTUATION_CODES: Record<string, string> = {
   ArrowRight: 'Right',
   ArrowUp: 'Up',
   ArrowDown: 'Down',
+  Enter: 'Enter',
+  NumpadEnter: 'Enter',
 };
 
 /**
@@ -216,7 +221,6 @@ export const setShortcutPayloadSchema = z.object({
   action: keymapActionSchema,
   accelerator: z.string().max(40).nullable(),
 });
-export type SetShortcutPayload = z.infer<typeof setShortcutPayloadSchema>;
 
 export const setShortcutResultSchema = z.discriminatedUnion('ok', [
   z.object({ ok: z.literal(true), keymap: keymapSchema }),

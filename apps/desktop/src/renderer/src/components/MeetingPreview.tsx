@@ -9,12 +9,11 @@ export function meetingLabel(start: number): string {
   return `${day} · ${time}`;
 }
 
-/** "2 lines · 1 answer · 10 min". */
+/** "2 lines · 10 min". Answers saved by older versions are not counted. */
 export function summaryText(m: HistorySessionSummary): string {
   const lines = m.count - m.answers;
   const minutes = Math.round((m.end - m.start) / 60_000);
   const parts = [`${lines} ${lines === 1 ? 'line' : 'lines'}`];
-  parts.push(`${m.answers} ${m.answers === 1 ? 'answer' : 'answers'}`);
   if (minutes >= 1) parts.push(`${minutes} min`);
   return parts.join(' · ');
 }
@@ -30,7 +29,7 @@ export function previewLines(entries: readonly HistoryEntry[], max = 3): string[
 export type MeetingPreviewApi = Pick<HistoryApi, 'get'>;
 
 /**
- * Date, counts, a badge when answers exist and the first lines of one saved meeting. Shared by the
+ * Date, length and the first lines of one saved meeting. Shared by the
  * owner's history list and the chat's saved-subtitles sheet. Lines load once, when the row mounts.
  */
 export function MeetingPreview({
@@ -61,9 +60,6 @@ export function MeetingPreview({
         <span className="text-sm font-semibold">{meetingLabel(meeting.start)}</span>
         <span className="text-xs text-muted">{summaryText(meeting)}</span>
       </span>
-      {meeting.answers > 0 && (
-        <span className="pill-glass !w-fit !gap-0 !px-2 !py-0 text-[0.65rem]">Has answers</span>
-      )}
       {lines === null && <span className="text-xs text-muted">Loading preview…</span>}
       {lines?.map((line, i) => (
         <span key={i} className="truncate text-xs text-muted">

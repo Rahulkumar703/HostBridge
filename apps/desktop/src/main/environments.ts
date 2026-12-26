@@ -111,6 +111,15 @@ export function builtinServer(
 /** The most servers the user can save (same as MAX_SAVED_SERVERS in shared; kept local for plain Node). */
 export const MAX_SERVERS = 10;
 
+/**
+ * Where the sign-in of a server is kept. One file each: a refresh token must never be sent to
+ * another server. The built-in server keeps the name of earlier versions.
+ */
+export function sessionFileName(serverId: string): string {
+  if (serverId === BUILTIN_SERVER_ID) return 'session.bin';
+  return `session-${serverId.replace(/[^a-z0-9-]/gi, '')}.bin`;
+}
+
 /** The id of a saved server: a stable hash of its address, so it survives restarts and dedupes. */
 export function serverIdFor(address: string): string {
   let hash = 0x811c9dc5;

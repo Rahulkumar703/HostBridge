@@ -7,6 +7,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
+import { useRegisterOverlay } from '../hooks/useOverlayOpen';
 import { COMPOSER_BUTTON } from './composerStyles';
 
 export interface PopupTab {
@@ -48,6 +49,7 @@ export function ComposerPopup({
   const box = useRef<HTMLDivElement>(null);
   const tabButtons = useRef(new Map<string, HTMLButtonElement>());
   const baseId = useId();
+  useRegisterOverlay(open && !disabled);
   const active = tabs.find((t) => t.id === activeId) ?? tabs[0];
   const showTabs = tabs.length > 1;
 

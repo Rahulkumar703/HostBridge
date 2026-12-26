@@ -1,5 +1,7 @@
 # Realtime answers (spec)
 
+> **Removed on 2026-12-25 (ADR-0034).** The app no longer makes AI answers; ChatGPT in the built-in browser does this. Kept as a record only.
+
 _Written 2026-12-06. Amended 2026-12-07 (RA-11 and autoAnswer; answers shown in the subtitle list). Status: **partly built in code** (core, keys and UI exist, uncommitted); **not verified** in the real app, E2E not run. Current state: `docs/PROJECT_STATUS.md`. Answer history: `docs/product/SUBTITLE_HISTORY.md`, ADR-0021._
 
 Labels used below: **[decision]** = you decided it, **[recommendation]** = my suggestion, **[unverified]** = a fact I could not confirm from an official source. `requirement.md` has no requirement for subtitles or AI answers, so this is a **new requirement** (IDs `RA-xx`). Design reasoning: ADR-0019. Related: ADR-0016 (local subtitles), ADR-0018 (AssemblyAI cloud subtitles).

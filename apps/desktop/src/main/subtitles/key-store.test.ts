@@ -87,7 +87,7 @@ describe('key store', () => {
     await expect(m.remove('nope-nope')).rejects.toThrow();
   });
 
-  it('uses the first usable key and moves on when one is exhausted or refused', async () => {
+  it('uses the next usable key and moves on when one is exhausted or refused', async () => {
     const m = make();
     await m.add('A', KEY_A);
     await m.add('B', KEY_B);
@@ -102,7 +102,7 @@ describe('key store', () => {
     expect(states).toEqual(['exhausted', 'invalid', 'ready']);
   });
 
-  it('rotates per session start, skips unusable keys and keeps order when off', async () => {
+  it('takes turns per session start and skips unusable keys', async () => {
     const m = make();
     await m.add('A', KEY_A);
     await m.add('B', KEY_B);
@@ -117,8 +117,6 @@ describe('key store', () => {
     ]);
     await m.report(b?.id as string, 'invalid');
     expect([await pick(), await pick()]).toEqual([KEY_C, KEY_A]);
-    m.setRotation(false);
-    expect([await pick(), await pick()]).toEqual([KEY_A, KEY_A]);
   });
 
   it('keeps the rotation place when the last used key is removed', async () => {

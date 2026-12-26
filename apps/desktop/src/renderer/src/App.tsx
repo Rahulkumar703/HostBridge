@@ -13,17 +13,17 @@ import { COMPUTER_SOURCE_ID, useSubtitleFeeder } from './hooks/useSubtitleFeeder
 import { useBridgeAdapter, useSubtitles } from './hooks/useSubtitles';
 import { SubtitleSenderContext } from './messaging/SubtitleSenderContext';
 import type { SubtitleSender } from './messaging/subtitleSender';
-import { navigateQuestion } from './subtitles/questionUnits';
-import { SUBTITLES_JUMP_LATEST, SubtitleBar, SubtitleToggle } from './components/SubtitleControls';
-import { bridgeAnswers, useAnswers } from './hooks/useAnswers';
+import { SubtitleToggle } from './components/SubtitleToggle';
+import { useBrowser } from './hooks/useBrowser';
 import { useComputerSound } from './hooks/useComputerSound';
-import { SUBTITLE_PREFS_CHANGED, useSubtitlePrefs } from './hooks/useSubtitlePrefs';
+import { saveCaptionPosition, useSubtitlePrefs } from './hooks/useSubtitlePrefs';
 import { useHistoryRecorder } from './hooks/useHistoryRecorder';
 import { sourceKind, sourceParticipantId } from './subtitles/types';
 import {
   acceleratorFromKeyEvent,
   type Conversation,
   type DmCallMedia,
+  type InAppKeymapAction,
   formatAccelerator,
   DEFAULT_KEYMAP,
   DEFAULT_KEY_ENABLED,
@@ -34,7 +34,6 @@ import {
   type AppInfo,
   type KeyEnabled,
   type Keymap,
-  type KeymapAction,
 } from '@hostbridge/shared';
 import type { RoomsApi } from './api/roomsClient';
 import { describeStartError } from './api/startErrors';
@@ -46,6 +45,7 @@ import { directCallCodes } from './messaging/directCall';
 import { HistoryCodeContext } from './hooks/historyCodeContext';
 import { setDirectCallCodes } from './components/historyCleanup';
 import { useIncomingCall } from './hooks/useIncomingCall';
+import { useCallSounds } from './hooks/useCallSounds';
 import { useAlerts } from './messaging/alertPrefs';
 import { IncomingCallPrompt } from './components/messaging/IncomingCallPrompt';
 import { StoredChatBridge } from './components/StoredChatBridge';
@@ -56,6 +56,7 @@ import { MeetingTimer } from './components/MeetingTimer';
 import { TitleBar } from './components/TitleBar';
 import { JoinForm } from './components/JoinForm';
 import {
+  CrownIcon,
   BackIcon,
   CameraIcon,
   GearIcon,
@@ -63,24 +64,33 @@ import {
   LogoMark,
   MicIcon,
   ScreenIcon,
+  GlobeIcon,
   ShieldIcon,
-  SlidersIcon,
   UsersIcon,
   LogInIcon,
   VideoPlusIcon,
+  ExpandIcon,
 } from './components/Icons';
 import { dropGone, isStaged, togglePin } from './components/layout';
 import { useUpdateStatus } from './components/useUpdateStatus';
-import type { SettingsOpenTab } from './components/SettingsDialog';
+import type { SettingsTarget } from './components/SettingsDialog';
 import { describeError } from './realtime/errorMessages';
 import { useAutoHideError } from './hooks/useAutoHideError';
 import type { CallSessionApi } from './realtime/callSession';
-import type { DeviceKind, VideoResolution } from './realtime/types';
+import type { DeviceKind } from './realtime/types';
 
 // Settings is not on the first screen, so its code loads when it is first opened.
 const SettingsDialog = lazy(() =>
   import('./components/SettingsDialog').then((m) => ({ default: m.SettingsDialog })),
 );
+
+/** The in-app keys, in the order they are matched. */
+const IN_APP_ACTIONS: readonly InAppKeymapAction[] = [
+  'toggleMicrophone',
+  'toggleCamera',
+  'toggleLock',
+  'toggleSubtitles',
+];
 
 const NO_SUBSCRIBE = () => () => undefined;
 const EMPTY_DM: Pick<DmState, 'conversations' | 'messages'> = { conversations: [], messages: {} };
@@ -114,15 +124,17 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
   const [ownedCode, setOwnedCode] = useState<string | null>(null);
   /** Rooms this person started from a direct chat in this session (known before the server data). */
   const [startedDirect, setStartedDirect] = useState<readonly string[]>([]);
+  /** The room of a call you started from a chat, until somebody answers. */
+  const [callingCode, setCallingCode] = useState<string | null>(null);
   const [homeError, setHomeError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const browser = useBrowser();
   /** Sign in and sign up live on their own screen, opened from the join screen. */
   const [showAuth, setShowAuth] = useState(false);
   const devices = useMemo(
     () => ({
       list: () => session.listDevices(),
       set: (kind: DeviceKind, id: string) => void session.setDevice(kind, id),
-      setResolution: (resolution: VideoResolution) => void session.setVideoResolution(resolution),
     }),
     [session],
   );
@@ -152,18 +164,11 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
   const [updateStatus] = useUpdateStatus();
   const updateReady = updateStatus.state === 'available' || updateStatus.state === 'downloaded';
   const [settingsOpen, setSettingsOpen] = useState(false);
-  // The subtitle preferences are saved as they are changed in Settings. However the dialog closes
-  // (Close, Esc, click-through, joining a room), the call re-reads them, so a switch turned off
-  // there never stays on in the call.
-  const settingsWasOpen = useRef(false);
-  useEffect(() => {
-    if (settingsOpen) settingsWasOpen.current = true;
-    else if (settingsWasOpen.current) {
-      settingsWasOpen.current = false;
-      window.dispatchEvent(new Event(SUBTITLE_PREFS_CHANGED));
-    }
-  }, [settingsOpen]);
-  const [settingsTab, setSettingsTab] = useState<SettingsOpenTab>('audio');
+  const [settingsPage, setSettingsPage] = useState<SettingsTarget>('home');
+  const openSettings = useCallback((page: SettingsTarget = 'home') => {
+    setSettingsPage(page);
+    setSettingsOpen(true);
+  }, []);
   const [roomLimit, setRoomLimit] = useState(false);
   /** Turning click-through on was refused (its key is not available, or the window is hidden). */
   const [clickThroughRefused, setClickThroughRefused] = useState(false);
@@ -213,6 +218,12 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
   const inCall = state.status === 'connected' || state.status === 'reconnecting';
   /** A tile fills the window: the header is covered, so the same pill shows the live states. */
   const [tileFull, setTileFull] = useState(false);
+  /** Set while the browser fills the window: leaves that. */
+  const [exitBrowserFull, setExitBrowserFull] = useState<(() => void) | null>(null);
+  const onFullWindowChange = useCallback((full: boolean, exit?: () => void) => {
+    setTileFull(full);
+    setExitBrowserFull(() => exit ?? null);
+  }, []);
   const showPill =
     inCall &&
     (tileFull || locked) &&
@@ -235,8 +246,21 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
     [dm, alerts.popup, alerts.hiddenCheck],
   );
   const incoming = useIncomingCall({ dm: dm ?? null, myId: signedInId, windowShown, alerts });
+  // You called someone: it rings on your side until somebody is in the call with you.
+  const answered = state.participants.some((participant) => !participant.isLocal);
+  useEffect(() => {
+    if (answered || state.status === 'disconnected' || state.status === 'failed') {
+      setCallingCode(null);
+    }
+  }, [answered, state.status]);
+  useCallSounds({
+    incoming: incoming.call?.messageId ?? null,
+    inCall,
+    calling: callingCode === roomCode && state.status === 'connected' && !answered,
+  });
   const staged = isStaged(state, pinnedIds);
-  const participantsOpen = sidebarChoice ?? staged;
+  // The sidebar never opens by itself over the browser.
+  const participantsOpen = sidebarChoice ?? (staged && !browser.active);
   // The room's host: created here or opened from My rooms (ownedCode), or any signed-in owner who
   // joined by typing the code: the room data names its owner (the server enforces every host action).
   const roomOwner = useSyncExternalStore(
@@ -258,7 +282,6 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
   const participantsRef = useRef(state.participants);
   participantsRef.current = state.participants;
   const subtitleNameOf = useCallback((sourceId: string) => {
-    if (sourceKind(sourceId) === 'ai') return 'AI';
     // Your own computer sound is yours: it carries your name (the screen icon shows what it is).
     const person =
       sourceId === COMPUTER_SOURCE_ID
@@ -276,7 +299,6 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
   const subtitles = useSubtitles({
     adapter: subtitleAdapter,
     copyText: (text) => window.hostbridge.copySubtitleText(text),
-    nameOf: subtitleNameOf,
     inCall,
     autoCopyLines: subtitlePrefs.autoCopyLines,
   });
@@ -285,14 +307,11 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
     subtitles.enabled &&
       subtitles.status.state === 'on' &&
       subtitlePrefs.subtitleMySound &&
-      subtitles.shareSound &&
       !sharingSound,
   );
   const feederInput = useMemo(
     () => ({
       participants: state.participants,
-      shareSound: subtitles.shareSound,
-      voices: subtitles.voices,
       others: subtitlePrefs.subtitleOthers,
       myVoice: subtitlePrefs.subtitleMyVoice,
       mySound: subtitlePrefs.subtitleMySound,
@@ -301,8 +320,6 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
     }),
     [
       state.participants,
-      subtitles.shareSound,
-      subtitles.voices,
       subtitlePrefs.subtitleOthers,
       subtitlePrefs.subtitleMyVoice,
       subtitlePrefs.subtitleMySound,
@@ -315,27 +332,6 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
     feederInput,
     subtitles.isIdle,
     subtitles.pushPcm,
-  );
-  // Answers: read and listened to only while subtitles are on; main stops them with subtitles.
-  const [answersApi] = useState(bridgeAnswers);
-  // Answers are longer than the 64-character room-code copy channel allows; use the subtitle one.
-  const copyAnswer = useCallback((text: string) => window.hostbridge.copySubtitleText(text), []);
-  const linesRef = useRef(subtitles.lines);
-  linesRef.current = subtitles.lines;
-  const newestLineId = useCallback(() => linesRef.current.at(-1)?.id ?? null, []);
-  const answers = useAnswers({
-    api: answersApi,
-    subtitlesOn: subtitles.enabled,
-    inCall,
-    newestLineId,
-  });
-  const copyAnswerText = useCallback(
-    (text: string) =>
-      copyAnswer(text).then(
-        () => true,
-        () => false,
-      ),
-    [copyAnswer],
   );
   // Room history: for a room you own or one you started/joined from a direct call (ADR-0021,
   // amended 2026-12-21), only when saving is on. Typed-code joins of someone else's room stay out.
@@ -357,22 +353,16 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
     record: recordHistory && subtitles.enabled,
     code: historyCode,
     lines: subtitles.lines,
-    answers: answers.answers,
     nameOf: subtitleNameOf,
     isOwnVoice,
     saveOwnVoice: subtitlePrefs.subtitleMyVoice,
   });
-  // Tell the others (a tiny notice over the chat data channel) while your subtitles are on,
-  // whether AI answers are on too, and whether you save them as history.
+  // Tell the others (a tiny notice over the chat data channel) while your subtitles are on, and
+  // whether you save them as history.
   const subtitlesEnabled = subtitles.enabled;
-  const answersEnabled = answers.enabled;
   useEffect(() => {
-    session.chat.setSubtitlesOn(
-      inCall && subtitlesEnabled,
-      inCall && answersEnabled,
-      recordHistory,
-    );
-  }, [session, inCall, subtitlesEnabled, answersEnabled, recordHistory]);
+    session.chat.setSubtitlesOn(inCall && subtitlesEnabled, recordHistory);
+  }, [session, inCall, subtitlesEnabled, recordHistory]);
   /** An icon opens the sidebar on its tab, or closes it when that tab is already showing. */
   function toggleSidebarTab(tab: SidebarTab) {
     if (participantsOpen && shownTab === tab) {
@@ -441,57 +431,65 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
     }
   }, [inCall, state.participants]);
 
-  // The answer shortcut: answers the newest finished line from others (not your own voice, not an
-  // AI line) and shows it. It does nothing while an answer is still being written or answers are off.
-  const answerLatestRef = useRef<() => void>(() => undefined);
-  answerLatestRef.current = () => {
-    if (!answers.enabled || answers.busy) return;
-    const line = [...linesRef.current]
-      .reverse()
-      .find(
-        (item) =>
-          item.final &&
-          item.seq !== undefined &&
-          item.text.trim() !== '' &&
-          sourceKind(item.sourceId) !== 'ai' &&
-          (subtitlePrefs.subtitleMyVoice ||
-            subtitlePrefs.subtitleMySound ||
-            !isOwnVoice(item.sourceId)),
-      );
-    if (!line) return;
-    answers.answerThis(`${line.sourceId}:${String(line.seq)}`);
-    window.dispatchEvent(new Event(SUBTITLES_JUMP_LATEST));
-  };
-
-  // The subtitles shortcut does the same as the header button (and the drawer's Stop button).
+  // The subtitles shortcut does the same as the header button.
   const toggleSubtitlesRef = useRef<() => void>(() => undefined);
   toggleSubtitlesRef.current = () => {
     if (!subtitles.available) return;
     subtitles.setEnabled(!subtitles.enabled);
   };
 
-  // In-app shortcuts (microphone, camera, lock, answer the newest line). The hide/show key is global and lives in main.
+  // In-app shortcuts (microphone, camera, lock, subtitles). The hide/show key is global and lives in main.
+  const runAction = (action: InAppKeymapAction) => {
+    if (action === 'toggleMicrophone') void session.toggleMicrophone();
+    else if (action === 'toggleCamera') void session.toggleCamera();
+    else if (action === 'toggleLock') setLocked((current) => !current);
+    else if (action === 'toggleSubtitles') toggleSubtitlesRef.current();
+  };
+  const runActionRef = useRef(runAction);
+  runActionRef.current = runAction;
+
   useEffect(() => {
     if (!inCall || settingsOpen) return;
     const onKey = (event: KeyboardEvent) => {
       const pressed = acceleratorFromKeyEvent(event);
       if (!pressed) return;
-      const match = (action: KeymapAction) =>
-        keyEnabled[action] &&
-        normalizeAccelerator(pressed) === normalizeAccelerator(keymap[action]);
-      if (match('toggleMicrophone')) void session.toggleMicrophone();
-      else if (match('toggleCamera')) void session.toggleCamera();
-      else if (match('toggleLock')) setLocked((current) => !current);
-      else if (match('answerLatest')) answerLatestRef.current();
-      else if (match('toggleSubtitles')) toggleSubtitlesRef.current();
-      else if (match('previousQuestion')) navigateQuestion('previous');
-      else if (match('nextQuestion')) navigateQuestion('next');
-      else return;
+      const action = IN_APP_ACTIONS.find(
+        (item) =>
+          keyEnabled[item] && normalizeAccelerator(pressed) === normalizeAccelerator(keymap[item]),
+      );
+      if (!action) return;
+      runActionRef.current(action);
       event.preventDefault();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [inCall, settingsOpen, keymap, keyEnabled, session]);
+  }, [inCall, settingsOpen, keymap, keyEnabled]);
+
+  // The same keys pressed while the website has the keyboard: main sends the action's name.
+  const onShortcut = browser.onShortcut;
+  useEffect(() => {
+    if (!inCall || settingsOpen) return;
+    return onShortcut((action) => {
+      if (keyEnabled[action]) runActionRef.current(action);
+    });
+  }, [inCall, settingsOpen, keyEnabled, onShortcut]);
+
+  const closeBrowser = browser.close;
+
+  // Which subtitle source is your own voice, so main can leave it out of what goes to ChatGPT.
+  const setOwnVoice = browser.setOwnVoice;
+  const ownVoice = inCall && localId ? `mic:${localId}` : null;
+  const reportedVoice = useRef<string | null>(null);
+  useEffect(() => {
+    if (ownVoice === reportedVoice.current) return;
+    reportedVoice.current = ownVoice;
+    setOwnVoice(ownVoice);
+  }, [ownVoice, setOwnVoice]);
+
+  // Browser mode belongs to a call; it ends when the call ends for any reason.
+  useEffect(() => {
+    if (!inCall && !connecting) closeBrowser();
+  }, [inCall, connecting, closeBrowser]);
 
   // Owner controls belong to a call; they go away when the call ends for any reason.
   useEffect(() => {
@@ -530,6 +528,7 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
       const plain = plainRoomCode(code);
       setStartedDirect((list) => (list.includes(plain) ? list : [...list, plain]));
       await joinRoom(code, '', media === 'video');
+      setCallingCode(code);
     } catch (error) {
       const failure = describeStartError(error);
       setHomeError(failure.message);
@@ -615,7 +614,6 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
 
   const joinPanel = (
     <div className="m-auto grid w-full max-w-md animate-rise justify-items-center gap-[clamp(0.5rem,2.5vh,1.5rem)] py-2 text-center short:py-0">
-      <p className="eyebrow short:hidden">Calls, quietly</p>
       <h2 className="short:sr-only text-[clamp(1.75rem,6vh,3rem)] leading-[1.05] font-semibold tracking-tight">
         {account.status === 'signedIn' ? 'Start or join a call' : 'Join a call'}
       </h2>
@@ -650,7 +648,6 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
         </div>
       ) : (
         <div className="grid w-full justify-items-center gap-4 text-left">
-          <h3 className="text-xl font-semibold tracking-tight short:sr-only">Join as a guest</h3>
           <JoinForm
             busy={connecting}
             disabled={!config}
@@ -670,86 +667,117 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
     </div>
   );
 
+  // Mic, camera, screen share and capture hiding while the header is covered, and the ways out.
+  // While the browser shows, the website covers all below the title bar, so they sit in the bar.
+  const inTitleBar = browser.active;
+  const stateIcon = inTitleBar ? '[&_svg]:size-4' : '';
+  const statePill = showPill && (
+    <div
+      data-testid="locked-pill"
+      className={`pill-glass gap-1.5 px-1.5 text-xs ${stateIcon} ${inTitleBar ? 'h-7 py-0' : 'fixed top-11 left-2 z-50 py-1'}`}
+    >
+      {state.micEnabled && (
+        <span role="img" aria-label="Microphone is on" className="text-accent">
+          <MicIcon />
+        </span>
+      )}
+      {state.cameraEnabled && (
+        <span role="img" aria-label="Camera is on" className="text-accent">
+          <CameraIcon />
+        </span>
+      )}
+      {state.sharing && (
+        <span role="img" aria-label="Sharing your screen" className="text-accent">
+          <ScreenIcon />
+        </span>
+      )}
+      {info && (
+        <span
+          role="img"
+          aria-label={
+            info.contentProtection ? 'Hidden from screen share' : 'Visible in screen share'
+          }
+          title={info.contentProtection ? 'Hidden from screen share' : 'Visible in screen share'}
+          className={info.contentProtection ? 'text-ok' : 'text-danger'}
+        >
+          <ShieldIcon off={!info.contentProtection} />
+        </span>
+      )}
+    </div>
+  );
+  const unlockButton = inCall && locked && (
+    // Locked: the header is hidden, so this subtle button is the always-reachable way out.
+    <button
+      type="button"
+      onClick={() => setLocked(false)}
+      aria-label="Unlock view"
+      title="Unlock view"
+      className={`ctl-glass transition-opacity hover:opacity-100 focus-visible:opacity-100 ${inTitleBar ? '!h-7 !w-7 [&_svg]:size-4' : 'fixed top-11 right-2 z-50 !h-8 !w-8 opacity-40'}`}
+    >
+      <LockIcon />
+    </button>
+  );
+  const exitFullButton = exitBrowserFull && (
+    <button
+      type="button"
+      onClick={exitBrowserFull}
+      aria-label="Exit full window"
+      title="Exit full window"
+      className="ctl-glass !h-7 !w-7 [&_svg]:size-4"
+    >
+      <ExpandIcon shrink />
+    </button>
+  );
+  const titleControls = inTitleBar && (statePill || unlockButton || exitFullButton);
+
   return (
     <SubtitleSenderContext.Provider value={senderForUser}>
       <TitleBar
         clickThroughKey={info?.clickThrough ? formatAccelerator(keymap.toggleClickThrough) : null}
-      />
+        site={browser.active ? browser.state.site : ''}
+        sendingToChat={
+          subtitles.enabled &&
+          browser.state.pasteMode === 'send' &&
+          browser.state.pasteStatus !== 'elsewhere'
+        }
+      >
+        {titleControls ? (
+          <>
+            {statePill}
+            {unlockButton}
+            {exitFullButton}
+          </>
+        ) : null}
+      </TitleBar>
       <div className="h-screen pt-9">
         <main
           className={
             inCall
-              ? `flex h-full flex-col gap-3 overflow-hidden ${locked ? 'px-3 pb-2 pt-3' : 'px-5 py-3'}`
+              ? `flex h-full flex-col gap-3 overflow-hidden ${locked ? 'px-3 pb-2 pt-3' : 'px-5 py-3'} ${browser.active && !locked ? 'short:gap-1.5 short:py-1' : ''}`
               : 'mx-auto flex h-full max-w-6xl flex-col gap-2 overflow-hidden px-5 py-3 short:py-1 sm:px-8 sm:py-4 short:sm:py-1'
           }
         >
-          {showPill && (
-            // The header is hidden while locked; this small pill is the way out and keeps the
-            // privacy and live mic / camera / share indicators visible. Only the pill takes clicks.
-            <div
-              data-testid="locked-pill"
-              className={`pill-glass fixed top-11 z-50 gap-1.5 px-1.5 py-1 text-xs left-2`}
-            >
-              {state.micEnabled && (
-                <span role="img" aria-label="Microphone is on" className="text-accent">
-                  <MicIcon />
-                </span>
-              )}
-              {state.cameraEnabled && (
-                <span role="img" aria-label="Camera is on" className="text-accent">
-                  <CameraIcon />
-                </span>
-              )}
-              {state.sharing && (
-                <span role="img" aria-label="Sharing your screen" className="text-accent">
-                  <ScreenIcon />
-                </span>
-              )}
-              {info && (
-                <span
-                  role="img"
-                  aria-label={
-                    info.contentProtection ? 'Hidden from screen share' : 'Visible in screen share'
-                  }
-                  title={
-                    info.contentProtection ? 'Hidden from screen share' : 'Visible in screen share'
-                  }
-                  className={info.contentProtection ? 'text-ok' : 'text-danger'}
-                >
-                  <ShieldIcon off={!info.contentProtection} />
-                </span>
-              )}
-            </div>
-          )}
-          {inCall && locked && (
-            // Locked: the header is hidden, so this subtle button is the always-reachable way out.
-            <button
-              type="button"
-              onClick={() => setLocked(false)}
-              aria-label="Unlock view"
-              title="Unlock view"
-              className="ctl-glass fixed top-11 right-2 z-50 !h-8 !w-8 opacity-40 transition-opacity hover:opacity-100 focus-visible:opacity-100"
-            >
-              <LockIcon />
-            </button>
-          )}
+          {!inTitleBar && statePill}
+          {!inTitleBar && unlockButton}
           <header
             hidden={inCall && locked}
             className={`shrink-0 items-center justify-between gap-4 ${inCall && locked ? 'hidden' : 'flex'}`}
           >
             <div className="flex shrink-0 items-center gap-3">
               <LogoMark />
-              <h1 className="text-lg font-semibold tracking-tight">HostBridge</h1>
+              {/* In a narrow call the buttons need the room; the title bar already says the name. */}
+              <h1
+                className={`text-lg font-semibold tracking-tight ${inCall && browser.available ? 'max-[760px]:sr-only' : ''}`}
+              >
+                HostBridge
+              </h1>
               {inCall && <MeetingTimer chat={session.chat} />}
             </div>
             <div className="flex min-w-0 items-center gap-3 text-sm">
               {info && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setSettingsTab('privacy');
-                    setSettingsOpen(true);
-                  }}
+                  onClick={() => openSettings('window')}
                   aria-label={
                     info.contentProtection
                       ? 'Hidden from screen share. Open privacy settings'
@@ -788,6 +816,18 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
                 </button>
               )}
               {inCall && <SubtitleToggle subtitles={subtitles} />}
+              {inCall && browser.available && (
+                <button
+                  type="button"
+                  onClick={browser.active ? browser.close : browser.open}
+                  aria-pressed={browser.active}
+                  aria-label="Browser"
+                  title={browser.active ? 'Close browser' : 'Open browser'}
+                  className={`h-11 w-11 ${browser.active ? 'ctl-glass-on' : 'ctl-glass'}`}
+                >
+                  <GlobeIcon />
+                </button>
+              )}
               {inCall && (staged || state.participants.length > 1) && (
                 <button
                   type="button"
@@ -832,16 +872,13 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
                   }
                   className={`h-11 w-11 ${participantsOpen && shownTab === 'admin' ? 'ctl-glass-on' : 'ctl-glass'}`}
                 >
-                  <SlidersIcon />
+                  <CrownIcon />
                 </button>
               )}
-              {account.status === 'signedIn' && account.user ? (
+              {!inCall && account.status === 'signedIn' && account.user ? (
                 <button
                   type="button"
-                  onClick={() => {
-                    setSettingsTab(updateReady ? 'about' : 'profile');
-                    setSettingsOpen(true);
-                  }}
+                  onClick={() => openSettings(updateReady ? 'about' : 'account')}
                   aria-label={`Signed in as ${account.user.displayName}${updateReady ? '. An update is available' : ''}`}
                   title={updateReady ? 'An update is available' : account.user.displayName}
                   className="ctl-glass relative h-11 w-11 text-lg font-semibold text-accent"
@@ -857,10 +894,7 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
               ) : (
                 <button
                   type="button"
-                  onClick={() => {
-                    setSettingsTab(updateReady ? 'about' : 'audio');
-                    setSettingsOpen(true);
-                  }}
+                  onClick={() => openSettings()}
                   aria-label={updateReady ? 'Settings, an update is available' : 'Settings'}
                   title={updateReady ? 'An update is available' : 'Settings'}
                   className="ctl-glass relative h-11 w-11"
@@ -895,10 +929,7 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
               {roomLimit && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setSettingsTab('myrooms');
-                    setSettingsOpen(true);
-                  }}
+                  onClick={() => openSettings('rooms')}
                   className="btn-secondary-glass px-4 py-2"
                 >
                   Manage rooms
@@ -937,34 +968,39 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
                 sidebarTab={shownTab}
                 chat={session.chat}
                 pinnedIds={pinnedIds}
-                onTogglePin={(id) => setPinnedIds((current) => togglePin(current, id))}
+                onTogglePin={(id) => {
+                  // A pinned person is shown where the browser is.
+                  if (!pinnedIds.includes(id)) browser.close();
+                  setPinnedIds((current) => togglePin(current, id));
+                }}
                 locked={locked}
-                onFullWindowChange={setTileFull}
-                subtitlesShown={subtitles.enabled}
-                subtitleBar={(codePill, _controlsVisible, onFullChange) => (
-                  <>
-                    <SubtitleBar
-                      subtitles={subtitles}
-                      nameOf={subtitleNameOf}
-                      codePill={codePill}
-                      onFullChange={onFullChange}
-                      className="mt-2"
-                      onAnswer={answers.enabled ? answers.answerThis : undefined}
-                      scrollToLatest={subtitlePrefs.scrollToLatest}
-                      answerBusy={answers.busy}
-                      answerList={answers.answers}
-                      answerProblem={answers.status}
-                      onOpenSettings={(tab) => {
-                        setSettingsTab(tab);
-                        setSettingsOpen(true);
-                      }}
-                      onCancelAnswer={answers.cancel}
-                      onCopyAnswer={copyAnswerText}
-                      peopleAllowed={subtitlePrefs.subtitleOthers || subtitlePrefs.subtitleMyVoice}
-                      screenAllowed={subtitlePrefs.subtitleOthers || subtitlePrefs.subtitleMySound}
-                    />
-                  </>
-                )}
+                onFullWindowChange={onFullWindowChange}
+                screenshot={browser.state.screenshot}
+                {...(subtitles.enabled
+                  ? {
+                      captions: {
+                        lines: subtitles.lines,
+                        status: subtitles.status,
+                        nameOf: subtitleNameOf,
+                        position: subtitlePrefs.captionPosition ?? null,
+                        onMove: (position: number) => void saveCaptionPosition(position),
+                        onOpenSettings: () => openSettings('subtitles'),
+                      },
+                    }
+                  : {})}
+                {...(browser.active
+                  ? {
+                      browser: {
+                        state: browser.state,
+                        navigate: browser.navigate,
+                        command: browser.command,
+                        setBounds: browser.setBounds,
+                        onClose: browser.close,
+                        setCaptions: browser.setCaptions,
+                        onCaptionDrag: browser.onCaptionDrag,
+                      },
+                    }
+                  : {})}
                 owner={
                   hostCode !== null && account.user
                     ? {
@@ -979,9 +1015,14 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
                 onToggleCamera={() => void session.toggleCamera()}
                 onStartShare={(withAudio) => void session.startShare(withAudio)}
                 onStopShare={() => void session.stopShare()}
-                onWatch={(id) => session.watchShare(id)}
+                onWatch={(id) => {
+                  browser.close();
+                  session.watchShare(id);
+                }}
                 onUnwatch={(id) => session.unwatchShare(id)}
                 onLeave={() => void session.leave()}
+                devices={devices}
+                onOpenSettings={() => openSettings()}
                 {...(session.quality ? { quality: session.quality } : {})}
               />
             </HistoryCodeContext.Provider>
@@ -997,10 +1038,7 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
                   {joinPanel}
                   <button
                     type="button"
-                    onClick={() => {
-                      setSettingsTab('myrooms');
-                      setSettingsOpen(true);
-                    }}
+                    onClick={() => openSettings('rooms')}
                     className="btn-secondary-glass btn-sm mx-auto mt-2 shrink-0"
                   >
                     My rooms
@@ -1009,10 +1047,7 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
               }
               onCall={(conversation, media) => void callFromConversation(conversation, media)}
               onJoin={joinInvite}
-              onOpenSettings={() => {
-                setSettingsTab(updateReady ? 'about' : 'profile');
-                setSettingsOpen(true);
-              }}
+              onOpenSettings={() => openSettings()}
             />
           ) : (
             <div className="-m-2 flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto p-2 [scrollbar-width:none]">
@@ -1077,7 +1112,8 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
                 inCall={inCall}
                 user={account.user}
                 info={info}
-                initialTab={settingsTab}
+                updateReady={updateReady}
+                initialPage={settingsPage}
                 subtitlesRunning={subtitles.enabled}
                 devices={devices}
                 keymap={{
@@ -1100,25 +1136,14 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
                       }
                     : null
                 }
-                owner={
-                  inCall && hostCode !== null && account.user
-                    ? {
-                        code: hostCode,
-                        selfIdentity: `user:${account.user.id}`,
-                        rooms,
-                        getAccessToken: auth.getAccessToken,
-                        onEnded: () => void session.leave(),
-                      }
-                    : null
-                }
-                onToggleMicrophone={() => void session.toggleMicrophone()}
-                onToggleCamera={() => void session.toggleCamera()}
-                onToggleContentProtection={() => void toggleContentProtection()}
-                onChangeOpacity={(value) => void changeOpacity(value)}
-                onToggleClickThrough={(on) => void toggleClickThrough(on)}
-                clickThroughRefused={clickThroughRefused}
-                clickThroughKey={formatAccelerator(keymap.toggleClickThrough)}
-                discovery={dm && account.status === 'signedIn' ? { store: dm } : null}
+                windowOptions={{
+                  onToggleContentProtection: () => void toggleContentProtection(),
+                  onChangeOpacity: (value) => void changeOpacity(value),
+                  onToggleClickThrough: (on) => void toggleClickThrough(on),
+                  clickThroughRefused,
+                  clickThroughKey: formatAccelerator(keymap.toggleClickThrough),
+                }}
+                dm={dm && account.status === 'signedIn' ? dm : null}
                 onSignOut={() => {
                   setSettingsOpen(false);
                   void leaveAndSignOut();

@@ -61,25 +61,28 @@ export interface SubtitleServiceOptions {
   hiddenStopMs?: number;
 }
 
-/** A final subtitle line copied to main while answering is enabled. Ids: `${sourceId}:${seq}`. */
-export interface AnswerLine {
+/** A final subtitle line copied to main while browser pasting is on. Ids: `${sourceId}:${seq}`. */
+export interface FinalLine {
   sourceId: string;
   seq: number;
   text: string;
 }
 
-/** Receiver of the copies (the answers controller). */
-export interface AnswerSink {
-  onLine(line: AnswerLine): void;
-  /** Subtitles ended (stop, worker exit, error): drop everything kept for answers. */
+/** Receiver of the copies (the browser's paster). */
+export interface LineSink {
+  onLine(line: FinalLine): void;
+  /** A source started or stopped speaking; its line comes later, or never (a noise). */
+  onSpeaking?(sourceId: string, speaking: boolean): void;
+  /** Subtitles ended (stop, worker exit, error): drop everything kept from the lines. */
   onStop(): void;
 }
 
 export interface SubtitleService {
-  /** Cloud key round-robin on or off; applies at the next session start. */
-  setKeyRotation(on: boolean): void;
-  /** Starts (sink) or stops (null) the copy of final lines to main. Nothing is posted while null. */
-  setAnswering(sink: AnswerSink | null): void;
+  /**
+   * Starts (sink) or stops (null) the copy of final lines for pasting into the browser (ADR-0033).
+   * Nothing is posted to main while it is null.
+   */
+  setPasting(sink: LineSink | null): void;
   /** Gives the service the main end of the audio port (from the preload). */
   attachPort(port: MessagePortMain): void;
   start(): Promise<void>;
@@ -147,7 +150,9 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
   let engine: SubtitleEngine | null = null;
   let runningEngine: SubtitleEngine = 'local';
   let startNote: string | undefined;
-  let answerSink: AnswerSink | null = null;
+  let pasteSink: LineSink | null = null;
+  const tellWorker = (to: WorkerHandle | null): void =>
+    to?.postMessage({ type: 'copy-lines', enabled: pasteSink !== null });
 
   const setStatus = (next: SubtitleStatus): void => {
     status = subtitleStatusSchema.parse(next);
@@ -226,7 +231,7 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
   }
 
   function teardown(): void {
-    answerSink?.onStop();
+    pasteSink?.onStop();
     void options.keys?.flush();
     // Stopping subtitles ends a download that subtitles started; a Settings download goes on.
     if (download?.owner === 'start') download.controller.abort();
@@ -445,17 +450,21 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
         if (m.type === 'line') {
           const l = m as { sourceId?: unknown; seq?: unknown; text?: unknown };
           if (
-            answerSink &&
+            pasteSink &&
             typeof l.sourceId === 'string' &&
             l.sourceId.length <= 64 &&
             typeof l.seq === 'number' &&
             Number.isInteger(l.seq) &&
             typeof l.text === 'string'
           ) {
-            answerSink.onLine({ sourceId: l.sourceId, seq: l.seq, text: l.text });
+            pasteSink.onLine({ sourceId: l.sourceId, seq: l.seq, text: l.text });
           }
+        } else if (m.type === 'speaking') {
+          const { sourceId, speaking } = m as { sourceId?: unknown; speaking?: unknown };
+          if (typeof sourceId !== 'string' || sourceId.length > 64) return;
+          if (typeof speaking === 'boolean') pasteSink?.onSpeaking?.(sourceId, speaking);
         } else if (m.type === 'ready') {
-          child.postMessage({ type: 'answering', enabled: answerSink !== null });
+          tellWorker(child);
           setStatus({
             state: 'on',
             engine: runningEngine,
@@ -548,12 +557,9 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
   }
 
   return {
-    setKeyRotation(on) {
-      options.keys?.setRotation(on);
-    },
-    setAnswering(sink) {
-      answerSink = sink;
-      worker?.postMessage({ type: 'answering', enabled: sink !== null });
+    setPasting(sink) {
+      pasteSink = sink;
+      tellWorker(worker);
     },
     attachPort(next) {
       try {

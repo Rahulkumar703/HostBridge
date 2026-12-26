@@ -16,6 +16,7 @@ import {
 import {
   CALL_RING_SECONDS,
   DM_CONVERSATIONS_MAX,
+  DM_ONLINE_MAX,
   DM_SEARCH_MAX_RESULTS,
   DM_SYNC_MAX_MESSAGES,
   DM_UNREAD_CAP,
@@ -29,7 +30,9 @@ import {
   type DmCallMedia,
   type DmMessage,
   type DmPeer,
+  type Receipt,
 } from '@hostbridge/shared';
+import { alias } from 'drizzle-orm/pg-core';
 import type { Database } from '../db/client';
 import {
   dmConversations,
@@ -653,6 +656,87 @@ export async function callUpdatesAfter(
   );
   const lastRev = rows[rows.length - 1]?.callRev ?? BigInt(callAfter);
   return { updates, cursor: lastRev.toString() };
+}
+
+/** Remembers that the person's app has every message up to this id. Never goes back. */
+export async function markDelivered(db: Database, userId: string, messageId: string) {
+  // Nobody can have a message that does not exist yet.
+  const newest = sql`(select coalesce(max(${dmMessages.id}), 0) from ${dmMessages})`;
+  const value = sql`least(${messageId}::bigint, ${newest})`;
+  await db
+    .insert(dmProfiles)
+    .values({ userId, deliveredId: value })
+    .onConflictDoUpdate({
+      target: dmProfiles.userId,
+      set: { deliveredId: sql`greatest(${dmProfiles.deliveredId}, ${value})` },
+    });
+}
+
+/**
+ * How far the others in each open chat of this person have got. In a room chat it is the one who
+ * is furthest behind; what somebody cannot see (from before they joined) does not count.
+ */
+export async function receiptsFor(db: Database, userId: string): Promise<Receipt[]> {
+  const other = alias(dmMembers, 'other_member');
+  const read = sql`greatest(coalesce(${dmReads.lastReadId}, 0), ${other.visibleFromId})`;
+  // Only up to the newest message here: a higher number would tell about their other chats.
+  const newest = sql`coalesce((select max(${dmMessages.id}) from ${dmMessages} where ${dmMessages.conversationId} = ${dmConversations.id}), 0)`;
+  const delivered = sql`least(coalesce(${dmProfiles.deliveredId}, 0), ${newest})`;
+  const rows = await db
+    .select({
+      conversationId: dmConversations.id,
+      readId: sql<string>`min(${read})::text`,
+      deliveredId: sql<string>`min(greatest(${read}, ${delivered}))::text`,
+    })
+    .from(dmMembers)
+    .innerJoin(dmConversations, eq(dmConversations.id, dmMembers.conversationId))
+    .leftJoin(rooms, eq(rooms.id, dmConversations.roomId))
+    .innerJoin(
+      other,
+      and(eq(other.conversationId, dmMembers.conversationId), ne(other.userId, userId)),
+    )
+    .leftJoin(
+      dmReads,
+      and(eq(dmReads.conversationId, other.conversationId), eq(dmReads.userId, other.userId)),
+    )
+    .leftJoin(dmProfiles, eq(dmProfiles.userId, other.userId))
+    .where(and(eq(dmMembers.userId, userId), conversationOpen))
+    .groupBy(dmConversations.id)
+    .orderBy(sql`${dmConversations.lastMessageAt} desc nulls last`, asc(dmConversations.id))
+    .limit(DM_CONVERSATIONS_MAX);
+  return rows;
+}
+
+/**
+ * Which of `candidates` share an open chat (direct or room) with this person. Opening a direct chat
+ * takes no action by the other side, so it does not count until they wrote or read something there.
+ */
+export async function openChatPeople(
+  db: Database,
+  userId: string,
+  candidates: string[],
+): Promise<string[]> {
+  const others = candidates.filter((id) => id !== userId);
+  if (others.length === 0) return [];
+  const other = alias(dmMembers, 'other_member');
+  const rows = await db
+    .selectDistinct({ id: other.userId })
+    .from(dmMembers)
+    .innerJoin(dmConversations, eq(dmConversations.id, dmMembers.conversationId))
+    .leftJoin(rooms, eq(rooms.id, dmConversations.roomId))
+    .innerJoin(other, eq(other.conversationId, dmMembers.conversationId))
+    .where(
+      and(
+        eq(dmMembers.userId, userId),
+        conversationOpen,
+        inArray(other.userId, others),
+        sql`(${dmConversations.kind} = 'room'
+          or exists (select 1 from ${dmReads} where ${dmReads.conversationId} = ${other.conversationId} and ${dmReads.userId} = ${other.userId} and ${dmReads.lastReadId} > 0)
+          or exists (select 1 from ${dmMessages} where ${dmMessages.conversationId} = ${other.conversationId} and ${dmMessages.senderId} = ${other.userId}))`,
+      ),
+    )
+    .limit(DM_ONLINE_MAX);
+  return rows.map((row) => row.id);
 }
 
 /** Ids of the account's room chats whose room is still open. */

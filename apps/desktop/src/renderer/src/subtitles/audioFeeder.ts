@@ -17,6 +17,8 @@ export class AudioFeeder {
   private loading: Promise<AudioContext> | null = null;
   private running = new Map<string, Running>();
   private generation = 0;
+  /** Raised by every close, so a context that was still loading is closed too. */
+  private closes = 0;
 
   constructor(private readonly push: (sourceId: string, pcm: Int16Array) => void) {}
 
@@ -24,8 +26,13 @@ export class AudioFeeder {
     if (this.context) return this.context;
     this.loading ??= (async () => {
       // A 16 kHz context makes the browser resample for us.
+      const closes = this.closes;
       const context = new AudioContext({ sampleRate: 16000 });
       await context.audioWorklet.addModule(workletUrl);
+      if (closes !== this.closes) {
+        void context.close().catch(() => undefined);
+        throw new Error('closed while loading');
+      }
       this.context = context;
       return context;
     })();
@@ -46,7 +53,7 @@ export class AudioFeeder {
     try {
       context = await this.ensureContext();
     } catch {
-      this.loading = null;
+      if (generation === this.generation) this.loading = null;
       return;
     }
     if (generation !== this.generation) return; // a newer sync took over
@@ -98,6 +105,7 @@ export class AudioFeeder {
   /** Stops everything and frees the audio context. */
   close(): void {
     this.generation += 1;
+    this.closes += 1;
     for (const sourceId of [...this.running.keys()]) this.stopOne(sourceId);
     const context = this.context;
     this.context = null;

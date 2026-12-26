@@ -80,6 +80,23 @@ describe('window keys', () => {
     }
   });
 
+  it('passes the scroll keys on to the browser', () => {
+    const callbacks = new Map<string, () => void>();
+    const onBrowserScroll = vi.fn();
+    registerWindowKeys(
+      {} as never,
+      { register: (key, run) => Boolean(callbacks.set(key, run)), unregister: vi.fn() },
+      (area) => area,
+      DEFAULT_KEYMAP,
+      undefined,
+      undefined,
+      { onBrowserScroll },
+    );
+    callbacks.get(DEFAULT_KEYMAP.browserScrollUp)?.();
+    callbacks.get(DEFAULT_KEYMAP.browserScrollDown)?.();
+    expect(onBrowserScroll.mock.calls).toEqual([['up'], ['down']]);
+  });
+
   it('moves the window when its key is pressed', () => {
     const t = setup();
     t.callbacks.get(DEFAULT_KEYMAP.nudgeRight)?.();

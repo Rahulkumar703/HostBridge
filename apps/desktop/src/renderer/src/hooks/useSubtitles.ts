@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { applyText, EMPTY_TEXT, isSourceIdle, linesToText } from '../subtitles/subtitleText';
+import { applyText, EMPTY_TEXT, isSourceIdle } from '../subtitles/subtitleText';
 import type {
   SubtitleLine,
   SubtitleStatus,
@@ -11,8 +11,6 @@ export interface UseSubtitlesOptions {
   /** The engine bridge; null when the app has none (the control is then hidden). */
   adapter: SubtitlesAdapter | null;
   copyText(text: string): Promise<void>;
-  /** Names come from LiveKit participants only: sourceId to display name. */
-  nameOf(sourceId: string): string;
   /** Subtitles stop and clear when this turns false (leaving the call). */
   inCall: boolean;
   /** Copy each finished line on its own (a user preference, off by default). */
@@ -24,21 +22,10 @@ export interface SubtitlesApi {
   enabled: boolean;
   status: SubtitleStatus;
   lines: readonly SubtitleLine[];
-  /** Source ids that are speaking right now (never stored; cleared when subtitles go off). */
-  listening: readonly string[];
-  shareSound: boolean;
-  voices: boolean;
   setEnabled(on: boolean): void;
-  setShareSound(on: boolean): void;
-  setVoices(on: boolean): void;
   /** True when the source has no unfinished line. Stable identity; reads the latest lines. */
   isIdle(sourceId: string): boolean;
   pushPcm(sourceId: string, pcm: Int16Array): void;
-  copyAll(): Promise<boolean>;
-  /** Copies one finished sentence (text only, no speaker name). False if unknown or unfinished. */
-  copyLine(lineId: number): Promise<boolean>;
-  /** The newest line that was copied on its own when it was finished (null before any). */
-  autoCopiedId: number | null;
 }
 
 /** The default bridge from the preload API, if the engine exposes it. */
@@ -50,26 +37,19 @@ export function bridgeAdapter(): SubtitlesAdapter | null {
 export function useSubtitles({
   adapter,
   copyText,
-  nameOf,
   inCall,
   autoCopyLines = false,
 }: UseSubtitlesOptions): SubtitlesApi {
   const [enabled, setEnabledState] = useState(false);
   const [status, setStatus] = useState<SubtitleStatus>({ state: 'off' });
-  const [shareSound, setShareSound] = useState(true);
-  const [voices, setVoices] = useState(true);
   const [text, dispatch] = useReducer(
     (state: typeof EMPTY_TEXT, action: SubtitleTextEvent | 'clear') =>
       action === 'clear' ? EMPTY_TEXT : applyText(state, action),
     EMPTY_TEXT,
   );
-  const [listening, setListening] = useState<readonly string[]>([]);
-  const [autoCopiedId, setAutoCopiedId] = useState<number | null>(null);
   const autoDone = useRef(new Set<number>());
   const linesRef = useRef(text.lines);
   linesRef.current = text.lines;
-  const nameRef = useRef(nameOf);
-  nameRef.current = nameOf;
   const copyRef = useRef(copyText);
   copyRef.current = copyText;
 
@@ -77,17 +57,15 @@ export function useSubtitles({
   useEffect(() => {
     if (!adapter || !enabled) return;
     let cancelled = false;
-    const offStatus = adapter.onStatus((next) => setStatus(next));
+    let ran = false;
+    const offStatus = adapter.onStatus((next) => {
+      setStatus(next);
+      // The engine also stops by itself (the window was hidden for a while): then subtitles are
+      // off everywhere, or the switch and the others in the call would still say they are on.
+      if (next.state === 'off' && ran) setEnabledState(false);
+      ran = next.state !== 'off';
+    });
     const offText = adapter.onText((event) => dispatch(event));
-    const offListening = adapter.onListening((event) =>
-      setListening((prev) => {
-        const has = prev.includes(event.sourceId);
-        if (event.speaking === has) return prev;
-        return event.speaking
-          ? [...prev, event.sourceId]
-          : prev.filter((id) => id !== event.sourceId);
-      }),
-    );
     adapter
       .getStatus()
       .then((current) => {
@@ -101,13 +79,10 @@ export function useSubtitles({
       cancelled = true;
       offStatus();
       offText();
-      offListening();
-      setListening([]);
       void adapter.stop().catch(() => undefined);
       setStatus({ state: 'off' });
       dispatch('clear');
       autoDone.current.clear();
-      setAutoCopiedId(null);
     };
   }, [adapter, enabled]);
 
@@ -125,14 +100,6 @@ export function useSubtitles({
     (sourceId: string, pcm: Int16Array) => adapter?.pushPcm(sourceId, pcm),
     [adapter],
   );
-  const copy = useCallback(async (value: string) => {
-    try {
-      await copyRef.current(value);
-      return true;
-    } catch {
-      return false;
-    }
-  }, []);
   // Only when the user turned it on: each line is copied once, when it is finished (never partial
   // or empty text, never again on a re-render or a correction). A failed copy stays silent.
   useEffect(() => {
@@ -140,22 +107,9 @@ export function useSubtitles({
     for (const line of text.lines) {
       if (!line.final || line.text.trim() === '' || autoDone.current.has(line.id)) continue;
       autoDone.current.add(line.id);
-      void copy(line.text).then((ok) => {
-        if (ok) setAutoCopiedId(line.id);
-      });
+      void copyRef.current(line.text).catch(() => undefined);
     }
-  }, [text.lines, enabled, autoCopyLines, copy]);
-  const copyAll = useCallback(
-    () => copy(linesToText(linesRef.current, (id) => nameRef.current(id))),
-    [copy],
-  );
-  const copyLine = useCallback(
-    async (lineId: number) => {
-      const line = linesRef.current.find((item) => item.id === lineId);
-      return line?.final ? copy(line.text) : false;
-    },
-    [copy],
-  );
+  }, [text.lines, enabled, autoCopyLines]);
 
   return useMemo(
     () => ({
@@ -163,33 +117,11 @@ export function useSubtitles({
       enabled,
       status,
       lines: text.lines,
-      listening,
-      shareSound,
-      voices,
       setEnabled,
-      setShareSound,
-      setVoices,
       isIdle,
       pushPcm,
-      copyAll,
-      copyLine,
-      autoCopiedId,
     }),
-    [
-      adapter,
-      enabled,
-      status,
-      text.lines,
-      listening,
-      shareSound,
-      voices,
-      setEnabled,
-      isIdle,
-      pushPcm,
-      copyAll,
-      copyLine,
-      autoCopiedId,
-    ],
+    [adapter, enabled, status, text.lines, setEnabled, isIdle, pushPcm],
   );
 }
 

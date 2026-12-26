@@ -7,7 +7,6 @@ import { HOSTBRIDGE_ENVS } from './constants';
  * LiveKit address. The user picks by id.
  */
 export const environmentIdSchema = z.enum(HOSTBRIDGE_ENVS);
-export type EnvironmentId = z.infer<typeof environmentIdSchema>;
 
 /** The id of the server built into this app. */
 export const BUILTIN_SERVER_ID = 'builtin';
@@ -17,7 +16,6 @@ export const MAX_SAVED_SERVERS = 10;
 
 /** "builtin" or the id of a saved server (the main process makes it from the address). */
 export const serverIdSchema = z.string().regex(/^[a-z0-9-]{1,40}$/);
-export type ServerId = z.infer<typeof serverIdSchema>;
 
 /** The one selected server. It applies to the API and to LiveKit together. */
 export const environmentSelectionSchema = z.object({ serverId: serverIdSchema });
@@ -33,15 +31,12 @@ export const serverAddressSchema = z
   .min(1)
   .max(120)
   .regex(/^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:\d{1,5})?$/, 'Enter an IP address or name');
-export type ServerAddress = z.infer<typeof serverAddressSchema>;
 
 /** Health check of a typed address (the add dialog). */
 export const checkServerAddressPayloadSchema = z.object({ address: serverAddressSchema });
-export type CheckServerAddressPayload = z.infer<typeof checkServerAddressPayloadSchema>;
 
 /** Health check of a known server by id (the tiles). */
 export const checkServerPayloadSchema = z.object({ serverId: serverIdSchema });
-export type CheckServerPayload = z.infer<typeof checkServerPayloadSchema>;
 
 /** True only if the server answered the health API with status ok. No raw error text is passed on. */
 export const checkServerAddressResultSchema = z.object({ reachable: z.boolean() });
@@ -56,10 +51,8 @@ export const addServerPayloadSchema = z.object({
   address: serverAddressSchema,
   force: z.boolean(),
 });
-export type AddServerPayload = z.infer<typeof addServerPayloadSchema>;
 
 export const removeServerPayloadSchema = z.object({ serverId: serverIdSchema });
-export type RemoveServerPayload = z.infer<typeof removeServerPayloadSchema>;
 
 /** The list after an add or remove, and the selection that applies from the next start. */
 export const serverListResultSchema = z.object({

@@ -80,10 +80,10 @@ export const subtitleCardSchema = z
   );
 export type SubtitleCard = z.infer<typeof subtitleCardSchema>;
 
-/** The text of a message: cleaned like chat text, then 1..DM_TEXT_MAX characters. */
+/** The text of a message (Markdown, line breaks kept): cleaned, then 1..DM_TEXT_MAX characters. */
 export const dmTextSchema = z
   .string()
-  .transform(cleanChatText)
+  .transform(cleanMultilineText)
   .pipe(z.string().min(1).max(DM_TEXT_MAX));
 
 export const dmCallMediaSchema = z.enum(['voice', 'video']);
@@ -97,13 +97,11 @@ export type DmProfile = z.infer<typeof dmProfileSchema>;
 
 /** Body of POST /m/me. */
 export const updateDmProfileRequestSchema = z.strictObject({ discoverable: z.boolean() });
-export type UpdateDmProfileRequest = z.infer<typeof updateDmProfileRequestSchema>;
 
 /** Query of GET /m/users. Matches the start of a display name or an exact email. */
 export const userSearchQuerySchema = z.strictObject({
   q: z.string().trim().min(DM_SEARCH_MIN_CHARS).max(254),
 });
-export type UserSearchQuery = z.infer<typeof userSearchQuerySchema>;
 
 /** Someone another person may start a conversation with. Never an email. */
 export const dmPeerSchema = z.object({ id: uuid, displayName: z.string() });
@@ -112,11 +110,9 @@ export type DmPeer = z.infer<typeof dmPeerSchema>;
 export const userSearchResponseSchema = z.object({
   users: z.array(dmPeerSchema).max(DM_SEARCH_MAX_RESULTS),
 });
-export type UserSearchResponse = z.infer<typeof userSearchResponseSchema>;
 
 /** Body of POST /m/conversations. */
 export const openConversationRequestSchema = z.strictObject({ userId: uuid });
-export type OpenConversationRequest = z.infer<typeof openConversationRequestSchema>;
 
 /** How a call ended up (set on the call card message by the server). */
 export const callOutcomeSchema = z.object({
@@ -164,7 +160,6 @@ export type Conversation = z.infer<typeof conversationSchema>;
 export const conversationListResponseSchema = z.object({
   conversations: z.array(conversationSchema).max(DM_CONVERSATIONS_MAX),
 });
-export type ConversationListResponse = z.infer<typeof conversationListResponseSchema>;
 
 /** A 1:1 conversation with an explicit kind (old payloads without `kind` parse as 'direct'). */
 export const directConversationSchema = conversationSchema.extend({
@@ -173,6 +168,7 @@ export const directConversationSchema = conversationSchema.extend({
 export type DirectConversation = z.infer<typeof directConversationSchema>;
 
 export const ROOM_MEMBERS_MAX = 8;
+export const DM_ONLINE_MAX = 500;
 
 /** The group chat of a room (ADR-0028). */
 export const roomConversationSchema = z.object({
@@ -198,21 +194,18 @@ export type AnyConversation = z.infer<typeof anyConversationSchema>;
 export const anyConversationListResponseSchema = z.object({
   conversations: z.array(anyConversationSchema).max(DM_CONVERSATIONS_MAX),
 });
-export type AnyConversationListResponse = z.infer<typeof anyConversationListResponseSchema>;
 
 /** Body of POST /m/rooms/:code/messages (in-call message, stored only for account users). */
 export const sendRoomMessageRequestSchema = z.strictObject({
   text: dmTextSchema.pipe(z.string().max(CHAT_MAX_TEXT)),
   clientId: uuid,
 });
-export type SendRoomMessageRequest = z.infer<typeof sendRoomMessageRequestSchema>;
 
 /** Body of POST /m/rooms/:code/subtitles. Same routing, auth and idempotency as in-call messages. */
 export const sendRoomSubtitlesRequestSchema = z.strictObject({
   clientId: uuid,
   card: subtitleCardSchema,
 });
-export type SendRoomSubtitlesRequest = z.infer<typeof sendRoomSubtitlesRequestSchema>;
 
 /** Preview text of a subtitle message in lists. */
 export function subtitlePreview(lineCount: number): string {
@@ -237,14 +230,12 @@ export const recentRoomSchema = z.object({
 export type RecentRoom = z.infer<typeof recentRoomSchema>;
 
 export const recentRoomsResponseSchema = z.object({ rooms: z.array(recentRoomSchema).max(50) });
-export type RecentRoomsResponse = z.infer<typeof recentRoomsResponseSchema>;
 
 /** Query of GET /m/conversations/:id/messages. `before` is a message id (newest page first). */
 export const messagePageQuerySchema = z.strictObject({
   before: dmMessageIdSchema.optional(),
   limit: z.coerce.number().int().min(1).max(DM_PAGE_MAX).default(DM_PAGE_DEFAULT),
 });
-export type MessagePageQuery = z.infer<typeof messagePageQuerySchema>;
 
 export const messagePageResponseSchema = z.object({
   /** Newest first. */
@@ -256,15 +247,12 @@ export type MessagePageResponse = z.infer<typeof messagePageResponseSchema>;
 
 /** Body of POST /m/conversations/:id/messages. Sending the same clientId again is safe. */
 export const sendMessageRequestSchema = z.strictObject({ text: dmTextSchema, clientId: uuid });
-export type SendMessageRequest = z.infer<typeof sendMessageRequestSchema>;
 
 /** Body of POST /m/conversations/:id/read. */
 export const markReadRequestSchema = z.strictObject({ lastReadId: dmMessageIdSchema });
-export type MarkReadRequest = z.infer<typeof markReadRequestSchema>;
 
 /** Body of POST /m/conversations/:id/calls. */
 export const startCallRequestSchema = z.strictObject({ media: dmCallMediaSchema });
-export type StartCallRequest = z.infer<typeof startCallRequestSchema>;
 
 export const startCallResponseSchema = z.object({
   roomCode: roomCodeSchema,
@@ -281,9 +269,24 @@ export const syncQuerySchema = z.strictObject({
   callAfter: dmMessageIdSchema.optional(),
   /** Highest delete revision the app has (messages deleted for everyone after it come back). */
   deletedAfter: dmMessageIdSchema.optional(),
+  /** The `receiptsTag` the app has; receipts come only when they differ from it. */
+  receipts: z
+    .string()
+    .regex(/^[\w-]{1,32}$/)
+    .optional(),
   wait: z.coerce.number().int().min(0).max(DM_SYNC_WAIT_MAX_SECONDS).default(0),
 });
-export type SyncQuery = z.infer<typeof syncQuerySchema>;
+
+/**
+ * How far everybody else in a chat has got (the least of them in a room chat): messages up to
+ * `deliveredId` reached their app, messages up to `readId` were on screen. ADR-0036.
+ */
+export const receiptSchema = z.object({
+  conversationId: uuid,
+  deliveredId: dmMessageIdSchema,
+  readId: dmMessageIdSchema,
+});
+export type Receipt = z.infer<typeof receiptSchema>;
 
 export const syncResponseSchema = z.object({
   /** Oldest first, at most DM_SYNC_MAX_MESSAGES. */
@@ -300,6 +303,12 @@ export const syncResponseSchema = z.object({
   deletedMessages: z.array(dmMessageSchema).max(DM_SYNC_MAX_MESSAGES).optional(),
   /** Pass as `deletedAfter` next time. */
   deletedCursor: dmMessageIdSchema.optional(),
+  /** People from your open chats who are online now. Missing from an older server: not known. */
+  onlineUserIds: z.array(uuid).max(DM_ONLINE_MAX).optional(),
+  /** Ticks for your messages, all open chats; missing when they are as `receiptsTag` already says. */
+  receipts: z.array(receiptSchema).max(DM_CONVERSATIONS_MAX).optional(),
+  /** Pass as `receipts` next time. Missing from an older server: it sends no receipts. */
+  receiptsTag: z.string().optional(),
   /** Ids of room chats still open; clients drop other room chats. */
   roomConversationIds: z.array(uuid).optional(),
   /** Pass as `after` next time. */

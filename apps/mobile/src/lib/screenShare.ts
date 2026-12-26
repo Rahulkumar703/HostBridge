@@ -16,8 +16,6 @@ export type ShareState = 'idle' | 'starting' | 'sharing' | 'stopping';
  */
 export const SCREEN_SOUND_SUPPORTED = false;
 
-export const SOUND_UNAVAILABLE_HINT = 'Sound is not available on this phone/version';
-
 export interface ShareCaptureOptions {
   audio: boolean;
   contentHint: 'detail';

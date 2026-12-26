@@ -33,7 +33,6 @@ export type LoginRequest = z.infer<typeof loginRequestSchema>;
 export const refreshRequestSchema = z.object({
   refreshToken: z.string().min(20).max(200),
 });
-export type RefreshRequest = z.infer<typeof refreshRequestSchema>;
 
 export const authUserSchema = z.object({
   id: z.string().uuid(),
@@ -51,4 +50,3 @@ export const authResponseSchema = z.object({
 export type AuthResponse = z.infer<typeof authResponseSchema>;
 
 export const meResponseSchema = z.object({ user: authUserSchema });
-export type MeResponse = z.infer<typeof meResponseSchema>;

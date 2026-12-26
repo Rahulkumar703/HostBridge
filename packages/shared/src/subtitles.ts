@@ -28,7 +28,6 @@ export const subtitlePcmMessageSchema = z.object({
       'Chunk size not allowed',
     ),
 });
-export type SubtitlePcmMessage = z.infer<typeof subtitlePcmMessageSchema>;
 
 /** One piece of recognised text. `seq` counts lines per source; `final` ends the line. */
 export const subtitleTextSchema = z.object({
@@ -92,7 +91,6 @@ export const subtitleModelInfoSchema = z.object({
   currentFile: z.string().max(200),
   message: z.string().max(300).optional(),
 });
-export type SubtitleModelInfo = z.infer<typeof subtitleModelInfoSchema>;
 
 /** Models the user can choose (ADR-0016). Ids are fixed in code; the page never sends a path or URL. */
 export const SUBTITLE_MODEL_IDS = ['parakeet-110m'] as const;
@@ -132,8 +130,6 @@ export interface SubtitlesApi extends SubtitleCloudApi {
   pushPcm(sourceId: string, pcm: Int16Array): void;
   /** One final line per spoken phrase (never partial). */
   onText(listener: (text: SubtitleText) => void): () => void;
-  /** Speech started or ended for a source (a lightweight 'listening' signal). */
-  onListening(listener: (event: SubtitleListening) => void): () => void;
   /** All models and the selected one. Does not start recognition. */
   listModels(): Promise<SubtitleModelsState>;
   /** Saves the choice; takes effect when subtitles next start. Rejects unknown ids. */

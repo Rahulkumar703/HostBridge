@@ -76,41 +76,16 @@ describe('helpers', () => {
   });
 });
 
-describe('linesFromHistory questions', () => {
-  const ans = {
-    t: 5000,
-    kind: 'answer',
-    who: 'Answer',
-    src: 'mic',
-    text: 'A.',
-    q: 'Why?',
-  } as const;
-
-  it('adds the question before an answer when no saved line holds it', () => {
-    expect(linesFromHistory([ans], true).map((l) => `${l.speaker}: ${l.text}`)).toEqual([
-      'Question: Why?',
-      'Answer: A.',
+describe('linesFromHistory', () => {
+  it('holds only what was said: no answer and no question of an older version', () => {
+    const lines = linesFromHistory([
+      { t: 1, kind: 'line', who: 'Ann', src: 'mic', text: 'Hello' },
+      { t: 2, kind: 'answer', who: 'Answer', src: 'mic', text: 'A.', q: 'Why?' },
+      { t: 3, kind: 'line', who: 'Bob', src: 'share', text: 'Bye' },
     ]);
-    expect(cardCopyText(buildCard(linesFromHistory([ans], true))!.card).text).toBe(
-      'Question: Why?\nAnswer: A.',
-    );
-  });
-
-  it('only looks at lines since the previous answer', () => {
-    const lines = linesFromHistory(
-      [{ t: 1, kind: 'line', who: 'Ann', src: 'mic', text: 'Why?' }, { ...ans, t: 2 }, ans],
-      true,
-    );
-    expect(lines.map((l) => l.speaker)).toEqual(['Ann', 'Answer', 'Question', 'Answer']);
-  });
-
-  it('keeps a question you said when the answers are left out', () => {
-    expect(linesFromHistory([ans], false).map((l) => `${l.speaker}: ${l.text}`)).toEqual([
-      'Question: Why?',
-    ]);
-    const spoken = [{ t: 1, kind: 'line', who: 'Ann', src: 'mic', text: 'Why?' } as const, ans];
-    expect(linesFromHistory(spoken, false).map((l) => `${l.speaker}: ${l.text}`)).toEqual([
-      'Ann: Why?',
+    expect(lines.map((l) => `${l.speaker}/${l.source}: ${l.text}`)).toEqual([
+      'Ann/microphone: Hello',
+      'Bob/screen: Bye',
     ]);
   });
 });

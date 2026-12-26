@@ -9,15 +9,9 @@ export interface SourceCandidate {
 }
 
 /** Shared screen sound first, then microphones from the loudest speaker down. */
-export function prioritize(
-  candidates: readonly SourceCandidate[],
-  options: { shareSound: boolean; voices: boolean },
-): string[] {
-  const allowed = candidates.filter((c) =>
-    c.kind === 'share' ? options.shareSound : options.voices,
-  );
+export function prioritize(candidates: readonly SourceCandidate[]): string[] {
   const order = (kind: 'share' | 'mic') =>
-    allowed
+    candidates
       .filter((c) => c.kind === kind)
       .sort((a, b) => a.rank - b.rank || a.sourceId.localeCompare(b.sourceId))
       .map((c) => c.sourceId);
@@ -26,7 +20,7 @@ export function prioritize(
 
 /**
  * Picks the streams to run. `wanted` is in priority order. A running stream that is still wanted
- * stays; a stream that is no longer allowed or gone is dropped. A better source takes the place of
+ * stays; a stream that is gone is dropped. A better source takes the place of
  * a running one only when that one is idle (its last segment is final), so no words are cut off.
  */
 export function selectStreams(

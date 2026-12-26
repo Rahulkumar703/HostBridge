@@ -51,7 +51,7 @@ async function accountsInRoom(
   return { now, everConnected };
 }
 
-/** True when this account has a participant row (not removed) in the room. */
+/** True when this account was really connected to the room (a token alone is not enough), and not removed. */
 async function tookPart(db: Database, roomId: string, userId: string): Promise<boolean> {
   const [row] = await db
     .select({ id: roomParticipants.id })
@@ -60,6 +60,7 @@ async function tookPart(db: Database, roomId: string, userId: string): Promise<b
       and(
         eq(roomParticipants.roomId, roomId),
         eq(roomParticipants.userId, userId),
+        isNotNull(roomParticipants.connectedAt),
         isNull(roomParticipants.removedAt),
       ),
     )

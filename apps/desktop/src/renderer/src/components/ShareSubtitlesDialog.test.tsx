@@ -52,11 +52,9 @@ async function setup(api: FakeMessagingApi = fakeApi()) {
 }
 
 describe('ShareSubtitlesDialog', () => {
-  it('shares only the spoken lines by default (Include answers is off)', async () => {
+  it('shares only the spoken lines, never a saved answer', async () => {
     const { api, onClose } = await setup();
-    expect(
-      screen.getByRole('switch', { name: 'Include answers' }).getAttribute('aria-checked'),
-    ).toBe('false');
+    expect(screen.queryByRole('switch')).toBeNull();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Ana' }));
     fireEvent.click(screen.getByRole('button', { name: 'Send to 1 chat' }));
     await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
@@ -66,9 +64,8 @@ describe('ShareSubtitlesDialog', () => {
     expect(card.lines.map((l) => `${l.speaker}: ${l.text}`)).toEqual(['Ann: What is DNS?']);
   });
 
-  it('sends the answers when Include answers is on, multi-select with chips', async () => {
-    const { api, onClose, onSent } = await setup();
-    fireEvent.click(screen.getByRole('switch', { name: 'Include answers' }));
+  it('selects several chats with chips', async () => {
+    const { onClose, onSent } = await setup();
     expect(
       (screen.getByRole('button', { name: 'Send to 0 chats' }) as HTMLButtonElement).disabled,
     ).toBe(true);
@@ -78,11 +75,6 @@ describe('ShareSubtitlesDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send to 1 chat' }));
     await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(onSent).toHaveBeenCalledWith('Sent to Ana.');
-    const card = api.sendSubtitles.mock.calls[0]?.[3] as SubtitleCard;
-    expect(card.lines.map((l) => `${l.speaker}: ${l.text}`)).toEqual([
-      'Ann: What is DNS?',
-      'Answer: A phone book.',
-    ]);
   });
 
   it('finds a person by search, opens the chat, and sends', async () => {
@@ -129,7 +121,9 @@ describe('Share in an opened saved meeting', () => {
   } as unknown as Parameters<typeof RoomHistory>[0]['api'];
 
   const openMeeting = async () => {
-    fireEvent.click(await screen.findByRole('button', { name: /Has answers/ }));
+    fireEvent.click(
+      await screen.findByRole('button', { name: new RegExp(`^${meetingLabel(MEETING.start)}`) }),
+    );
     return screen.findByRole('dialog', { name: meetingLabel(MEETING.start) });
   };
 

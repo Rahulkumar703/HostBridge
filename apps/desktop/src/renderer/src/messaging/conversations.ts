@@ -1,10 +1,4 @@
-import {
-  dropClosedRooms,
-  plainRoomCode,
-  type AnyConversation,
-  type DirectConversation,
-  type RoomConversation,
-} from '@hostbridge/shared';
+import { dropClosedRooms, plainRoomCode, type AnyConversation } from '@hostbridge/shared';
 
 const sortKey = (c: AnyConversation) => c.lastMessageAt ?? c.createdAt;
 
@@ -26,9 +20,6 @@ export function visibleConversations(
   const open = list.filter((c) => c.kind !== 'room' || !c.closed);
   return openIds ? dropClosedRooms(open, openIds) : open;
 }
-
-export const isRoom = (c: AnyConversation): c is RoomConversation => c.kind === 'room';
-export const isDirect = (c: AnyConversation): c is DirectConversation => c.kind !== 'room';
 
 export function totalUnreadAny(list: readonly AnyConversation[]): number {
   return list.reduce((sum, c) => sum + c.unread, 0);

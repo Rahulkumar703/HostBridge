@@ -8,7 +8,7 @@ import type {
   ServerListResult,
   SetEnvironmentSelectionResult,
 } from './environments';
-import type { AnswersApi } from './answers';
+import type { BrowserApi } from './browser';
 import type { HistoryApi } from './history';
 import type { SubtitlesApi } from './subtitles';
 import type { UpdatesApi } from './update';
@@ -21,11 +21,13 @@ import type {
 } from './keymap';
 
 /** IPC channel names, `domain:action`. Every channel needs a schema here before it is used. */
-/** Call alert switches (ADR-0029): the popup starts on, notifications and hidden check off. */
+/** Call alert switches (ADR-0029): the popup starts on, notifications, hidden check and sounds off. */
 export const alertPrefsSchema = z.object({
   popup: z.boolean(),
   notifications: z.boolean(),
   hiddenCheck: z.boolean(),
+  /** The app's own sounds: calls and the connection. */
+  sounds: z.boolean(),
 });
 export type AlertPrefsValue = z.infer<typeof alertPrefsSchema>;
 /** Defaults for a person who never saved: the call popup is on (ADR-0029 amendment), the rest off. */
@@ -33,6 +35,7 @@ export const DEFAULT_ALERT_PREFS: AlertPrefsValue = {
   popup: true,
   notifications: false,
   hiddenCheck: false,
+  sounds: false,
 };
 
 export const IPC = {
@@ -121,7 +124,7 @@ export const openLogsResultSchema = z.boolean();
  * Fixed list of pages the UI may ask the main process to open in the default browser. The UI sends
  * only an id, never an address; main maps the id to an https URL.
  */
-export const EXTERNAL_LINK_IDS = ['get-gemini-key', 'get-groq-key', 'get-assemblyai-key'] as const;
+export const EXTERNAL_LINK_IDS = ['get-assemblyai-key'] as const;
 export const externalLinkIdSchema = z.enum(EXTERNAL_LINK_IDS);
 export type ExternalLinkId = z.infer<typeof externalLinkIdSchema>;
 export type LogEntry = z.infer<typeof logEntrySchema>;
@@ -277,12 +280,12 @@ export const armComputerSoundResultSchema = z.boolean();
 export interface HostBridgeApi {
   /** Local live subtitles (ADR-0016). */
   subtitles: SubtitlesApi;
-  /** Realtime answers from transcript text (ADR-0019). */
-  answers: AnswersApi;
   /** Owner room history and subtitle preferences (off by default). */
   history: HistoryApi;
   /** App updates from GitHub Releases (ADR-0017). */
   updates: UpdatesApi;
+  /** Browser mode: a website inside the app window (ADR-0033). */
+  browser: BrowserApi;
   getAppInfo(): Promise<AppInfo>;
   /** Adds one line to the app's log file. Never rejects the caller's flow; failures are ignored. */
   log(entry: LogEntry): Promise<void>;

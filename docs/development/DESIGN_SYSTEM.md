@@ -29,7 +29,7 @@ _Version 2, written 2026-12-03. Direction from you (decision D-18, replaces D-14
 
 ## 3. Component classes (`index.css`)
 
-`card` (raised surface), `field` (inset input), `label`, `eyebrow`, `btn` with `btn-primary` (gold) / `btn-secondary` (raised dark) / `btn-danger`, `ctl` (round icon control, `ctl-on` gold, `ctl-end` red), `pill`, `dot`. Custom variant `short:` for windows under 560 px high.
+`card` (raised surface), `field` (inset input), `label`, `eyebrow`, `btn` with `btn-primary` (gold) / `btn-secondary` (raised dark) / `btn-danger`, `ctl-glass` (round icon control, `ctl-glass-on` gold), `pill`, `dot`. Custom variant `short:` for windows under 560 px high.
 
 React components worth knowing: `Dropdown` (the app's own listbox, used for every selection; never a native select), `SettingsDialog`, `SourcePicker`, `CallView`, `VideoTile` / `ShareTile`, `KeyMapping`, `MyRooms`, `useIdle` (idle hiding).
 
@@ -38,9 +38,9 @@ React components worth knowing: `Dropdown` (the app's own listbox, used for ever
 - **Join (signed out):** centered column: headline, guest name and room code, a secondary button "Sign in to create rooms".
 - **Sign in / sign up:** their own screen with a round **Back** button top left. Different cards: sign in is compact, sign up is wider with a short list of what an account gives you.
 - **Signed-in home (ADR-0026):** a Discord-style three-column layout inside the window: a narrow round-icon **rail** (Direct Messages with a gold unread badge, Rooms, Settings), a **conversation sidebar** (one "Find or start a conversation" search box that filters conversations by name and last message and, from 2 characters, adds a People section with server results and a Message icon; list with avatar, name, last-message preview, time, unread badge) and the **conversation pane** (header with voice and video call buttons, messages grouped by sender with date separators, call-invite cards, composer). **Rooms** keeps the old home: gold **Create room** button, room code field and a My rooms button. Below 860 px wide the sidebar and the conversation pane show one at a time (Back button in the header); the rail stays icons only. Room chats (ADR-0028) sit in the same list (stacked member initials, "Join call" button instead of call icons); the Rooms view adds a Recent rooms list (ended rooms greyed with the word "Ended"); call cards show duration or an "In call" timer. Components: `components/messaging/`.
-- **Header:** logo left; right side shows (in a call) lock, participants (only while a share is pinned), then **one** Settings button: the avatar (first letter of your name) when signed in, otherwise a gear.
+- **Header:** logo left; right side shows (in a call) the call's own buttons, then **one** Settings button (a gear). On the start screen a signed-in person sees their first letter instead; it opens their account.
 - **Call:** video grid or pinned share + participants sidebar; floating control bar (mic, camera, share, leave); room code with copy icon bottom right ("Copied" popup); full-window button on every video; "X is sharing their screen / Watch" offer top left.
-- **Settings** (sidebar, becomes a tab row when narrow): Audio, Video, Profile (signed in), My rooms (signed in), Room controls (owner in their room), Key mapping, About.
+- **Settings (ADR-0034):** opens on tiles, one per kind of setting; a tile opens one page with Back. A page is made of `SettingsGroup` cards (`components/settings/`): a short title, then rows (`Toggle`, `Dropdown inline`, `SettingsRow`) with a line between them. One setting lives in one place only. What people change during a call is also in **Call options** (sliders button in the call bar), built from the same rows.
 
 ## 5. Rules for new UI
 
@@ -53,7 +53,7 @@ React components worth knowing: `Dropdown` (the app's own listbox, used for ever
 ## 7. Glass layer
 
 - **Tokens** (`index.css`): `--glass-bg`, `--glass-bg-strong`, `--glass-border`, `--glass-highlight`, `--blur-sm` (12px), `--blur-md` (24px), `--shadow-glass`. The body has a static radial-gradient background (no image, no animation) for the glass to blur.
-- **Classes:** `glass` (blur sm), `glass-strong` (more opaque, blur md, for dialogs), `field-glass`, `pill-glass`, `ctl-glass`, `btn-secondary-glass`. Old classes (`card`, `field`, `ctl`, `pill`, `btn-*`) are unchanged.
+- **Classes:** `glass` (blur sm), `glass-strong` (more opaque, blur md, for dialogs), `field-glass`, `pill-glass`, `ctl-glass`, `btn-secondary-glass`. Old classes (`card`, `field`, `pill`, `btn-*`) are unchanged.
 - **Primitives** (`components/ui/`): `GlassPanel`, `Dialog` (title, `nav`, `footer`, Escape, focus trap and return), `Toggle` (role switch, On/Off words), `SegmentedTabs` (tablist, arrow keys), `Toast` (role status).
 - **Fallbacks:** `data-glass="off"` on `<html>` (set with `setGlass` in `hooks/useGlass.ts`, in memory, default on), `prefers-reduced-transparency: reduce`, and no `backdrop-filter` support all switch `glass` and `glass-strong` to the solid `surface` colour with no blur.
 - **Blur budget:** blur only on chrome (bars, dialogs, panels), never on video tiles; at most 3 blurred layers on screen at once.
@@ -90,3 +90,5 @@ Decision/recommendation, recreated from the section 8 values; no code copied. `i
 - **Press:** `ctl-glass`, `btn-secondary-glass`, `pill-glass` swell to 1.04 with a spring curve (`--ease-spring`, `--dur-fast` 180 ms) and a soft white light (`--glass-press-light`, 0.20). Other buttons keep the small press-in. Only the element itself changes, never a whole row.
 - **Transparency switch:** `html[data-glass='off']` (Settings) or, before the app sets its own choice, `prefers-reduced-transparency: reduce` gives solid surfaces, no `backdrop-filter`, no blobs, no press light. `prefers-reduced-motion` removes all transitions and animations.
 - Not verified visually; check in the real app at 640 x 420 and normal size.
+
+**Chat marks (ADR-0036, ADR-0037):** online is a filled gold dot, offline a ring. Your messages: one tick sent, two delivered, two golden ones on a dark chip (`tick-read`) read; always with the word as label. Message text uses `Markdown` with `chat` (`md-chat`: dark ink on your gold bubble, gold accents on others). Every message box is `MessageInput`, which shows the same formatting while writing.

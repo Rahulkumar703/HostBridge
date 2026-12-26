@@ -37,3 +37,7 @@ HostBridge is meant to run unobtrusively (`requirement.md`, hide and show by sho
 - **Why:** with the popup off by default, a call only showed as a card inside the opened chat. The user wants the full-window caller screen on every screen of the app.
 - **Saved choices:** only a person who never saved gets the new default. A saved `alertPrefs` object keeps its values (a saved `popup: false` stays off). Defaults live in `packages/shared` (`DEFAULT_ALERT_PREFS`).
 - **Consequences:** while the window is shown, calls are checked every 3 s (ring interval); hidden windows still poll only when "Check for calls while hidden" is on. The overlay is drawn into `document.body` above every dialog. The caller screen is avatar-only: caller video is not built (it would need a view-only token from the API and a connect without publishing, and joining would mark the call answered). While in a call it shows "You are in a call": the room host may "Add to this call" (the join link is sent as a chat text), others can only Decline. Decline while busy sends a short chat text, because the API has no busy or declined call state (an API change would be needed for a real signal).
+
+## Amendment 2026-12-25: app sounds
+
+"App sounds" (`alertPrefs.sounds`, off by default) plays ringing for calls and the connection beeps (ADR-0035). The desktop notification itself still has no sound.

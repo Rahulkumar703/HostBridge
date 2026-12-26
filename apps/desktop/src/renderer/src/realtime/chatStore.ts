@@ -7,7 +7,7 @@ import {
   decodeSubtitlePacket,
   encodeSubtitlePacket,
   type SubtitleCard,
-  cleanChatText,
+  cleanMultilineText,
   decodeChatPacket,
   decodeSubtitleNoticeFull,
   encodeChatMessageV2,
@@ -71,7 +71,6 @@ export class ChatStore implements CallChat {
   private readonly answersOn = new Set<string>();
   private readonly historyOn = new Set<string>();
   private localHistory = false;
-  private localAnswers = false;
   private localSubtitles = false;
   private readonly listeners = new Set<() => void>();
   private storer: MessageStorer | null = null;
@@ -159,7 +158,6 @@ export class ChatStore implements CallChat {
     this.historyOn.clear();
     this.localHistory = false;
     this.localSubtitles = false;
-    this.localAnswers = false;
     this.storer = null;
     this.saving = null;
     this.note = null;
@@ -225,17 +223,10 @@ export class ChatStore implements CallChat {
     this.publish();
   };
 
-  setSubtitlesOn = (on: boolean, answers = false, history = false): void => {
-    const withAnswers = on && answers;
+  setSubtitlesOn = (on: boolean, history = false): void => {
     const withHistory = on && history;
-    if (
-      this.localSubtitles === on &&
-      this.localAnswers === withAnswers &&
-      this.localHistory === withHistory
-    )
-      return;
+    if (this.localSubtitles === on && this.localHistory === withHistory) return;
     this.localSubtitles = on;
-    this.localAnswers = withAnswers;
     this.localHistory = withHistory;
     this.announceSubtitles();
   };
@@ -245,10 +236,7 @@ export class ChatStore implements CallChat {
     if (!room) return;
     // Best effort: the owner may have closed data publishing, which only hides the notice.
     room
-      .sendData(
-        SUBTITLE_NOTICE_TOPIC,
-        encodeSubtitleNotice(this.localSubtitles, this.localAnswers, this.localHistory),
-      )
+      .sendData(SUBTITLE_NOTICE_TOPIC, encodeSubtitleNotice(this.localSubtitles, this.localHistory))
       .catch(() => {
         log.debug('chat', 'subtitle notice not sent');
       });
@@ -285,7 +273,7 @@ export class ChatStore implements CallChat {
   }
 
   send = async (text: string): Promise<void> => {
-    const clean = cleanChatText(text);
+    const clean = cleanMultilineText(text);
     if (clean === '') return;
     const local = this.room?.snapshotParticipants().find((p) => p.isLocal);
     const blocked = this.chatClosed === true && local?.id !== this.ownerIdentity;
@@ -331,6 +319,8 @@ export class ChatStore implements CallChat {
       // The "subtitles on" notice has its own topic; cards use SUBTITLE_TOPIC (ADR-0030).
       if (bytes.byteLength > SUBTITLE_NOTICE_MAX_BYTES) return;
       if (!this.allow(`subtitles:${sender.id}`)) return;
+      // `answers` comes from people on older versions: their app really sends words to an AI, so
+      // the chat still says so. This version never sends it.
       const notice = decodeSubtitleNoticeFull(bytes);
       if (notice) {
         this.setRemoteSubtitles(

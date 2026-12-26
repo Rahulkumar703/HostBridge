@@ -12,13 +12,25 @@ import {
   type SubtitleCloudState,
 } from '@hostbridge/shared';
 import type { SafeStorageLike } from '../secure-store';
-import { pickKey } from '../answers/keys';
 import type { CloudFailure } from './cloud-errors';
 
 const COOLDOWN_MS = 65_000;
 const SAVE_EVERY_MS = 30_000;
 
 type KeyRecord = SubtitleKeyRecord;
+
+/** The first usable entry after `cursor`, wrapping around. */
+function pickKey<T>(
+  list: readonly T[],
+  cursor: number,
+  usable: (item: T) => boolean,
+): T | undefined {
+  for (let n = 1; n <= list.length; n++) {
+    const item = list[(cursor + n) % list.length];
+    if (item !== undefined && usable(item)) return item;
+  }
+  return undefined;
+}
 
 export const monthOf = (ms: number): string => new Date(ms).toISOString().slice(0, 7);
 
@@ -31,9 +43,7 @@ export interface KeyManager {
   move(id: string, direction: 'up' | 'down'): Promise<void>;
   /** Clears exhausted, invalid and cooldown marks. */
   recheck(): Promise<void>;
-  /** Round-robin per session start (default) or off (first ready key in order). */
-  setRotation(on: boolean): void;
-  /** The next usable key (or the first when rotation is off), or null. The secret stays in main. */
+  /** The next usable key in turn (round-robin per session start), or null. The secret stays in main. */
   acquire(): Promise<{ id: string; secret: string } | null>;
   /** True when at least one key is not exhausted or invalid. */
   hasUsable(): Promise<boolean>;
@@ -57,7 +67,6 @@ export function createKeyManager(
 ): KeyManager {
   let keys: KeyRecord[] | null = null;
   let activeId: string | undefined;
-  let rotate = true;
   /** Index of the key picked for the last session start (round-robin); in memory only. */
   let cursor = -1;
   let chain: Promise<unknown> = Promise.resolve();
@@ -199,14 +208,11 @@ export function createKeyManager(
           delete k.cooldownUntil;
         }
       }),
-    setRotation(on) {
-      rotate = on;
-    },
     async acquire() {
       const list = await load();
       refresh(list);
-      const k = pickKey(list, rotate, cursor, (x) => x.state === 'ready');
-      if (k && rotate) cursor = list.indexOf(k);
+      const k = pickKey(list, cursor, (x) => x.state === 'ready');
+      if (k) cursor = list.indexOf(k);
       activeId = k?.id;
       changed();
       return k ? { id: k.id, secret: k.secret } : null;

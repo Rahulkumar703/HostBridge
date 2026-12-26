@@ -37,7 +37,6 @@ export const subtitleKeyAddSchema = z.object({
   label: subtitleKeyLabelSchema,
   key: subtitleKeySecretSchema,
 });
-export type SubtitleKeyAdd = z.infer<typeof subtitleKeyAddSchema>;
 export const subtitleKeyRenameSchema = z.object({
   id: subtitleKeyIdSchema,
   label: subtitleKeyLabelSchema,

@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useRef, useState } from 'react';
+import { memo, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { SubtitleCard } from '@hostbridge/shared';
 import {
   cardCopyText,
@@ -8,8 +8,7 @@ import {
 } from '../../subtitles/subtitleCard';
 import { CaptionsIcon, CheckIcon, CopyIcon } from '../Icons';
 import { SubtitleRow } from '../SubtitleRow';
-import { AnswerQuestion } from '../AnswerQuestion';
-import { Markdown } from '../Markdown';
+import { AnswerEntry } from '../AnswerEntry';
 
 /** From this many lines on, the card collapses and offers "Show all". */
 const COLLAPSE_FROM = 4;
@@ -23,11 +22,14 @@ function SubtitleCardViewImpl({
   card,
   time,
   mine = false,
+  mark = null,
 }: {
   card: SubtitleCard;
   /** The clock text of the message, for example "10:42 AM". */
   time: string;
   mine?: boolean;
+  /** The ticks of your own message. */
+  mark?: ReactNode;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [note, setNote] = useState('');
@@ -63,6 +65,7 @@ function SubtitleCardViewImpl({
           {card.title ? `${card.title} · ` : ''}Subtitles · {count} {count === 1 ? 'line' : 'lines'}{' '}
           · {time}
         </span>
+        {mark}
         <button
           type="button"
           onClick={copy}
@@ -90,14 +93,10 @@ function SubtitleCardViewImpl({
             const question = prev && isQuestionLine(prev) ? prev.text : null;
             return (
               <li key={i} className="my-2 first:mt-0">
-                <div className="answer-glass flex flex-col gap-1 px-3 py-2">
-                  <p className="text-xs font-semibold text-accent">
-                    Answer
-                    <span className="ml-1.5 font-normal text-muted">{formatOffset(line.atMs)}</span>
-                  </p>
-                  {question && <AnswerQuestion text={question} />}
-                  <Markdown text={line.text} />
-                </div>
+                <AnswerEntry
+                  answer={{ question, text: line.text }}
+                  time={formatOffset(line.atMs)}
+                />
               </li>
             );
           }

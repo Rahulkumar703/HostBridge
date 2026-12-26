@@ -45,7 +45,17 @@ export function useRoomAdmin(code: string, open: boolean, people: readonly Perso
     setState((s) => ({ ...s, perms: seedPermissions(peopleRef.current) }));
     void withAuth((u, t) => api.roomParticipants(u, t, code))
       .then((r) => {
-        if (alive) setState((s) => ({ ...s, locked: r.locked, chatClosed: r.chatClosed }));
+        if (!alive) return;
+        setState((s) => ({
+          locked: r.locked,
+          chatClosed: r.chatClosed,
+          // The server remembers these; an older one does not say (then: what the call shows).
+          perms: {
+            ...s.perms,
+            allMicOff: r.micsOff ?? s.perms.allMicOff,
+            allCamOff: r.camerasOff ?? s.perms.allCamOff,
+          },
+        }));
       })
       .catch((e: unknown) => {
         if (alive) setError(hostActionMessage(e instanceof ApiFailure ? e.status : 0));

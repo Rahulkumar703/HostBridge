@@ -10,6 +10,7 @@ import {
 } from '@hostbridge/shared';
 import { senderName } from '../../messaging/conversations';
 import { useEffect, useMemo, useState } from 'react';
+import { useWindowShown } from '../../hooks/useWindowShown';
 import type { DmState, DmStoreApi } from '../../messaging/dmStore';
 import { BackIcon, CameraIcon, PhoneIcon } from '../Icons';
 import { Avatar, AvatarStack } from './Avatar';
@@ -33,6 +34,18 @@ interface Props {
   onJoin(roomCode: string, media: DmCallMedia): void;
 }
 
+/** "Online" or "Offline" for a person, "2 online" for a room; empty while not known. */
+function presenceText(
+  online: ReadonlySet<string> | null,
+  conversation: AnyConversation,
+  myId: string,
+): string {
+  if (!online) return '';
+  if (conversation.kind !== 'room') return online.has(conversation.peer.id) ? 'Online' : 'Offline';
+  const count = conversation.members.filter((m) => m.id !== myId && online.has(m.id)).length;
+  return count > 0 ? `${count} online` : 'Nobody else online';
+}
+
 /** The open conversation: header with call buttons, messages, composer. */
 export function ChatPane({ store, state, conversation, myId, myName, ...rest }: Props) {
   const id = conversation.id;
@@ -40,6 +53,8 @@ export function ChatPane({ store, state, conversation, myId, myName, ...rest }: 
   const room = conversation.kind === 'room' ? conversation : null;
   const direct = conversation.kind === 'room' ? null : conversation;
   const peer = room ? roomTitle(room) : (direct?.peer.displayName ?? '');
+  const isOnline = direct ? state.online?.has(direct.peer.id) : undefined;
+  const presence = presenceText(state.online, conversation, myId);
 
   // Select mode, and the two popups it opens. They belong to this pane, not to the store.
   const [picking, setPicking] = useState<ReadonlySet<string> | null>(null);
@@ -86,11 +101,13 @@ export function ChatPane({ store, state, conversation, myId, myName, ...rest }: 
     return () => store.setActive(null);
   }, [store, id]);
 
-  // Reading: the newest message from the other person is marked read while this chat is open.
+  // Reading: the newest message from the other person is marked read while this chat is on screen
+  // (they see golden ticks, so a hidden window must not count).
+  const shown = useWindowShown();
   const newestIncoming = messages ? lastIncomingId(messages, myId) : null;
   useEffect(() => {
-    if (newestIncoming && conversation.unread > 0) store.markRead(id, newestIncoming);
-  }, [store, id, newestIncoming, conversation.unread]);
+    if (shown && newestIncoming && conversation.unread > 0) store.markRead(id, newestIncoming);
+  }, [store, id, shown, newestIncoming, conversation.unread]);
 
   return (
     <section
@@ -117,9 +134,12 @@ export function ChatPane({ store, state, conversation, myId, myName, ...rest }: 
         {room ? (
           <AvatarStack names={room.members.map((m) => m.displayName)} size="sm" />
         ) : (
-          <Avatar name={peer} size="sm" />
+          <Avatar name={peer} size="sm" online={isOnline} />
         )}
-        <h2 className="min-w-0 flex-1 truncate text-lg font-semibold">{peer}</h2>
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-lg leading-tight font-semibold">{peer}</h2>
+          {presence && <p className="truncate text-xs text-muted">{presence}</p>}
+        </div>
         {room && (
           <button
             type="button"
@@ -184,6 +204,7 @@ export function ChatPane({ store, state, conversation, myId, myName, ...rest }: 
         myName={myName}
         peerName={peer}
         nameOf={room ? (senderId) => senderName(room, senderId) : undefined}
+        receipt={state.receipts?.[id] ?? null}
         hasOlder={state.hasOlder[id] ?? false}
         callsDisabled={rest.callsDisabled}
         onLoadOlder={() => void store.loadOlder(id)}

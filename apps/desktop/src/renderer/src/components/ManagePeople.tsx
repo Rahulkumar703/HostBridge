@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import type { Participant } from '@hostbridge/shared';
+import type { Participant, ParticipantsResponse } from '@hostbridge/shared';
 import type { RoomsApi } from '../api/roomsClient';
 import { hostActionMessage } from './hostErrors';
 import { HostRowActions } from './HostRowActions';
@@ -38,6 +38,8 @@ interface ManagePeopleProps {
   getAccessToken(): Promise<string | null>;
   /** The host's own identity, hidden from the list (the host is never muted or removed). */
   selfIdentity?: string;
+  /** The room as the server has it, each time it is read. */
+  onLoaded?(room: ParticipantsResponse): void;
   /** The first two tiles of the grid (room and chat locks), supplied by the room switches. */
   leadTiles?: ReactNode;
   /** An error message shown under the tiles. */
@@ -61,6 +63,7 @@ export function ManagePeople({
   rooms,
   getAccessToken,
   selfIdentity,
+  onLoaded,
   leadTiles,
   notice,
 }: ManagePeopleProps) {
@@ -95,12 +98,20 @@ export function ManagePeople({
     try {
       const token = await getAccessToken();
       if (!token) return;
-      setPeople(await rooms.listParticipants(code, token));
+      const room = await rooms.getRoom(code, token);
+      const off = (kind: 'micOff' | 'cameraOff') =>
+        new Set(room.participants.filter((person) => person[kind]).map((p) => p.identity));
+      setPeople(room.participants);
+      setAllMicOff(room.micsOff === true);
+      setMicOff(off('micOff'));
+      setAllCamOff(room.camerasOff === true);
+      setCamOff(off('cameraOff'));
+      onLoaded?.(room);
       setFailed(null);
     } catch (error) {
       setFailed(hostActionMessage(error));
     }
-  }, [code, getAccessToken, rooms]);
+  }, [code, getAccessToken, onLoaded, rooms]);
 
   useEffect(() => {
     void refresh();

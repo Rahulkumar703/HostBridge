@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { answerSettingsSchema } from './answers';
 import {
   DEFAULT_SUBTITLE_PREFS,
   HISTORY_LIMITS,
@@ -12,41 +11,13 @@ import {
 const entry = { t: 1, kind: 'line', who: 'A', src: 'mic', text: 'hi' } as const;
 
 describe('history schemas', () => {
-  it('defaults everything to off except subtitling other people, also from an empty or old object', () => {
+  it('defaults every switch to off except subtitling other people, also from an empty or old object', () => {
     expect(subtitlePrefsSchema.parse({})).toEqual(DEFAULT_SUBTITLE_PREFS);
     expect(subtitlePrefsSchema.parse({ autoCopyLines: true }).saveHistory).toBe(false);
-    const { subtitleOthers, ...rest } = DEFAULT_SUBTITLE_PREFS;
-    expect(Object.values(rest).every((v) => v === false)).toBe(true);
+    const { subtitleOthers, captionPosition, ...switches } = DEFAULT_SUBTITLE_PREFS;
+    expect(Object.values(switches).every((v) => v === false)).toBe(true);
+    expect(captionPosition).toBeNull();
     expect(subtitleOthers).toBe(true);
-  });
-
-  it('turns key rotation on for old answer settings without it', () => {
-    const old = {
-      enabled: true,
-      mode: 'questions',
-      includeShareAudio: true,
-      providerOrder: ['groq', 'gemini'],
-    };
-    expect(answerSettingsSchema.parse(old).rotateKeys).toEqual({
-      gemini: true,
-      groq: true,
-      subtitles: true,
-    });
-    expect(answerSettingsSchema.parse({ ...old, rotateKeys: { groq: false } }).rotateKeys).toEqual({
-      gemini: true,
-      groq: false,
-      subtitles: true,
-    });
-  });
-
-  it('parses old answer settings without autoAnswer as off', () => {
-    const old = {
-      enabled: true,
-      mode: 'questions',
-      includeShareAudio: true,
-      providerOrder: ['groq', 'gemini'],
-    };
-    expect(answerSettingsSchema.parse(old).autoAnswer).toBe(false);
   });
 
   it('limits an append to 50 entries, 4000 characters and a valid room code', () => {
@@ -69,7 +40,16 @@ describe('history schemas', () => {
   });
 });
 
-describe('answer links', () => {
+describe('files and entries of older versions', () => {
+  it('loads preferences that still hold view and scrollToLatest, keeping the rest', () => {
+    const old = { view: 'list', scrollToLatest: true, autoCopyLines: true, captionPosition: 0.5 };
+    expect(subtitlePrefsSchema.parse(old)).toEqual({
+      ...DEFAULT_SUBTITLE_PREFS,
+      autoCopyLines: true,
+      captionPosition: 0.5,
+    });
+  });
+
   it('accepts qid and qt on entries and ignores an old saveAnswers key', () => {
     expect(subtitlePrefsSchema.parse({ saveAnswers: false })).toEqual(DEFAULT_SUBTITLE_PREFS);
     const e = { t: 1, kind: 'answer', who: 'AI', src: 'mic', text: 'a', qid: 3, qt: 2 };

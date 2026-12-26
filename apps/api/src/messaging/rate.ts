@@ -1,5 +1,6 @@
 import type { MiddlewareHandler } from 'hono';
 import type { AuthVariables } from '../auth/middleware';
+import { purgeExpiredSessions } from '../auth/service';
 import type { Database } from '../db/client';
 import { hit, rateLimited, type RateRule } from '../rate-limit';
 import { closeRoomChats, purgeOldMessages, retentionDays } from './retention';
@@ -8,6 +9,7 @@ import { closeRoomChats, purgeOldMessages, retentionDays } from './retention';
 export const DM_RATE_RULES = {
   SEND: { name: 'dm-send', limit: 30, windowSeconds: 60 },
   SEARCH: { name: 'dm-search', limit: 30, windowSeconds: 60 },
+  OPEN: { name: 'dm-open', limit: 30, windowSeconds: 60 },
   SYNC: { name: 'dm-sync', limit: 60, windowSeconds: 60 },
   ROOM_SEND: { name: 'dm-room-send', limit: 60, windowSeconds: 60 },
   ROOM_SUBTITLES: { name: 'dm-room-subtitles', limit: 6, windowSeconds: 60 },
@@ -16,7 +18,8 @@ export const DM_RATE_RULES = {
 
 /**
  * Counts one hit per account (the shared `hit` counts any subject; `rateLimit()` only counts by
- * address). Must run after `requireAuth`. Also now and then removes messages past retention.
+ * address). Must run after `requireAuth`. Also now and then removes messages past retention and
+ * expired sign-ins.
  */
 export function userRateLimit(
   db: Database,
@@ -30,6 +33,7 @@ export function userRateLimit(
     if (Math.random() < 0.01) {
       void purgeOldMessages(db, retentionDays()).catch(() => undefined);
       void closeRoomChats(db).catch(() => undefined);
+      void purgeExpiredSessions(db).catch(() => undefined);
     }
     await next();
   };

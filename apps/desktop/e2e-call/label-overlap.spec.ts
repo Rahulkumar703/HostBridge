@@ -39,7 +39,7 @@ test('no name label is covered by the room-code pill at 640x420', async () => {
       .evaluate((el) => el.scrollWidth <= el.clientWidth);
     expect(timerFits, 'timer text is cut off').toBe(true);
 
-    const pill = await a.page.locator('p.pill', { hasText: 'Room code' }).boundingBox();
+    const pill = await a.page.locator('p.pill-glass', { hasText: 'Room code' }).boundingBox();
     expect(pill).not.toBeNull();
     for (const caption of await a.page.locator('figcaption').all()) {
       const box = await caption.boundingBox();

@@ -51,7 +51,7 @@ describe('chat attach popup', () => {
     render(<ChatPanel chat={chat()} />);
     openPopup();
     fireEvent.click(screen.getByRole('button', { name: 'thumbs up' }));
-    expect((screen.getByLabelText('Message everyone') as HTMLTextAreaElement).value).toBe('👍');
+    expect(screen.getByLabelText('Message everyone').textContent).toBe('👍');
     expect(screen.getByRole('dialog', { name: 'Attach' })).toBeTruthy();
   });
 
@@ -79,30 +79,14 @@ describe('chat attach popup', () => {
     render(<ChatPanel chat={chat(send)} historyCode="ABCDE-FGHJK" history={history} />);
     openPopup();
     fireEvent.click(tab('Subtitles'));
-    const tile = await screen.findByRole('button', { name: /1 line · 1 answer/ });
+    const tile = await screen.findByRole('button', { name: /1 line/ });
     expect(await screen.findByText(/Ann: Why\?/)).toBeTruthy();
-    expect(screen.getByText('Has answers')).toBeTruthy();
+    expect(tile.textContent).not.toMatch(/answer/i);
     fireEvent.click(tile);
     await screen.findByText(/1 item will be sent in 1 message/);
-    expect(
-      screen.getByRole('switch', { name: 'Include answers' }).getAttribute('aria-checked'),
-    ).toBe('false');
+    expect(screen.queryByRole('switch')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Send subtitles/ }));
     await screen.findByText('Sent to the chat.');
     expect(send).toHaveBeenCalledWith('Ann: Why?');
-  });
-
-  it('adds the answers when Include answers is turned on', async () => {
-    const send = vi.fn(async () => undefined);
-    const history = { sessions: vi.fn(async () => [meeting]), get: vi.fn(async () => entries) };
-    render(<ChatPanel chat={chat(send)} historyCode="ABCDE-FGHJK" history={history} />);
-    openPopup();
-    fireEvent.click(tab('Subtitles'));
-    fireEvent.click(await screen.findByRole('button', { name: /1 line · 1 answer/ }));
-    await screen.findByText(/1 item will be sent/);
-    fireEvent.click(screen.getByRole('switch', { name: 'Include answers' }));
-    fireEvent.click(screen.getByRole('button', { name: /Send subtitles/ }));
-    await screen.findByText('Sent to the chat.');
-    expect(send).toHaveBeenCalledWith('Q: Why? A: Because.');
   });
 });

@@ -30,6 +30,17 @@ describe('reclampToDisplay', () => {
   });
 });
 
+describe('reclampToDisplay in full screen', () => {
+  it('leaves a full screen window alone', () => {
+    const win = {
+      ...placeable({ x: 0, y: 0, width: 1920, height: 1080 }),
+      isFullScreen: () => true,
+    };
+    expect(reclampToDisplay(win, () => area)).toBe(false);
+    expect(win.setBounds).not.toHaveBeenCalled();
+  });
+});
+
 describe('floorOpacity', () => {
   it('raises opacity below 30% to 30% and leaves other values', () => {
     const low = { isDestroyed: () => false, getOpacity: () => 0.05, setOpacity: vi.fn() };

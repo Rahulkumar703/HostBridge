@@ -39,6 +39,9 @@ export const myRoomsResponseSchema = z.array(myRoomSchema);
 export const participantSchema = z.object({
   identity: identitySchema,
   name: z.string(),
+  /** The owner does not allow this person's microphone or camera. Missing from older servers. */
+  micOff: z.boolean().optional(),
+  cameraOff: z.boolean().optional(),
 });
 export type Participant = z.infer<typeof participantSchema>;
 
@@ -49,16 +52,17 @@ export const participantsResponseSchema = z.object({
   locked: z.boolean(),
   /** The owner closed the chat: only the owner can send messages (ADR-0015). */
   chatClosed: z.boolean(),
+  /** The owner turned microphones or cameras off for everyone (ADR-0035). Missing from older servers. */
+  micsOff: z.boolean().optional(),
+  camerasOff: z.boolean().optional(),
 });
 export type ParticipantsResponse = z.infer<typeof participantsResponseSchema>;
 
 /** Body of POST /rooms/:code/lock (owner only). */
 export const lockRoomRequestSchema = z.strictObject({ locked: z.boolean() });
-export type LockRoomRequest = z.infer<typeof lockRoomRequestSchema>;
 
 /** Body of POST /rooms/:code/chat (owner only). */
 export const chatClosedRequestSchema = z.strictObject({ closed: z.boolean() });
-export type ChatClosedRequest = z.infer<typeof chatClosedRequestSchema>;
 
 /**
  * Body of POST /rooms/:code/microphone (owner only). `allowed: false` mutes the microphone of the
@@ -69,7 +73,6 @@ export const microphoneRequestSchema = z.strictObject({
   identity: identitySchema.optional(),
   allowed: z.boolean(),
 });
-export type MicrophoneRequest = z.infer<typeof microphoneRequestSchema>;
 
 /**
  * Body of POST /rooms/:code/camera (owner only). `allowed: false` stops the camera of the person
@@ -79,8 +82,6 @@ export const cameraRequestSchema = z.strictObject({
   identity: identitySchema.optional(),
   allowed: z.boolean(),
 });
-export type CameraRequest = z.infer<typeof cameraRequestSchema>;
 
 /** Body of POST /rooms/:code/remove (owner only). */
 export const removeParticipantRequestSchema = z.object({ identity: identitySchema });
-export type RemoveParticipantRequest = z.infer<typeof removeParticipantRequestSchema>;

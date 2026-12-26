@@ -83,6 +83,8 @@ describe('viewer mapping and tile rules', () => {
   it('formats stats, with fps only when known', () => {
     expect(formatStats(1280, 720, 29.97)).toBe('1280x720@30');
     expect(formatStats(1280, 720)).toBe('1280x720');
+    expect(formatStats(1280, 720, Infinity)).toBe('1280x720');
+    expect(formatStats(1280, 720, 373)).toBe('1280x720');
     expect(formatStats(0, 0, 30)).toBeNull();
   });
 });

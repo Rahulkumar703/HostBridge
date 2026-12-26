@@ -50,6 +50,8 @@ export interface MessagingApi {
     after: string,
     callAfter?: string,
     deletedAfter?: string,
+    /** The tag of the receipts the app has (only from a server that sent one). */
+    receipts?: string,
   ): Promise<SyncResponse>;
   /** Deletes your own message for everyone (DELETE /m/conversations/:id/messages/:messageId). */
   deleteMessage(token: string, conversationId: string, messageId: string): Promise<DmMessage>;
@@ -57,8 +59,6 @@ export interface MessagingApi {
   deleteRoomMessage(token: string, code: string, messageId: string): Promise<DmMessage>;
   /** Saved rooms of the signed-in user (GET /m/rooms/recent). */
   recentRooms(token: string): Promise<RecentRoom[]>;
-  /** Forgets a saved room (DELETE /m/rooms/recent/:code). */
-  removeRecentRoom(token: string, code: string): Promise<void>;
   /** Stores an in-call message of an account user (POST /m/rooms/:code/messages). */
   sendRoomMessage(
     token: string,
@@ -130,12 +130,14 @@ export function createMessagingApi(getApiUrl: () => Promise<string>): MessagingA
     markRead: (token, id, lastReadId) => call(token, `${conv(id)}/read`, null, { lastReadId }),
     startCall: (token, id, media) =>
       call(token, `${conv(id)}/calls`, startCallResponseSchema, { media }),
-    sync: (token, after, callAfter, deletedAfter) =>
+    sync: (token, after, callAfter, deletedAfter, receipts) =>
       call(
         token,
         `/m/sync?after=${encodeURIComponent(after)}${
           callAfter ? `&callAfter=${encodeURIComponent(callAfter)}` : ''
-        }${deletedAfter ? `&deletedAfter=${encodeURIComponent(deletedAfter)}` : ''}&wait=0`,
+        }${deletedAfter ? `&deletedAfter=${encodeURIComponent(deletedAfter)}` : ''}${
+          receipts ? `&receipts=${encodeURIComponent(receipts)}` : ''
+        }&wait=0`,
         syncResponseSchema,
       ),
     deleteMessage: (token, id, messageId) =>
@@ -156,8 +158,6 @@ export function createMessagingApi(getApiUrl: () => Promise<string>): MessagingA
       ),
     recentRooms: async (token) =>
       (await call(token, '/m/rooms/recent', recentRoomsResponseSchema)).rooms,
-    removeRecentRoom: (token, code) =>
-      call(token, `/m/rooms/recent/${plainCode(code)}`, null, undefined, 'DELETE'),
     sendRoomSubtitles: (token, code, clientId, card) =>
       call(token, `/m/rooms/${plainCode(code)}/subtitles`, roomMessageResponseSchema, {
         clientId,

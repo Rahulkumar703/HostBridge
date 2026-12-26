@@ -8,10 +8,10 @@ export function DiscoverySwitch({ store }: { store: DmStoreApi }) {
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   return (
-    <div className="glass rounded-field px-4">
+    <div>
       <Toggle
         label="Let others find me"
-        description="When on, people can find you by name to send you a message. Turn off to be found only by your exact email."
+        description="People can find you by name to send a message. Off: only by your exact email."
         checked={discoverable ?? true}
         disabled={discoverable === null || busy}
         onChange={(next) => {

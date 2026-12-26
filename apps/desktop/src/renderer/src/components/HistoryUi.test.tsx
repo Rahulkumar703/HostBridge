@@ -1,12 +1,11 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_ANSWER_SETTINGS, DEFAULT_SUBTITLE_PREFS } from '@hostbridge/shared';
+import { DEFAULT_SUBTITLE_PREFS } from '@hostbridge/shared';
 import type { HistoryEntry, HistorySessionSummary, SubtitlePrefs } from '@hostbridge/shared';
 import RoomHistory from './RoomHistory';
 import { meetingLabel } from './HistoryDialog';
-import { SubtitleHistoryToggles } from './SubtitlePrefToggles';
-import { AiSettings } from './AiSettings';
+import { SubtitleHistorySettings, SubtitleSourceToggles } from './SubtitlePrefToggles';
 
 afterEach(() => {
   cleanup();
@@ -65,7 +64,7 @@ describe('RoomHistory', () => {
     expect(rows).toHaveLength(2);
     expect(rows[0]!.textContent).toContain(meetingLabel(meetings[0]!.start));
     expect(rows[0]!.textContent).toContain('2 lines');
-    expect(rows[0]!.textContent).toContain('1 answer');
+    expect(rows[0]!.textContent).not.toMatch(/answer/i);
     expect(rows[1]!.textContent).toContain(meetingLabel(meetings[1]!.start));
   });
 
@@ -149,7 +148,7 @@ describe('RoomHistory', () => {
 describe('subtitle preference toggles', () => {
   it('auto copy lines saves at once', async () => {
     const api = historyApi();
-    render(<SubtitleHistoryToggles api={api} />);
+    render(<SubtitleHistorySettings api={api} />);
     const sw = await screen.findByRole('switch', { name: 'Auto copy finished lines' });
     await act(async () => fireEvent.click(sw));
     expect(api.setSubtitlePrefs).toHaveBeenCalledWith({
@@ -160,9 +159,9 @@ describe('subtitle preference toggles', () => {
 
   it('my voice and my computer sound are off by default and save separately', async () => {
     const api = historyApi();
-    render(<SubtitleHistoryToggles api={api} />);
-    const voice = await screen.findByRole('switch', { name: 'Subtitle my own voice' });
-    const sound = screen.getByRole('switch', { name: 'Subtitle my computer sound' });
+    render(<SubtitleSourceToggles api={api} />);
+    const voice = await screen.findByRole('switch', { name: 'My own voice' });
+    const sound = screen.getByRole('switch', { name: 'My computer sound' });
     expect(voice.getAttribute('aria-checked')).toBe('false');
     expect(sound.getAttribute('aria-checked')).toBe('false');
     await act(async () => fireEvent.click(sound));
@@ -180,10 +179,8 @@ describe('subtitle preference toggles', () => {
 
   it('saving history needs the notice; confirm sends both flags together', async () => {
     const api = historyApi();
-    render(<SubtitleHistoryToggles api={api} />);
-    fireEvent.click(
-      await screen.findByRole('switch', { name: 'Save subtitle and answer history on this PC' }),
-    );
+    render(<SubtitleHistorySettings api={api} />);
+    fireEvent.click(await screen.findByRole('switch', { name: 'Save subtitles on this PC' }));
     expect(api.setSubtitlePrefs).not.toHaveBeenCalled();
     expect(screen.getByRole('alertdialog').textContent).toContain('24 hours');
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Turn on' })));
@@ -196,38 +193,12 @@ describe('subtitle preference toggles', () => {
 
   it('turning history off asks about deleting it', async () => {
     const api = historyApi(entries, { saveHistory: true, historyNoticeAccepted: true });
-    render(<SubtitleHistoryToggles api={api} />);
-    fireEvent.click(
-      await screen.findByRole('switch', { name: 'Save subtitle and answer history on this PC' }),
-    );
+    render(<SubtitleHistorySettings api={api} />);
+    fireEvent.click(await screen.findByRole('switch', { name: 'Save subtitles on this PC' }));
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Delete it' })));
     expect(api.setSubtitlePrefs).toHaveBeenCalledWith(
       expect.objectContaining({ saveHistory: false }),
     );
     expect(api.deleteAll).toHaveBeenCalled();
-  });
-});
-
-describe('answer automatically', () => {
-  it('shows the mode choice only when on', async () => {
-    const api = (enabled: boolean) => ({
-      getSettings: vi.fn(async () => ({ ...DEFAULT_ANSWER_SETTINGS, enabled })),
-      setSettings: vi.fn(async () => undefined),
-      getKeys: vi.fn(async () => []),
-      addKey: vi.fn(async () => undefined),
-      removeKey: vi.fn(async () => undefined),
-      enableKey: vi.fn(async () => undefined),
-      renameKey: vi.fn(async () => undefined),
-      moveKey: vi.fn(async () => undefined),
-      recheckKeys: vi.fn(async () => undefined),
-    });
-    const off = api(false);
-    render(<AiSettings api={off} />);
-    await screen.findByRole('switch', { name: 'Answer automatically' });
-    expect(screen.queryByRole('tablist', { name: 'Answer mode' })).toBeNull();
-    cleanup();
-    render(<AiSettings api={api(true)} />);
-    await screen.findByRole('switch', { name: 'Answer automatically' });
-    expect(screen.getByRole('tablist', { name: 'Answer mode' })).toBeTruthy();
   });
 });

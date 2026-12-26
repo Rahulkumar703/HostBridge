@@ -16,8 +16,6 @@ export const COMPUTER_SOURCE_ID = 'share:computer';
 
 export interface FeederInput {
   participants: readonly ParticipantView[];
-  shareSound: boolean;
-  voices: boolean;
   /** Use what other people say and share (default true). */
   others?: boolean;
   /** Use your own microphone (default false here). */
@@ -100,7 +98,7 @@ export function useSubtitleFeeder(
     }
     feederRef.current ??= new AudioFeeder((id, pcm) => pushRef.current(id, pcm));
     const { candidates, tracks } = collectSources(input.participants, input, input.computerSound);
-    const wanted = prioritize(candidates, input);
+    const wanted = prioritize(candidates);
     currentRef.current = selectStreams(currentRef.current, wanted, isIdle);
     const chosen = new Map<string, MediaStreamTrack>();
     for (const id of currentRef.current) {

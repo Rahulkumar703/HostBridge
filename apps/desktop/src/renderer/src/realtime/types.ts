@@ -97,8 +97,6 @@ export const MAX_WATCHED_SHARES = 2;
 export const MAX_SHARERS = 3;
 
 export type DeviceKind = 'audioinput' | 'audiooutput' | 'videoinput';
-export type VideoResolution = '360p' | '720p' | '1080p';
-export const DEFAULT_VIDEO_RESOLUTION: VideoResolution = '720p';
 
 export interface DeviceOption {
   id: string;
@@ -133,7 +131,6 @@ export interface CallState {
   participants: ParticipantView[];
   /** Kept across calls: the choices are applied when the next call starts. */
   selectedDevices: SelectedDevices;
-  videoResolution: VideoResolution;
   error: CallError | null;
   /** Counts every error that is set, so the same error twice in a row is still a new event. */
   errorSeq?: number;
@@ -242,11 +239,10 @@ export interface CallChat {
   /** Tell the store whether the chat panel is open: opening clears `unread`. */
   setOpen(open: boolean): void;
   /**
-   * Tells the others that your subtitles are on or off, whether AI answers are on too, and whether you (the owner) save
-   * them as room history (a tiny
-   * data message; never throws).
+   * Tells the others that your subtitles are on or off, and whether you (the owner) save them as
+   * room history (a tiny data message; never throws).
    */
-  setSubtitlesOn(on: boolean, answers?: boolean, history?: boolean): void;
+  setSubtitlesOn(on: boolean, history?: boolean): void;
   /** Adds stored messages that have no live copy yet (deduped by client id). */
   addStored?(messages: readonly StoredChatMessage[]): void;
   /**
@@ -301,12 +297,7 @@ export interface RoomLike {
   /** Switches the active device of one kind (before or during the call). Throws MediaFailureError. */
   switchDevice(kind: DeviceKind, deviceId: string): Promise<void>;
   /**
-   * Sets the camera capture and publish quality. With restartCamera the camera track is
-   * stopped and started again so the new quality takes effect now. Throws MediaFailureError.
-   */
-  setVideoResolution(resolution: VideoResolution, restartCamera: boolean): Promise<void>;
-  /**
-   * Your camera quality (ADR-0031). `auto` keeps the resolution chosen above. With restartCamera
+   * Your camera quality (ADR-0031). `auto` is 720p. With restartCamera
    * the camera track is stopped and started again so it takes effect now. Throws MediaFailureError.
    */
   setCameraQuality?(quality: CameraQuality, restartCamera: boolean): Promise<void>;

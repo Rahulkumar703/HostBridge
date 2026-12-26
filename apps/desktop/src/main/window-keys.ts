@@ -15,6 +15,9 @@ export const WINDOW_KEY_ACTIONS = [
   'toggleClickThrough',
   'toggleCaptureVisibility',
   'pauseOnTopForScreenshot',
+  'browserScrollUp',
+  'browserScrollDown',
+  'browserSendScreen',
 ] as const;
 export type WindowKeyAction = (typeof WINDOW_KEY_ACTIONS)[number];
 
@@ -30,6 +33,7 @@ interface ShortcutRegistry {
 interface MovableWindow {
   isVisible(): boolean;
   isMinimized(): boolean;
+  isFullScreen?(): boolean;
   getBounds(): Rect;
   setBounds(bounds: Rect): void;
   getOpacity(): number;
@@ -68,6 +72,10 @@ export function registerWindowKeys(
     onToggleCaptureVisibility?: () => void;
     /** Lowers the window for a screenshot, or puts it back. */
     onPauseOnTopForScreenshot?: () => void;
+    /** Scrolls the website in the browser; does nothing when none is on screen. */
+    onBrowserScroll?: (direction: 'up' | 'down') => void;
+    /** Sends a picture of the screen to ChatGPT in the browser. */
+    onBrowserSendScreen?: () => void;
     /** Mappings that start switched off; a missing entry means on. */
     enabled?: Partial<Record<WindowKeyAction, boolean>>;
   } = {},
@@ -76,7 +84,8 @@ export function registerWindowKeys(
     WINDOW_KEY_ACTIONS.filter((action) => extra.enabled?.[action] === false),
   );
   const apply = (move: (bounds: Rect, area: Rect) => Rect) => (): void => {
-    if (!win.isVisible() || win.isMinimized()) return;
+    // A website's full screen keeps the whole screen: moving or resizing waits.
+    if (!win.isVisible() || win.isMinimized() || win.isFullScreen?.()) return;
     const bounds = win.getBounds();
     win.setBounds(move(bounds, workAreaOf(bounds)));
   };
@@ -93,6 +102,9 @@ export function registerWindowKeys(
     toggleCaptureVisibility: () => extra.onToggleCaptureVisibility?.(),
     // Works in every state (hidden, blurred): it never changes visibility or focus.
     pauseOnTopForScreenshot: () => extra.onPauseOnTopForScreenshot?.(),
+    browserScrollUp: () => extra.onBrowserScroll?.('up'),
+    browserScrollDown: () => extra.onBrowserScroll?.('down'),
+    browserSendScreen: () => extra.onBrowserSendScreen?.(),
     opacityUp: changeOpacity(1),
     opacityDown: changeOpacity(-1),
     moveToCorner: apply(nextCorner),

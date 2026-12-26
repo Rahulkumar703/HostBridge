@@ -92,7 +92,6 @@ export function fakeApi(): FakeMessagingApi {
       }),
     })),
     recentRooms: vi.fn(async () => []),
-    removeRecentRoom: vi.fn(async () => undefined),
     sendRoomMessage: vi.fn(async (_t: string, _c: string, text: string, clientId: string) => ({
       conversationId: ROOM_CONV,
       message: msg('11', { conversationId: ROOM_CONV, senderId: ME, text, clientId }),

@@ -50,6 +50,27 @@
       "when": 1798101477194,
       "tag": "0006_room_owner_last_joined",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798174510672,
+      "tag": "0007_room_media_rights",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798182282256,
+      "tag": "0008_message_delivered",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798189131680,
+      "tag": "0009_call_room_index",
+      "breakpoints": true
     }
   ]
 }

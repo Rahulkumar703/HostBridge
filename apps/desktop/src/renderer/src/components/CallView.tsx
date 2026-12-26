@@ -1,14 +1,6 @@
-import {
-  lazy,
-  Suspense,
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type ReactNode,
-} from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useStableCallback } from '../hooks/useStableCallback';
-import { buildJoinLink, formatRoomCode } from '@hostbridge/shared';
+import { buildJoinLink, formatRoomCode, type ScreenshotStatus } from '@hostbridge/shared';
 import type { RoomsApi } from '../api/roomsClient';
 import { RoomSwitches } from './RoomSwitches';
 import { Tooltip } from './ui/Tooltip';
@@ -19,7 +11,7 @@ import {
   playReconnected,
   playReconnecting,
   RECONNECT_TONE_INTERVAL_MS,
-} from '../realtime/reconnectTone';
+} from '../realtime/appSounds';
 import {
   CameraIcon,
   MicIcon,
@@ -30,8 +22,13 @@ import {
   CopyIcon,
   SlidersIcon,
 } from './Icons';
+import { BrowserPane, type BrowserPaneProps } from './BrowserPane';
+import { Captions } from './Captions';
+import { ProblemRow } from './ProblemRow';
+import { useCaptionRows, useCompactWindow, type CaptionsSource } from '../hooks/useCaptionRows';
+import { describeFailure } from '@hostbridge/shared';
 import type { CallQuality } from '../realtime/callQuality';
-import { QualityDialog } from './QualityDialog';
+import type { DevicesApi } from './settings/SoundPage';
 import { QualityContext } from './tileQuality';
 import { LensFilter } from './ui/LensFilter';
 import { CallSidebar, type SidebarTab } from './CallSidebar';
@@ -39,7 +36,15 @@ import type { ChatSource } from './chatSource';
 import { FitCell } from './FitCell';
 import { canPinMore, isStaged, stageColumns } from './layout';
 import { useIdle } from './useIdle';
-import { RemoteAudio, ShareTile, VideoTile } from './VideoTile';
+import { RemoteAudio, ShareAudio, ShareTile, VideoTile } from './VideoTile';
+
+const SCREENSHOT_NOTES: Record<ScreenshotStatus, string> = {
+  sending: 'Sending a screenshot to ChatGPT…',
+  sent: 'Screenshot sent to ChatGPT',
+  added: 'The screenshot is in the message box. Press send in ChatGPT.',
+  'no-chat': 'Open ChatGPT in the browser first',
+  failed: 'Could not send the screenshot. Try again.',
+};
 
 interface CallViewProps {
   state: CallState;
@@ -58,18 +63,17 @@ interface CallViewProps {
    */
   locked: boolean;
   /** Told whenever a tile enters or leaves full-window mode (the app shows its status pill). */
-  onFullWindowChange?(full: boolean): void;
-  /**
-   * The subtitle panel: fixed height, in flow below the video row (the video shrinks for it).
-   * It receives the room code pill to show in its header (null while the sidebar holds the code).
-   */
-  subtitleBar?: (
-    codePill: ReactNode,
-    controlsVisible: boolean,
-    onFullChange: (full: boolean) => void,
-  ) => ReactNode;
-  /** The panel is showing: the floating code pill moves into it, so it never needs its own row. */
-  subtitlesShown?: boolean;
+  onFullWindowChange?(full: boolean, exitBrowserFull?: () => void): void;
+  /** Set in browser mode (ADR-0033): the browser takes the place of the video tiles. */
+  browser?: BrowserPaneProps;
+  /** How sending a screenshot to ChatGPT goes: a short note where the captions are. */
+  screenshot?: ScreenshotStatus | null;
+  /** Set while subtitles are on: they show as captions over the picture or the website. */
+  captions?: CaptionsSource & {
+    position: number | null;
+    onMove(position: number): void;
+    onOpenSettings(): void;
+  };
   /** Set only for the room's owner: the room switches and the Remove buttons. */
   owner: {
     code: string;
@@ -84,10 +88,11 @@ interface CallViewProps {
   onWatch(participantId: string): void;
   onUnwatch(participantId: string): void;
   onLeave(): void;
-  /** Video quality choices (ADR-0031). Absent: no Quality button, no per-tile menu. */
+  /** Microphones, speakers and cameras, for the call options. */
+  devices: DevicesApi;
+  onOpenSettings(): void;
+  /** Video quality choices (ADR-0031). Absent: not in the call options, no per-tile menu. */
   quality?: CallQuality;
-  /** Optional: lets the side panel's own People / Chat tabs switch the tab. */
-  onSidebarTabChange?(tab: SidebarTab): void;
 }
 
 /** How many columns a grid of `count` tiles uses, so the tiles always fill the space. */
@@ -103,8 +108,14 @@ const SourcePicker = lazy(() =>
   import('./SourcePicker').then((module) => ({ default: module.SourcePicker })),
 );
 
+const CallOptions = lazy(() =>
+  import('./CallOptions').then((module) => ({ default: module.CallOptions })),
+);
+
 /** Call bar buttons are icon-only circles; the words live in a hover/focus tooltip and aria-label. */
 const CTL = 'short:h-10 short:w-10';
+
+const isChatGpt = (url: string) => url.startsWith('https://chatgpt.com/');
 
 /** How long the control bar stays after the last movement (milliseconds). */
 const CONTROLS_HIDE_MS = 3000;
@@ -122,8 +133,8 @@ export function CallView({
   onTogglePin,
   locked,
   onFullWindowChange,
-  subtitleBar,
-  subtitlesShown = false,
+  captions,
+  screenshot,
   owner,
   onToggleMicrophone,
   onToggleCamera,
@@ -132,16 +143,17 @@ export function CallView({
   onWatch,
   onUnwatch,
   onLeave,
+  devices,
+  onOpenSettings,
   quality,
-  onSidebarTabChange,
+  browser,
 }: CallViewProps) {
-  const [qualityOpen, setQualityOpen] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const remote = state.participants.filter((participant) => !participant.isLocal);
   // Only the list of people with subtitles on: a chat message does not re-render the call.
-  const [subsFull, setSubsFull] = useState(false);
   const subtitleIds = useSyncExternalStore(chat.subscribe, () => chat.getSnapshot().subtitlesOn);
   const [picking, setPicking] = useState(false);
-  /** Which tile fills the whole window: `cam:<id>` or `share:<id>`. */
+  /** What fills the whole window: `cam:<id>`, `share:<id>` or `browser`. */
   const [maxKey, setMaxKey] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   /** All incoming sound silenced on this PC only; call UI state, gone when the call view closes. */
@@ -158,14 +170,20 @@ export function CallView({
     if (locked) setMaxKey(null);
   }, [locked]);
 
+  /** The website asked for full screen (a video): no address bar, no call chrome. */
+  const siteFull = browser?.state.fullScreen ?? false;
+  const exitFull = useStableCallback(() => {
+    setMaxKey(null);
+    if (siteFull) browser?.command('exitFullScreen');
+  });
   useEffect(() => {
-    if (!maxKey) return;
+    if (!maxKey && !siteFull) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMaxKey(null);
+      if (event.key === 'Escape') exitFull();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [maxKey]);
+  }, [maxKey, siteFull, exitFull]);
 
   async function copyCode() {
     try {
@@ -199,16 +217,21 @@ export function CallView({
   }, [lostCount]);
 
   const { active: awake, wake } = useIdle(CONTROLS_HIDE_MS);
-  const active = awake;
+  const inBrowser = browser !== undefined;
+  // In browser mode nothing hides when idle: mouse moves over the website never reach the page.
+  const active = awake || inBrowser;
+  // A full-window tile never stays over the browser, or comes back after it.
+  useEffect(() => setMaxKey(null), [inBrowser]);
   // A full-window tile: the interaction chrome (control bar, code pill) is hidden
   // with display:none (so it is unreachable by keyboard) and reserves no space.
   // Locked: the same chrome is hidden too, plus the sidebar, notices and every tile button.
-  const chromeHidden = maxKey !== null || locked;
-  const tileFull = maxKey !== null;
+  const chromeHidden = maxKey !== null || locked || siteFull;
+  const tileFull = maxKey !== null || siteFull;
+  const browserFull = inBrowser && (maxKey === 'browser' || siteFull);
   useEffect(() => {
-    onFullWindowChange?.(tileFull);
+    onFullWindowChange?.(tileFull, browserFull ? exitFull : undefined);
     return () => onFullWindowChange?.(false);
-  }, [tileFull, onFullWindowChange]);
+  }, [tileFull, browserFull, exitFull, onFullWindowChange]);
   const sharers = remote.filter((participant) => participant.shareAvailable);
   const watched = sharers.filter((participant) => participant.shareTrack);
   const pinnedList = pinnedIds
@@ -224,6 +247,11 @@ export function CallView({
   /** Click a sharer to show their screen; at the limit the one watched longest makes room. */
   function toggleShare(participant: ParticipantView) {
     if (participant.shareTrack) {
+      // Already watched but behind the browser: show it, do not stop watching.
+      if (browser) {
+        browser.onClose();
+        return;
+      }
       onUnwatch(participant.id);
       return;
     }
@@ -289,7 +317,6 @@ export function CallView({
             />
           ) : undefined
         }
-        onTabChange={onSidebarTabChange}
         roomCode={codePill(
           'w-full justify-between gap-1.5 px-3 whitespace-nowrap [&_.font-mono]:tracking-wide',
         )}
@@ -297,7 +324,7 @@ export function CallView({
         people={
           sidebarTab === 'people'
             ? state.participants
-                .filter((participant) => !pinnedIds.includes(participant.id))
+                .filter((participant) => inBrowser || !pinnedIds.includes(participant.id))
                 .map((participant) => (
                   <VideoTile
                     key={participant.id}
@@ -309,7 +336,7 @@ export function CallView({
                     onToggleShare={toggleShareStable}
                     canPin={canPin}
                     pinDisabled={pinFull}
-                    pinned={false}
+                    pinned={pinnedIds.includes(participant.id)}
                     onPin={pinStable}
                     hideLabel={locked}
                     subtitlesOn={subtitleIds.includes(participant.id)}
@@ -338,14 +365,97 @@ export function CallView({
   }, [notice]);
   const count = state.participants.length;
   // The floating control bar floats over the bottom edge: room is kept only while it shows.
-  const rowPad = active && !subtitlesShown && !chromeHidden ? 'pb-24 short:pb-[4.5rem]' : '';
-  // Subtitles stretched over the whole call area: the tiles and sidebar are hidden (display:none),
-  // not unmounted, so every subscription and the RemoteAudio elements keep running.
-  const rowHide = subsFull && subtitlesShown ? 'hidden' : '';
+  const rowPad = active && !chromeHidden && !inBrowser ? 'pb-24 short:pb-[4.5rem]' : '';
   // The room code floats in the control bar's row (bottom right). On a narrow window the bar moves
   // left to leave it room, so they never overlap and the code stays in the same row.
-  const codeFloating = !participantsOpen && !subtitlesShown && !chromeHidden;
+  const codeFloating = !inBrowser && !participantsOpen && !chromeHidden;
+  // In browser mode nothing may float over the website: the code sits in the call bar's row.
+  const barCode = inBrowser && !participantsOpen && !chromeHidden;
+  /** Native tooltips are drawn above the website; the app's own tooltips would be under it. */
+  const nativeTitle = (text: string) => (inBrowser ? text : undefined);
 
+  const statusPill = (position: string) =>
+    state.status !== 'connected' && (
+      <p
+        role="status"
+        className={`pill-glass ${position} ${state.status === 'reconnecting' ? 'border-warn text-warn' : 'text-muted'}`}
+      >
+        {describeStatus(state.status)}
+      </p>
+    );
+  const noticePill = (position: string) =>
+    notice &&
+    !locked && (
+      <p aria-live="polite" className={`glass rounded-full px-3.5 py-1.5 text-sm ${position}`}>
+        {notice}
+      </p>
+    );
+  // While locked the call bar is hidden, so stopping your own share needs its own button.
+  const lockedStop = locked && state.sharing;
+  const caption = useCaptionRows(captions);
+  const compactWindow = useCompactWindow();
+  const screenshotNote = screenshot ? SCREENSHOT_NOTES[screenshot] : null;
+  const captionsOver = (extra: { full?: boolean; mirror?: boolean; raised?: boolean } = {}) =>
+    (captions || screenshotNote) && (
+      <Captions
+        rows={
+          screenshotNote
+            ? [...caption.rows.slice(-2), { name: '', tone: 0, text: screenshotNote }]
+            : caption.rows
+        }
+        compact={compactWindow}
+        position={captions?.position ?? null}
+        onMove={captions?.onMove ?? (() => undefined)}
+        {...(browser?.setCaptions ? { setCaptions: browser.setCaptions } : {})}
+        {...(browser?.onCaptionDrag ? { onCaptionDrag: browser.onCaptionDrag } : {})}
+        {...extra}
+      />
+    );
+  // Captions show no errors, so a failure gets its own row.
+  const captionProblem =
+    captions?.status.state === 'error'
+      ? describeFailure({ kind: captions.status.kind ?? 'subtitle-stopped' })
+      : null;
+  const problemRow = captions && captionProblem && (
+    <ProblemRow
+      message={captionProblem.message}
+      {...(captionProblem.action === 'settings'
+        ? { actionLabel: 'Open subtitle settings', onAction: captions.onOpenSettings }
+        : {})}
+    />
+  );
+  const onChatGpt = browser ? !browser.state.home && isChatGpt(browser.state.url) : false;
+  const browserRow = browser && (
+    <div data-testid="video-row" className="relative flex min-h-0 flex-1 items-stretch gap-3">
+      <BrowserPane
+        {...browser}
+        subtitlesOn={captions !== undefined}
+        hidden={maxKey !== null && maxKey !== 'browser'}
+        locked={locked}
+        full={browserFull}
+        {...(locked ? {} : { onToggleFull: siteFull ? exitFull : () => toggleMax('browser') })}
+        {...(captions || screenshotNote
+          ? { captions: (mirror: boolean) => captionsOver({ mirror, raised: onChatGpt }) }
+          : {})}
+        notice={
+          (state.status !== 'connected' || (notice && !locked) || lockedStop || problemRow) && (
+            <div className="flex shrink-0 flex-wrap items-center justify-center gap-2">
+              {statusPill('')}
+              {noticePill('min-w-0 truncate')}
+              {problemRow}
+              {lockedStop && (
+                <button type="button" onClick={onStopShare} className="btn btn-danger btn-sm">
+                  Stop sharing
+                </button>
+              )}
+            </div>
+          )
+        }
+      />
+      {/* Behind a full-window browser nothing is drawn, so no video is decoded there. */}
+      {!browserFull && sidebar}
+    </div>
+  );
   return (
     <QualityContext.Provider value={quality ?? null}>
       <section
@@ -365,7 +475,7 @@ export function CallView({
             {codePill(active ? 'pointer-events-auto' : 'focus-within:pointer-events-auto')}
           </div>
         )}
-        {state.status === 'reconnecting' && (
+        {state.status === 'reconnecting' && !inBrowser && (
           // Blurs the whole call while this PC has no connection (the pill below says why).
           <div
             aria-hidden
@@ -374,25 +484,27 @@ export function CallView({
             <span className="pill-glass border-warn text-warn">Connecting…</span>
           </div>
         )}
-        {state.status !== 'connected' && (
-          <p
-            role="status"
-            className={`pill-glass absolute top-1 right-1 z-40 ${state.status === 'reconnecting' ? 'border-warn text-warn' : 'text-muted'}`}
-          >
-            {describeStatus(state.status)}
+        {!inBrowser && statusPill('absolute top-1 right-1 z-40')}
+        <p aria-live="polite" data-testid="screenshot-announcer" className="sr-only">
+          {screenshotNote}
+        </p>
+        {captions && (
+          <p aria-live="polite" data-testid="caption-announcer" className="sr-only">
+            {caption.announce}
           </p>
         )}
-
-        {notice && !locked && (
-          <p
-            aria-live="polite"
-            className="glass pointer-events-none absolute top-2 left-1/2 rounded-full px-3.5 py-1.5 text-sm z-30 -translate-x-1/2 animate-rise"
-          >
-            {notice}
-          </p>
+        {!inBrowser && problemRow && (
+          <div className={`mb-2 shrink-0 ${maxKey ? 'fixed inset-x-2 top-11 z-40' : ''}`}>
+            {problemRow}
+          </div>
         )}
 
-        {remote.length === 0 && !(subsFull && subtitlesShown) && (
+        {!inBrowser &&
+          noticePill(
+            'pointer-events-none absolute top-2 left-1/2 z-30 -translate-x-1/2 animate-rise',
+          )}
+
+        {!inBrowser && remote.length === 0 && (
           // In normal flow above the video row, so it can never cover a tile, the share card, the
           // sidebar or the control bar. It is the one status line unless a connection pill is shown.
           <p
@@ -404,18 +516,21 @@ export function CallView({
           </p>
         )}
 
-        {staged ? (
+        {browserRow ? (
+          browserRow
+        ) : staged ? (
           // Pinned stage on the left; people live in a collapsible sidebar on the right.
           <div
             data-testid="video-row"
-            className={`relative flex min-h-0 flex-1 items-stretch gap-3 ${rowPad} ${rowHide}`}
+            className={`relative flex min-h-0 flex-1 items-stretch gap-3 ${rowPad}`}
           >
             <div
               aria-label={
                 watched.length === 0 && pinnedList.length > 0 ? 'Pinned person' : 'Pinned screen'
               }
-              className={`grid min-h-0 min-w-0 flex-1 auto-rows-fr gap-3 ${stageColumns(stageCount || 1)}`}
+              className={`relative grid min-h-0 min-w-0 flex-1 auto-rows-fr gap-3 ${stageColumns(stageCount || 1)}`}
             >
+              {captionsOver({ full: maxKey !== null })}
               {watched.map((participant) => (
                 <FitCell fill key={participant.id}>
                   <ShareTile
@@ -469,9 +584,12 @@ export function CallView({
         ) : (
           <div
             data-testid="video-row"
-            className={`relative flex min-h-0 flex-1 items-stretch gap-3 ${rowPad} ${rowHide}`}
+            className={`relative flex min-h-0 flex-1 items-stretch gap-3 ${rowPad}`}
           >
-            <div className={`grid min-h-0 min-w-0 flex-1 auto-rows-fr gap-3 ${columns(count)}`}>
+            <div
+              className={`relative grid min-h-0 min-w-0 flex-1 auto-rows-fr gap-3 ${columns(count)}`}
+            >
+              {captionsOver({ full: maxKey !== null })}
               {state.participants.map((participant) => (
                 <FitCell fill key={participant.id}>
                   <VideoTile
@@ -493,19 +611,14 @@ export function CallView({
             {sidebar}
           </div>
         )}
-        {/* Locked: the subtitle panel stays visible (and can still go full area); the room code pill goes. */}
-        <div className="contents">
-          {subtitleBar?.(
-            !participantsOpen && subtitlesShown && !locked
-              ? codePill('shrink-0 gap-1.5 px-2 py-0.5 text-xs [&_.font-mono]:tracking-wide')
-              : null,
-            active,
-            setSubsFull,
-          )}
-        </div>
         {remote.map((participant) => (
           <RemoteAudio key={participant.id} participant={participant} muted={soundMuted} />
         ))}
+
+        {inBrowser &&
+          watched.map((participant) => (
+            <ShareAudio key={participant.id} participant={participant} muted={soundMuted} />
+          ))}
 
         <LensFilter />
         {/* Floating control bar: shows on movement, hides when idle, takes no space of its own.
@@ -513,7 +626,7 @@ export function CallView({
         <div
           data-testid="control-bar"
           hidden={chromeHidden}
-          className={`pointer-events-none z-40 justify-center transition-opacity duration-300 focus-within:opacity-100 ${chromeHidden ? 'hidden' : 'flex'} ${subtitlesShown ? 'relative shrink-0 pt-2 pb-1' : 'absolute inset-x-0 bottom-2'} ${codeFloating ? 'max-[1000px]:pr-44' : ''} ${active ? 'opacity-100' : 'opacity-0'}`}
+          className={`pointer-events-none z-40 justify-center transition-opacity duration-300 focus-within:opacity-100 ${chromeHidden ? 'hidden' : 'flex'} ${inBrowser ? 'relative shrink-0 pt-1' : 'absolute inset-x-0 bottom-2'} ${codeFloating || barCode ? 'max-[1000px]:pr-44' : ''} ${active ? 'opacity-100' : 'opacity-0'}`}
         >
           <div
             role="toolbar"
@@ -544,6 +657,7 @@ export function CallView({
                         : 'Turn microphone on'
                   }
                   aria-describedby="tip-mic"
+                  title={nativeTitle(state.micEnabled ? 'Mic on' : 'Mic off')}
                   className={`${state.micEnabled ? 'ctl-glass-on' : 'ctl-glass'} ${CTL} disabled:cursor-not-allowed disabled:opacity-50`}
                 >
                   <MicIcon off={!state.micEnabled} />
@@ -572,6 +686,7 @@ export function CallView({
                         : 'Turn camera on'
                   }
                   aria-describedby="tip-cam"
+                  title={nativeTitle(state.cameraEnabled ? 'Camera on' : 'Camera off')}
                   className={`${state.cameraEnabled ? 'ctl-glass-on' : 'ctl-glass'} ${CTL} disabled:cursor-not-allowed disabled:opacity-50`}
                 >
                   <CameraIcon off={!state.cameraEnabled} />
@@ -584,6 +699,7 @@ export function CallView({
                   aria-pressed={state.sharing}
                   aria-label={state.sharing ? 'Stop sharing' : 'Share screen'}
                   aria-describedby="tip-share"
+                  title={nativeTitle(state.sharing ? 'Stop sharing' : 'Share screen')}
                   className={`${state.sharing ? 'ctl-glass-on' : 'ctl-glass'} ${CTL}`}
                 >
                   <ScreenIcon off={state.sharing} />
@@ -596,25 +712,25 @@ export function CallView({
                   aria-pressed={!soundMuted}
                   aria-label={soundMuted ? 'Unmute call sound' : 'Mute call sound'}
                   aria-describedby="tip-sound"
+                  title={nativeTitle(soundMuted ? 'Sound off' : 'Sound on')}
                   className={`${soundMuted ? 'ctl-glass' : 'ctl-glass-on'} ${CTL}`}
                 >
                   <SpeakerIcon off={soundMuted} />
                 </button>
               </Tooltip>
-              {quality && (
-                <Tooltip id="tip-quality" label="Video quality: send and view">
-                  <button
-                    type="button"
-                    onClick={() => setQualityOpen(true)}
-                    aria-haspopup="dialog"
-                    aria-label="Video quality"
-                    aria-describedby="tip-quality"
-                    className={`ctl-glass ${CTL}`}
-                  >
-                    <SlidersIcon />
-                  </button>
-                </Tooltip>
-              )}
+              <Tooltip id="tip-options" label="Options">
+                <button
+                  type="button"
+                  onClick={() => setOptionsOpen(true)}
+                  aria-haspopup="dialog"
+                  aria-label="Call options"
+                  aria-describedby="tip-options"
+                  title={nativeTitle('Call options')}
+                  className={`ctl-glass ${CTL}`}
+                >
+                  <SlidersIcon />
+                </button>
+              </Tooltip>
             </div>
             <span aria-hidden className="h-8 w-px bg-line short:h-6" />
             <Tooltip id="tip-leave" label="Leave">
@@ -623,12 +739,16 @@ export function CallView({
                 onClick={onLeave}
                 aria-label="Leave"
                 aria-describedby="tip-leave"
+                title={nativeTitle('Leave')}
                 className={`ctl-glass ctl-end ${CTL}`}
               >
                 <PhoneDownIcon />
               </button>
             </Tooltip>
           </div>
+          {barCode && (
+            <div className="pointer-events-auto absolute right-1 bottom-2">{codePill('')}</div>
+          )}
         </div>
 
         {picking && (
@@ -642,13 +762,21 @@ export function CallView({
             />
           </Suspense>
         )}
-        {qualityOpen && quality && (
-          <QualityDialog
-            quality={quality}
-            sharing={state.sharing}
-            cameraOn={state.cameraEnabled}
-            onClose={() => setQualityOpen(false)}
-          />
+        {optionsOpen && (
+          <Suspense fallback={null}>
+            <CallOptions
+              devices={devices}
+              selected={state.selectedDevices}
+              {...(quality ? { quality } : {})}
+              sharing={state.sharing}
+              cameraOn={state.cameraEnabled}
+              onOpenSettings={() => {
+                setOptionsOpen(false);
+                onOpenSettings();
+              }}
+              onClose={() => setOptionsOpen(false)}
+            />
+          </Suspense>
         )}
       </section>
     </QualityContext.Provider>

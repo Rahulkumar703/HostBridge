@@ -92,7 +92,7 @@ About 100 users, around 10 online, a handful of rooms per day: a few thousand ro
 ## 5. Migrations and environments
 
 - Schema in `apps/api/src/db` (Drizzle); generated SQL migrations committed.
-- **Running a migration needs your explicit approval** (permission rule `ask`). Never run on production automatically from CI.
+- The API in Docker and `pnpm dev:api` apply new migrations when they start (decision, ADR-0038). Creating a migration, and running one by hand, still needs your approval. The hosted production path (Vercel) never runs them automatically.
 - **Local development uses a Postgres 18 container in Docker (D-12, ADR-0011)**, the same major version as Neon's default. The same migrations run against it. Production uses Neon; no production data in development; nothing connects to Neon from a developer machine unless you decide so.
 - A Neon branch can serve staging later if needed.
 

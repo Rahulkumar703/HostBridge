@@ -151,6 +151,7 @@ export function effectiveViewerQuality(choice: ViewerQuality, facts: TileFacts):
 /** "1280x720@30" (the fps part only when known); null while there is no picture yet. */
 export function formatStats(width: number, height: number, fps?: number): string | null {
   if (!(width > 0) || !(height > 0)) return null;
-  const rate = fps && fps > 0 ? `@${Math.round(fps)}` : '';
+  // A new or stopped track can report a rate that makes no sense (Infinity, 373).
+  const rate = fps && fps >= 1 && fps <= 120 ? `@${Math.round(fps)}` : '';
   return `${Math.round(width)}x${Math.round(height)}${rate}`;
 }

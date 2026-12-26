@@ -10,11 +10,10 @@ import {
   type DeviceKind,
   type DeviceLists,
   type DeviceOption,
-  type VideoResolution,
-  DEFAULT_VIDEO_RESOLUTION,
   type CallChat,
   type MediaDevice,
   type RoomLike,
+  type ParticipantView,
 } from './types';
 import { ChatStore } from './chatStore';
 import { CallQualityStore, type CallQuality } from './callQuality';
@@ -84,8 +83,6 @@ export interface CallSessionApi {
   listDevices(): Promise<DeviceLists>;
   /** Picks a device. During a call it switches live; before a call it is applied on join. */
   setDevice(kind: DeviceKind, deviceId: string): Promise<void>;
-  /** Camera quality. Restarts the camera live when it is on. Default 720p. */
-  setVideoResolution(resolution: VideoResolution): Promise<void>;
   /** In-call chat: items, unread count, send. Cleared on join and leave. */
   readonly chat: CallChat;
   /** Video quality choices (ADR-0031). Absent in simple fakes: the Quality button is then hidden. */
@@ -102,7 +99,6 @@ const INITIAL: CallState = {
   watching: [],
   participants: [],
   selectedDevices: { audioInput: null, audioOutput: null, videoInput: null },
-  videoResolution: DEFAULT_VIDEO_RESOLUTION,
   error: null,
 };
 
@@ -146,6 +142,21 @@ function sameOrigin(a: string, b: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** True when every field of `next` already has that value in `current`. */
+function sameFields<T extends object>(current: T, next: Partial<T>): boolean {
+  return (Object.keys(next) as Array<keyof T>).every((key) => Object.is(current[key], next[key]));
+}
+
+/** The new people, but the objects (and the list) of before where nothing changed. */
+function keepSame(before: ParticipantView[], after: ParticipantView[]): ParticipantView[] {
+  const known = new Map(before.map((p) => [p.id, p]));
+  const kept = after.map((p) => {
+    const old = known.get(p.id);
+    return old && sameFields(old, p) && sameFields(p, old) ? old : p;
+  });
+  return kept.length === before.length && kept.every((p, i) => p === before[i]) ? before : kept;
 }
 
 /**
@@ -279,13 +290,20 @@ export class CallSession implements CallSessionApi {
     const abort = new AbortController();
     this.abort = abort;
 
+    // An access token lives 15 minutes, a call longer: a rejoin needs the present one.
+    let accessToken = params.accessToken;
+    if (params.getAccessToken) {
+      accessToken = (await params.getAccessToken().catch(() => null)) ?? accessToken;
+      if (generation !== this.generation) return 'aborted';
+    }
+
     let token: TokenResponse;
     try {
       token = await this.deps.fetchToken({
         apiUrl: params.apiUrl,
         code: params.code,
         displayName: params.displayName,
-        ...(params.accessToken ? { accessToken: params.accessToken } : {}),
+        ...(accessToken ? { accessToken } : {}),
         signal: abort.signal,
       });
     } catch (error) {
@@ -399,36 +417,9 @@ export class CallSession implements CallSessionApi {
     }
   }
 
-  async setVideoResolution(resolution: VideoResolution): Promise<void> {
-    const room = this.room;
-    if (!room || this.state.status !== 'connected') {
-      this.set({ videoResolution: resolution });
-      return;
-    }
-    const restart = this.state.cameraEnabled;
-    if (restart) this.switchingOff.add('camera');
-    try {
-      await room.setVideoResolution(resolution, restart);
-      if (this.room !== room) return;
-      this.set({ videoResolution: resolution });
-      this.refresh(room);
-    } catch (error) {
-      if (this.room !== room) return;
-      const kind = error instanceof MediaFailureError ? error.kind : 'unknown';
-      // The restart may have left the camera off.
-      this.set(
-        restart
-          ? { cameraEnabled: false, error: { kind, device: 'camera' } }
-          : { error: { kind: 'device_failed' } },
-      );
-    } finally {
-      this.switchingOff.delete('camera');
-    }
-  }
-
   /** Applies the choices made before the call. A failed one is reported; the call goes on. */
   private async applyChoices(room: RoomLike, generation: number): Promise<void> {
-    const { selectedDevices, videoResolution } = this.state;
+    const { selectedDevices } = this.state;
     const wanted: Array<[DeviceKind, string | null]> = [
       ['audioinput', selectedDevices.audioInput],
       ['audiooutput', selectedDevices.audioOutput],
@@ -440,8 +431,6 @@ export class CallSession implements CallSessionApi {
         if (this.room === room) this.set({ error: { kind: 'device_failed' } });
       });
     }
-    if (generation !== this.generation) return;
-    await room.setVideoResolution(videoResolution, false).catch(() => undefined);
     if (generation !== this.generation) return;
     await this.qualityStore.applyTo(room);
   }
@@ -469,8 +458,8 @@ export class CallSession implements CallSessionApi {
   }
 
   private fresh(partial: Partial<CallState> = {}): CallState {
-    const { selectedDevices, videoResolution } = this.state;
-    return { ...INITIAL, selectedDevices, videoResolution, ...partial };
+    const { selectedDevices } = this.state;
+    return { ...INITIAL, selectedDevices, ...partial };
   }
 
   /** `withAudio` shares the computer's sound too; on by default, the person can turn it off. */
@@ -550,6 +539,10 @@ export class CallSession implements CallSessionApi {
       participants.filter((p) => !p.isLocal && p.shareAvailable).map((p) => p.id),
     );
     let watching = this.state.watching.filter((id) => available.has(id));
+    // Let go of a share that ended: if it starts again it is not received until it is watched.
+    for (const id of this.state.watching) {
+      if (!available.has(id)) room.setShareSubscribed(id, false);
+    }
     if (available.size === 0) this.autoWatched = false;
     else if (!this.autoWatched && watching.length === 0) {
       const first = [...available][0];
@@ -566,17 +559,22 @@ export class CallSession implements CallSessionApi {
     // Your mic and camera follow the room: the host can mute you or turn cameras off.
     const cameraBlocked = !media.cameraAllowed && this.state.cameraAllowed;
     const micBlocked = !media.micAllowed && this.state.micAllowed;
-    this.set({
+    const next: Partial<CallState> = {
       micEnabled: media.micEnabled,
       micAllowed: media.micAllowed,
       cameraEnabled: media.cameraEnabled,
       cameraAllowed: media.cameraAllowed,
-      participants: participants.map((p) =>
-        watching.includes(p.id) || p.shareTrack === null ? p : { ...p, shareTrack: null },
+      participants: keepSame(
+        this.state.participants,
+        participants.map((p) =>
+          watching.includes(p.id) || p.shareTrack === null ? p : { ...p, shareTrack: null },
+        ),
       ),
       // The SDK keeps a share's track until its unsubscribe event arrives, so only watched shares show one.
       ...(unchanged ? {} : { watching }),
-    });
+    };
+    // LiveKit reports many events that change nothing shown: the call view is not drawn for those.
+    if (!sameFields(this.state, next)) this.set(next);
     // Let go of the camera device; the server may have only unpublished the track.
     if (cameraBlocked) void this.setMedia('camera', false);
     if (micBlocked) void this.setMedia('microphone', false);

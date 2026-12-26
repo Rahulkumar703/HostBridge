@@ -489,22 +489,6 @@ describe('createLiveKitRoom', () => {
     mockRoom().switchActiveDevice.mockResolvedValueOnce(false);
     await expect(room.switchDevice('audiooutput', 'x')).rejects.toBeInstanceOf(MediaFailureError);
   });
-
-  it('sets capture and encoding for a resolution, restarting the camera only when asked', async () => {
-    const room = createLiveKitRoom();
-    await room.setVideoResolution('1080p', false);
-    expect(mockRoom().options['videoCaptureDefaults']).toEqual({
-      resolution: { width: 1920, height: 1080, frameRate: 30 },
-    });
-    expect(mockRoom().options['publishDefaults']).toMatchObject({
-      simulcast: true,
-      videoEncoding: { maxBitrate: 3_000_000 },
-    });
-    expect(mockRoom().localParticipant['setCameraEnabled']).not.toHaveBeenCalled();
-    await room.setVideoResolution('360p', true);
-    expect(mockRoom().localParticipant['setCameraEnabled']).toHaveBeenNthCalledWith(1, false);
-    expect(mockRoom().localParticipant['setCameraEnabled']).toHaveBeenNthCalledWith(2, true);
-  });
 });
 
 describe('source permissions', () => {

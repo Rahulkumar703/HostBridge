@@ -6,6 +6,7 @@ import {
   customUrls,
   effectiveSelection,
   serverIdFor,
+  sessionFileName,
 } from './environments';
 import { buildCsp } from './csp';
 
@@ -97,6 +98,14 @@ describe('effectiveSelection and config', () => {
     const csp = buildCsp(false, config.connectOrigins);
     expect(csp).not.toContain('100.1.2.3');
     expect(csp).not.toContain('*');
+  });
+
+  it('keeps the sign-in of each server in its own file', () => {
+    const a = sessionFileName(serverIdFor('100.64.0.5'));
+    const b = sessionFileName(serverIdFor('100.64.0.6'));
+    expect(sessionFileName('builtin')).toBe('session.bin');
+    expect(new Set([a, b, 'session.bin']).size).toBe(3);
+    expect(sessionFileName('../../evil')).toBe('session-evil.bin');
   });
 
   it('serverIdFor is stable and ignores case and spaces around', () => {

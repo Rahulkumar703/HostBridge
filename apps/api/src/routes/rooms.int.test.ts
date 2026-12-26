@@ -7,11 +7,12 @@ import {
   ROOM_MAX_PARTICIPANTS,
   TOKEN_TTL_SECONDS,
   parseMeetingMetadata,
+  participantsResponseSchema,
   tokenResponseSchema,
 } from '@hostbridge/shared';
 import { createApp } from '../app';
 import { createDatabase } from '../db/client';
-import { applyChatClosed } from '../room-controls';
+import { applyChatClosed, applySavedMedia } from '../room-controls';
 import { findRoomByCode } from '../rooms';
 import { enforceShareLimit } from '../screen-share-limit';
 import { auditEvents, roomParticipants, rooms } from '../db/schema';
@@ -358,9 +359,11 @@ describe('owner controls', () => {
     const { owner, code, identity } = await roomWithGuest();
     const res = await call('GET', `/rooms/${code}/participants`, undefined, owner.headers);
     expect(await res.json()).toEqual({
-      participants: [{ identity, name: 'Guest' }],
+      participants: [{ identity, name: 'Guest', micOff: false, cameraOff: false }],
       locked: false,
       chatClosed: false,
+      micsOff: false,
+      camerasOff: false,
     });
     const other = await signUp('x@example.com');
     expect(
@@ -958,5 +961,93 @@ describe('room lock and closed chat', () => {
     const firstData = gated.ops.indexOf('data');
     expect(gated.ops.slice(0, firstData)).toContain('share');
     expect(gated.ops.lastIndexOf('share')).toBeLessThan(firstData);
+  });
+});
+
+describe('microphones and cameras the owner turned off (ADR-0035)', () => {
+  const grants = (token: string) =>
+    payloadOf(token)['video'] as { canPublish?: boolean; canPublishSources?: string[] };
+  const tokenOf = async (code: string, person?: Session) => {
+    const res = await call('POST', `/rooms/${code}/token`, { displayName: 'Any' }, person?.headers);
+    return grants(tokenResponseSchema.parse(await res.json()).token);
+  };
+  const setAllowed = async (
+    kind: 'microphone' | 'camera',
+    code: string,
+    owner: Session,
+    allowed: boolean,
+    identity?: string,
+  ) => {
+    const body = identity ? { identity, allowed } : { allowed };
+    const res = await call('POST', `/rooms/${code}/${kind}`, body, owner.headers);
+    expect(res.status).toBe(204);
+  };
+  const roomOf = async (code: string, owner: Session) =>
+    participantsResponseSchema.parse(
+      await (await call('GET', `/rooms/${code}/participants`, undefined, owner.headers)).json(),
+    );
+
+  it('still counts after everyone left, for people who come back and new ones, not the owner', async () => {
+    const owner = await signUp('o@example.com');
+    const code = await newRoom(owner);
+    // Nobody is in the call any more.
+    await setAllowed('microphone', code, owner, false);
+    await setAllowed('camera', code, owner, false);
+    expect(await roomOf(code, owner)).toMatchObject({ micsOff: true, camerasOff: true });
+    expect((await tokenOf(code)).canPublishSources).toEqual(['screen_share', 'screen_share_audio']);
+    expect((await tokenOf(code, owner)).canPublishSources).toContain('microphone');
+    await setAllowed('microphone', code, owner, true);
+    expect((await tokenOf(code)).canPublishSources).toContain('microphone');
+    expect((await tokenOf(code)).canPublishSources).not.toContain('camera');
+  });
+
+  it('remembers one person, over the room switch, until the switch for everyone is used', async () => {
+    const owner = await signUp('o@example.com');
+    const ann = await signUp('a@example.com', 'Ann');
+    const bob = await signUp('b@example.com', 'Bob');
+    const code = await newRoom(owner);
+    const annId = `user:${ann.userId}`;
+    await tokenOf(code, ann);
+    await tokenOf(code, bob);
+    await setAllowed('microphone', code, owner, false, annId);
+    expect((await tokenOf(code, ann)).canPublishSources).not.toContain('microphone');
+    expect((await tokenOf(code, ann)).canPublishSources).not.toContain('microphone'); // a third join
+    expect((await tokenOf(code, bob)).canPublishSources).toContain('microphone');
+    livekit.join(code, annId, 'Ann');
+    expect((await roomOf(code, owner)).participants).toEqual([
+      { identity: annId, name: 'Ann', micOff: true, cameraOff: false },
+    ]);
+
+    await setAllowed('microphone', code, owner, false);
+    await setAllowed('microphone', code, owner, true, annId);
+    expect((await tokenOf(code, ann)).canPublishSources).toContain('microphone');
+    expect((await tokenOf(code, bob)).canPublishSources).not.toContain('microphone');
+    await setAllowed('microphone', code, owner, true);
+    expect((await tokenOf(code, bob)).canPublishSources).toContain('microphone');
+  });
+
+  it('never hands out an empty list, which LiveKit reads as everything', async () => {
+    const owner = await signUp('o@example.com');
+    const code = await newRoom(owner);
+    await setAllowed('microphone', code, owner, false);
+    await setAllowed('camera', code, owner, false);
+    for (let i = 0; i < 3; i += 1) {
+      const identity = `guest:${String(i).padStart(8, '0')}-1111-1111-1111-111111111111`;
+      livekit.join(code, identity, 'G');
+      livekit.startShare(code, identity);
+    }
+    expect((await tokenOf(code)).canPublish).toBe(false);
+  });
+
+  it('corrects someone who joins with a token from before the change', async () => {
+    const owner = await signUp('o@example.com');
+    const code = await newRoom(owner);
+    const guest = 'guest:cccccccc-1111-1111-1111-111111111111';
+    await setAllowed('camera', code, owner, false);
+    livekit.join(code, guest, 'Cy');
+    const row = await findRoomByCode(db, code);
+    await applySavedMedia({ db, livekit }, row!, guest);
+    expect(livekit.noCamera.has(`${code}/${guest}`)).toBe(true);
+    expect(livekit.noMic.has(`${code}/${guest}`)).toBe(false);
   });
 });

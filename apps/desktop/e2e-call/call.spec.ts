@@ -79,6 +79,9 @@ test.describe('two app instances in one call', () => {
       () => (window as unknown as { __tracks: MediaStreamTrack[] }).__tracks.length,
     );
     expect(tracksBefore).toBeGreaterThanOrEqual(2); // microphone and camera
+    // The call bar hides when idle; moving the mouse brings it back, as for a person.
+    await b.page.mouse.move(200, 200);
+    await b.page.mouse.move(220, 220);
     await b.page.getByRole('button', { name: 'Leave' }).click();
     await expect(b.page.getByLabel('Your name')).toBeVisible();
     await expect(a.page.getByLabel(/^(Video of |Your video)/)).toHaveCount(1);

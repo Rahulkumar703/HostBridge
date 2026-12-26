@@ -48,6 +48,7 @@ test('screenshots of the join screen and the call screen', async () => {
     await a.page.screenshot({ path: join(outDir, '3-call-two-people.png') });
 
     // Call screen with the camera off.
+    await a.page.mouse.move(300, 250); // the control bar hides when idle
     await a.page.getByRole('button', { name: 'Turn camera off' }).click();
     await expect(a.page.getByRole('button', { name: 'Turn camera on' })).toHaveAttribute(
       'aria-pressed',
@@ -83,7 +84,7 @@ test('screenshots of the chat sidebar at the minimum size', async () => {
     }
     await a.page.getByLabel('Message everyone').fill('mine');
     await a.page.getByLabel('Message everyone').press('Enter');
-    await a.page.getByRole('button', { name: 'Add emoji' }).click();
+    await a.page.getByRole('button', { name: 'Attach' }).click();
     await a.page.waitForTimeout(500);
     await a.page.screenshot({ path: join(outDir, '7-chat-min-size-emoji.png') });
     await a.page.keyboard.press('Escape');
@@ -130,16 +131,10 @@ test('screenshots of the owner controls and a closed chat at the minimum size', 
     const code = await ownerCreatesRoom(a.page, 'Alice');
     await joinCall(b.page, 'Bob', code);
     await expect(a.page.getByLabel(/^(Video of |Your video)/)).toHaveCount(2);
-    await a.page.getByRole('button', { name: /^Show participants/ }).click();
-    await a.page.getByRole('switch', { name: 'Close chat' }).click();
+    await a.page.getByRole('button', { name: 'Show admin controls' }).click();
+    await a.page.getByRole('button', { name: /^Lock chat/ }).click();
     await a.page.waitForTimeout(400);
     await a.page.screenshot({ path: join(outDir, '13-owner-participants-min-size.png') });
-    await a.page
-      .getByRole('complementary', { name: 'Participants' })
-      .locator('figure', { hasText: 'Bob' })
-      .hover();
-    await a.page.waitForTimeout(500);
-    await a.page.screenshot({ path: join(outDir, '13b-owner-participants-hover-min-size.png') });
     await b.page.getByRole('button', { name: 'Chat', exact: true }).click();
     await expect(b.page.getByLabel('Message everyone')).toBeDisabled({ timeout: 15_000 });
     await b.page.waitForTimeout(500);
@@ -160,7 +155,7 @@ test('screenshots of the owner controls and a closed chat at the minimum size', 
   }
 });
 
-test('screenshots of Settings (each tab) and the share picker at the minimum size', async () => {
+test('screenshots of Settings (each page) and the share picker at the minimum size', async () => {
   test.setTimeout(120_000);
   mkdirSync(outDir, { recursive: true });
   const a = await launchClient();
@@ -172,34 +167,41 @@ test('screenshots of Settings (each tab) and the share picker at the minimum siz
     await expect(a.page.getByRole('button', { name: 'Leave' })).toBeVisible();
     await a.page.waitForTimeout(400);
 
-    // Settings, every tab. Also checks that nothing scrolls the page itself.
-    await a.page.getByRole('button', { name: /^(Settings|Signed in as)/ }).click();
+    // Settings: the tiles, then every page. Also checks that nothing scrolls the page itself.
+    await a.page.getByRole('button', { name: /^Settings/ }).click();
     const dialog = a.page.getByRole('dialog', { name: 'Settings' });
     await expect(dialog).toBeVisible();
-    const tabs = dialog.getByRole('tab');
-    const count = await tabs.count();
-    for (let i = 0; i < count; i++) {
-      const tab = tabs.nth(i);
-      const label = ((await tab.textContent()) ?? `tab${i}`).trim().replace(/\s+/g, '-');
-      await tab.click();
-      if (label === 'Subtitles') {
-        await expect(dialog.getByRole('radiogroup', { name: 'Subtitle model' })).toBeVisible();
-        // Two model cards, and the technical words box is reachable (the dialog body scrolls).
-        await expect(dialog.getByRole('radio')).toHaveCount(2);
-        await dialog.getByLabel(/spell right/).scrollIntoViewIfNeeded();
-        await expect(dialog.getByLabel(/spell right/)).toBeVisible();
-      }
+    const shot = async (name: string) => {
       await a.page.waitForTimeout(300);
-      await a.page.screenshot({ path: join(outDir, `5-settings-${i}-${label}.png`) });
+      await a.page.screenshot({ path: join(outDir, `5-settings-${name}.png`) });
       const pageScrolls = await a.page.evaluate(
         () => document.documentElement.scrollHeight > document.documentElement.clientHeight,
       );
-      expect(pageScrolls, `page scrolls on Settings tab ${label}`).toBe(false);
+      expect(pageScrolls, `page scrolls on Settings page ${name}`).toBe(false);
+    };
+    await shot('0-tiles');
+    const tiles = dialog.getByRole('list', { name: 'Settings pages' }).getByRole('button');
+    const count = await tiles.count();
+    for (let i = 0; i < count; i++) {
+      await tiles.nth(i).click();
+      const title = (await dialog.getByRole('heading', { level: 2 }).textContent()) ?? '';
+      if (title === 'Subtitles')
+        await expect(dialog.getByRole('radiogroup', { name: 'Speech engine' })).toBeVisible();
+      await shot(`${i + 1}-${title.replace(/\W+/g, '-')}`);
+      await dialog.getByRole('button', { name: 'Back to all settings' }).click();
     }
     await dialog.getByRole('button', { name: 'Close' }).click();
 
-    // Share picker, both tabs.
+    // Call options: what people change during a call.
     await a.page.mouse.move(300, 250); // the control bar hides when idle
+    await a.page.getByRole('button', { name: 'Call options' }).click();
+    const options = a.page.getByRole('dialog', { name: 'Call options' });
+    await expect(options).toBeVisible();
+    await shot('call-options');
+    await options.getByRole('button', { name: 'Close' }).click();
+
+    // Share picker, both tabs.
+    await a.page.mouse.move(310, 240);
     await a.page.getByRole('button', { name: 'Share screen' }).click();
     const picker = a.page.getByRole('dialog', { name: 'Choose what to share' });
     await expect(picker).toBeVisible();
@@ -211,6 +213,13 @@ test('screenshots of Settings (each tab) and the share picker at the minimum siz
       await a.page.waitForTimeout(1200);
       await a.page.screenshot({ path: join(outDir, `6-share-picker-${file}.png`) });
     }
+    await a.page.keyboard.press('Escape');
+
+    // The signed-in start screen, after the call.
+    await a.page.mouse.move(320, 230);
+    await a.page.getByRole('button', { name: 'Leave' }).click();
+    await expect(a.page.getByLabel('Signed in as Alice')).toBeVisible();
+    await shot('home-signed-in');
   } finally {
     await a.app.close().catch(() => undefined);
   }

@@ -164,6 +164,7 @@ What the official LiveKit docs require (read on 2026-12-02):
 ## Addendum 2026-12-21: syntax highlighting for AI answer code blocks
 
 - **Decision (approved by the user for this task):** `prismjs` 1.30.0 (exact pin), license MIT, plus `@types/prismjs` 1.26.6 (dev, types only). Used in `apps/desktop` renderer only.
+- **Since 2026-12-25 (ADR-0034):** AI answers are removed; prismjs still shows the code in answers already saved or sent in chats.
 - **Why:** fenced code in AI answers needs editor-style highlighting. `Prism.tokenize` returns data, which React renders as spans (no HTML string, no `dangerouslySetInnerHTML`). Token colours come from CSS classes in `index.css` (no inline styles), so the CSP is unchanged. No network at runtime.
 - **Alternatives:** `prism-react-renderer` 2.4.1 (MIT) bundles a Prism without Java, SQL or bash, so it would need `prismjs` anyway plus a global-Prism workaround; rejected as an extra dependency. `highlight.js` and `shiki` not chosen (shiki is heavier and loads WASM/grammars).
 - **Loading:** dynamic import (`components/code/prism.ts`), only the grammars for java, js, jsx, ts, tsx, sql, json, bash, python, markup (html/xml), css, yaml. Plain monospace block shows until it loads; unknown languages stay plain.

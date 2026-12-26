@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ANSWER_IPC, HISTORY_IPC, IPC } from '@hostbridge/shared';
+import { BROWSER_IPC, HISTORY_IPC, IPC } from '@hostbridge/shared';
 
 const h = vi.hoisted(() => ({
   invoked: [] as string[],
@@ -31,6 +31,8 @@ await import('./index');
 
 const api = h.exposed[0]?.[1] ?? {};
 
+const GROUPS = ['subtitles', 'updates', 'history', 'browser'];
+
 describe('preload bridge', () => {
   it('exposes exactly one object, named hostbridge', () => {
     expect(h.exposed).toHaveLength(1);
@@ -39,7 +41,7 @@ describe('preload bridge', () => {
 
   it('exposes only functions and never ipcRenderer, send or invoke', () => {
     for (const [name, value] of Object.entries(api)) {
-      if (name === 'subtitles' || name === 'updates' || name === 'answers' || name === 'history') {
+      if (GROUPS.includes(name)) {
         for (const [inner, fn] of Object.entries(value as object)) {
           expect(typeof fn, `${name}.${inner}`).toBe('function');
         }
@@ -63,13 +65,13 @@ describe('preload bridge', () => {
       login: ['o@example.com', 'a-password'],
       register: ['o@example.com', 'a-long-password', 'Olly'],
       copyText: ['ABC'],
-      openExternalLink: ['get-groq-key'],
+      openExternalLink: ['get-assemblyai-key'],
       copySubtitleText: ['hello'],
       setShortcut: ['toggleClickThrough', null],
       setKeyEnabled: ['toggleCaptureVisibility', true],
       setEnvironmentSelection: [{ serverId: 'builtin' }],
       checkServerAddress: ['100.64.0.5'],
-      setAlertPrefs: [{ popup: false, notifications: false, hiddenCheck: false }],
+      setAlertPrefs: [{ popup: false, notifications: false, hiddenCheck: false, sounds: false }],
       checkServer: ['builtin'],
       addServer: ['100.64.0.5', false],
       removeServer: ['srv-0a1b2c3d'],
@@ -83,26 +85,6 @@ describe('preload bridge', () => {
       'subtitles.renameKey': ['abcdefgh-1234', 'New name'],
       'subtitles.removeKey': ['abcdefgh-1234'],
       'subtitles.moveKey': ['abcdefgh-1234', 'up'],
-      'answers.setSettings': [
-        {
-          enabled: false,
-          mode: 'questions',
-          includeShareAudio: true,
-          autoAnswer: false,
-          rotateKeys: { gemini: true, groq: true, subtitles: true },
-          providerOrder: ['gemini'],
-        },
-        false,
-      ],
-      'answers.setContext': [{ resume: 'text' }],
-      'answers.getKeys': ['gemini'],
-      'answers.addKey': [{ provider: 'gemini', label: 'One', key: 'k'.repeat(32) }],
-      'answers.removeKey': [{ provider: 'gemini', id: 'abcdefgh-1234' }],
-      'answers.enableKey': [{ provider: 'gemini', id: 'abcdefgh-1234', enabled: true }],
-      'answers.renameKey': [{ provider: 'gemini', id: 'abcdefgh-1234', label: 'New' }],
-      'answers.moveKey': [{ provider: 'gemini', id: 'abcdefgh-1234', direction: 'up' }],
-      'answers.recheckKeys': ['gemini'],
-      'answers.answerThis': ['mic:a:1'],
       'history.append': [
         {
           code: 'ABCDEFGHJK',
@@ -120,7 +102,7 @@ describe('preload bridge', () => {
       'history.setSubtitlePrefs': [
         {
           autoCopyLines: false,
-          scrollToLatest: false,
+          captionPosition: null,
           subtitleOthers: true,
           subtitleMyVoice: false,
           subtitleMySound: false,
@@ -129,7 +111,18 @@ describe('preload bridge', () => {
         },
       ],
     };
+    Object.assign(args, {
+      'browser.setBounds': [{ x: 0, y: 0, width: 10, height: 10 }],
+      'browser.navigate': ['example.com'],
+      'browser.command': ['back'],
+      'browser.setPrefs': [{ keepLoaded: true }],
+      'browser.setOwnVoice': ['mic:me'],
+      'browser.setCaptions': [null],
+    });
     const subscribers = [
+      'browser.onState',
+      'browser.onShortcut',
+      'browser.onCaptionDrag',
       'onWindowState',
       'onClickThroughChange',
       'onOpacityChange',
@@ -137,15 +130,13 @@ describe('preload bridge', () => {
       'onWindowVisibility',
       'subtitles.onStatus',
       'subtitles.onText',
-      'subtitles.onListening',
       'subtitles.onModelInfo',
       'subtitles.onCloudState',
       'updates.onStatus',
-      'answers.onEvent',
     ];
     const flat: [string, (...a: unknown[]) => unknown][] = [];
     for (const [name, value] of Object.entries(api)) {
-      if (name === 'subtitles' || name === 'updates' || name === 'answers' || name === 'history') {
+      if (GROUPS.includes(name)) {
         for (const [inner, fn] of Object.entries(value as object)) {
           flat.push([`${name}.${inner}`, fn as (...a: unknown[]) => unknown]);
         }
@@ -161,7 +152,7 @@ describe('preload bridge', () => {
       }
     }
     expect(new Set([...h.invoked, ...h.listened])).toEqual(
-      new Set([...Object.values(IPC), ...Object.values(ANSWER_IPC), ...Object.values(HISTORY_IPC)]),
+      new Set([IPC, HISTORY_IPC, BROWSER_IPC].flatMap((channels) => Object.values(channels))),
     );
     expect(h.removed.sort()).toEqual([...h.listened].sort());
   });

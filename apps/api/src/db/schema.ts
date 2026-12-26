@@ -83,6 +83,10 @@ export const rooms = pgTable(
     locked: boolean('locked').notNull().default(false),
     /** The owner closed the chat: only the owner can publish data (ADR-0015). */
     chatClosed: boolean('chat_closed').notNull().default(false),
+    /** The owner turned microphones off for everyone else; kept after the call ends (ADR-0035). */
+    micsOff: boolean('mics_off').notNull().default(false),
+    /** The owner turned cameras off for everyone else; kept after the call ends (ADR-0035). */
+    camerasOff: boolean('cameras_off').notNull().default(false),
     /** The 1:1 conversation the call was started from, if any (ADR-0028). */
     originConversationId: uuid('origin_conversation_id').references(
       (): AnyPgColumn => dmConversations.id,
@@ -122,6 +126,10 @@ export const roomParticipants = pgTable(
     connectedAt: time('connected_at'),
     /** Set when the owner removes this identity: it is then blocked for this room. */
     removedAt: time('removed_at'),
+    /** The owner's choice for this person's microphone; null follows the room (ADR-0035). */
+    micAllowed: boolean('mic_allowed'),
+    /** The owner's choice for this person's camera; null follows the room (ADR-0035). */
+    cameraAllowed: boolean('camera_allowed'),
   },
   (table) => [
     index('room_participants_room_idx').on(table.roomId),
@@ -168,6 +176,10 @@ export const dmProfiles = pgTable('dm_profiles', {
     .primaryKey()
     .references(() => users.id, { onDelete: 'cascade' }),
   discoverable: boolean('discoverable').notNull().default(true),
+  /** The person's app has every message up to this id (the "delivered" ticks, ADR-0036). */
+  deliveredId: bigint('delivered_id', { mode: 'bigint' })
+    .notNull()
+    .default(sql`0`),
   updatedAt: time('updated_at').notNull().defaultNow(),
 });
 
@@ -282,6 +294,10 @@ export const dmMessages = pgTable(
     unique('dm_messages_sender_client_unique').on(table.senderId, table.clientId),
     index('dm_messages_conversation_idx').on(table.conversationId, table.id),
     index('dm_messages_deleted_rev_idx').on(table.deletedRev),
+    // Every sync looks up the call cards of a room code.
+    index('dm_messages_call_room_idx')
+      .on(table.roomCode)
+      .where(sql`${table.kind} = 'call_invite'`),
   ],
 );
 

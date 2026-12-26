@@ -199,7 +199,7 @@ describe('ChatStore', () => {
     await store.send('no room');
     expect(store.getSnapshot().items.at(-1)).toMatchObject({ failed: true });
     store.attach(room);
-    await store.send('a'.repeat(501));
+    await store.send('a'.repeat(2001));
     expect(store.getSnapshot().items.at(-1)).toMatchObject({ failed: true });
     expect(room.sendData).not.toHaveBeenCalled();
   });
@@ -394,16 +394,6 @@ describe('ChatStore subtitle notices', () => {
     expect(store.getSnapshot().items.at(-1)).not.toHaveProperty('answers');
   });
 
-  it('sends the answers flag with your own notice', () => {
-    const { store, room } = setup();
-    store.attach(room);
-    store.setSubtitlesOn(true, true);
-    const bytes = vi.mocked(room.sendData).mock.calls.at(-1)?.[1] as Uint8Array;
-    expect(new TextDecoder().decode(bytes)).toBe('{"type":"subtitles","on":true,"answers":true}');
-    store.setSubtitlesOn(true, false);
-    expect(room.sendData).toHaveBeenCalledTimes(2);
-  });
-
   it('says the owner saves the subtitles when the notice carries the history flag', () => {
     const { store, room, state } = setup();
     store.attach(room);
@@ -418,10 +408,10 @@ describe('ChatStore subtitle notices', () => {
   it('sends the history flag with your own notice', () => {
     const { store, room } = setup();
     store.attach(room);
-    store.setSubtitlesOn(true, false, true);
+    store.setSubtitlesOn(true, true);
     const bytes = vi.mocked(room.sendData).mock.calls.at(-1)?.[1] as Uint8Array;
     expect(new TextDecoder().decode(bytes)).toBe('{"type":"subtitles","on":true,"history":true}');
-    store.setSubtitlesOn(true, false, true);
+    store.setSubtitlesOn(true, true);
     expect(room.sendData).toHaveBeenCalledTimes(1);
   });
 

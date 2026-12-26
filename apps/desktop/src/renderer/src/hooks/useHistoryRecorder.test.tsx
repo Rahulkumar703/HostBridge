@@ -2,7 +2,6 @@
 import { cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SubtitleLine } from '../subtitles/types';
-import type { AnswerCard } from './useAnswers';
 import { useHistoryRecorder } from './useHistoryRecorder';
 
 const line = (id: number, sourceId: string, text: string, final = true): SubtitleLine => ({
@@ -12,22 +11,10 @@ const line = (id: number, sourceId: string, text: string, final = true): Subtitl
   final,
   color: 0,
 });
-const card = (id: string, state: AnswerCard['state'], text = 'Because.'): AnswerCard => ({
-  id,
-  afterLineId: null,
-  question: 'Why?',
-  provider: 'gemini',
-  model: 'Flash',
-  keyLabel: 'k',
-  text,
-  state,
-});
-
 type Props = {
   record: boolean;
   saveOwnVoice?: boolean;
   lines: SubtitleLine[];
-  answers: AnswerCard[];
 };
 
 function setup(initial: Props) {
@@ -54,11 +41,11 @@ afterEach(() => {
 
 describe('useHistoryRecorder', () => {
   it('starts no timer and sends nothing when idle or off', () => {
-    const { append } = setup({ record: false, lines: [line(1, 'mic:bob', 'Hi.')], answers: [] });
+    const { append } = setup({ record: false, lines: [line(1, 'mic:bob', 'Hi.')] });
     expect(vi.getTimerCount()).toBe(0);
     vi.advanceTimersByTime(60_000);
     expect(append).not.toHaveBeenCalled();
-    const on = setup({ record: true, lines: [], answers: [] });
+    const on = setup({ record: true, lines: [] });
     expect(vi.getTimerCount()).toBe(0);
     on.unmount();
   });
@@ -72,7 +59,6 @@ describe('useHistoryRecorder', () => {
         line(3, 'share:bob', 'Movie.'),
         line(4, 'mic:bob', 'partial', false),
       ],
-      answers: [],
     });
     expect(vi.getTimerCount()).toBe(1);
     vi.advanceTimersByTime(9_999);
@@ -96,7 +82,6 @@ describe('useHistoryRecorder', () => {
       record: true,
       saveOwnVoice: true,
       lines: [line(1, 'mic:me', 'What is DNS?'), line(2, 'mic:me', 'No answer for this.')],
-      answers: [],
     });
     vi.advanceTimersByTime(10_000);
     const entries = (
@@ -110,33 +95,26 @@ describe('useHistoryRecorder', () => {
 
   it('sends at once when 20 entries wait', () => {
     const lines = Array.from({ length: 20 }, (_, i) => line(i + 1, 'mic:bob', `Line ${i}.`));
-    const { append } = setup({ record: true, lines, answers: [] });
+    const { append } = setup({ record: true, lines });
     expect(append).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('records completed answers only, and sends when recording stops', () => {
-    const { append, rerender } = setup({
-      record: true,
-      lines: [],
-      answers: [card('a', 'answering', 'Be'), card('b', 'failed', ''), card('c', 'done')],
-    });
+  it('saves only lines, and sends what waits when recording stops', () => {
+    const lines = [line(1, 'mic:bob', 'Hello.')];
+    const { append, rerender } = setup({ record: true, lines });
     expect(append).not.toHaveBeenCalled();
-    rerender({ record: true, lines: [], answers: [card('a', 'done', 'Because.')] }); // c dismissed
-    rerender({ record: false, lines: [], answers: [] });
+    rerender({ record: false, lines: [] });
     expect(append).toHaveBeenCalledTimes(1);
     const entries = ((append.mock.calls[0] as unknown[])[0] as { entries: unknown[] }).entries;
-    expect(entries).toMatchObject([
-      { kind: 'answer', q: 'Why?', model: 'Flash', text: 'Because.' },
-      { kind: 'answer', text: 'Because.' },
-    ]);
+    expect(entries).toMatchObject([{ kind: 'line', text: 'Hello.' }]);
     expect(vi.getTimerCount()).toBe(0);
   });
 
   it('does not save the same line twice', () => {
     const lines = [line(1, 'mic:bob', 'Hello.')];
-    const { append, rerender } = setup({ record: true, lines, answers: [] });
-    rerender({ record: true, lines: [...lines], answers: [] });
+    const { append, rerender } = setup({ record: true, lines });
+    rerender({ record: true, lines: [...lines] });
     vi.advanceTimersByTime(10_000);
     expect(append).toHaveBeenCalledTimes(1);
     const entries = ((append.mock.calls[0] as unknown[])[0] as { entries: unknown[] }).entries;
