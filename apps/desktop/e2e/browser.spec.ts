@@ -535,6 +535,11 @@ test('the question goes to the top while the answer grows, until the person scro
     await say(text);
     await expect.poll(() => inSite(`document.getElementById('question')?.textContent`)).toBe(text);
   };
+  // The real mouse stays out: a wheel turn over this window counts as the person scrolling. Events
+  // sent by the test still arrive.
+  await app.evaluate(({ BrowserWindow }) => {
+    for (const w of BrowserWindow.getAllWindows()) w.setIgnoreMouseEvents(true);
+  });
   await ask('What is Java?');
   // Just below the site's own bar, and still there when the answer is complete.
   await expect.poll(top).toBe(48);
@@ -549,6 +554,12 @@ test('the question goes to the top while the answer grows, until the person scro
   );
   await page.waitForTimeout(1000);
   await ask('And Kotlin?');
+  // A key like Ctrl alone starts a shortcut and does not count as taking over.
+  await app.evaluate(({ webContents }, origin) => {
+    const site = webContents.getAllWebContents().find((c) => c.getURL().startsWith(origin));
+    site?.sendInputEvent({ type: 'keyDown', keyCode: 'Control' });
+    site?.sendInputEvent({ type: 'keyUp', keyCode: 'Control' });
+  }, home);
   await expect.poll(top).toBe(48);
   await app.evaluate(({ webContents }, origin) => {
     webContents
