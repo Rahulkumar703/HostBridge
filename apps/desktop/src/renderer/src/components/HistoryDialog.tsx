@@ -11,13 +11,11 @@ import {
   ScreenIcon,
   SearchIcon,
   SendIcon,
-  SparkIcon,
   TrashIcon,
 } from './Icons';
 import type { RoomHistoryApi } from './RoomHistory';
-import { AnswerQuestion } from './AnswerQuestion';
-import { answersWithUnspokenQuestion } from '../subtitles/subtitleCard';
-import { Markdown } from './Markdown';
+import { AnswerEntry } from './AnswerEntry';
+import { answersWithUnspokenQuestion, toneOf } from '../subtitles/subtitleCard';
 import { ShareSubtitlesDialog, useShareStore } from './ShareSubtitlesDialog';
 
 import { meetingLabel } from './MeetingPreview';
@@ -28,12 +26,11 @@ function timeText(t: number): string {
   return new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-/** A stable colour (0 to 3 for voices, 4 to 7 for shared screens) from the speaker's name. */
-function toneOf(who: string, share: boolean): string {
-  let h = 0;
-  for (let i = 0; i < who.length; i++) h = (h * 31 + who.charCodeAt(i)) % 4;
-  return `sub-c${share ? h + 4 : h}`;
-}
+const copyAnswer = (text: string) =>
+  window.hostbridge.copySubtitleText(text).then(
+    () => true,
+    () => false,
+  );
 
 function Line({
   entry,
@@ -48,20 +45,15 @@ function Line({
   if (entry.kind === 'answer') {
     return (
       <li data-kind="answer" className="mt-2 first:mt-0">
-        <article aria-label="Answer" className="answer-glass flex w-full flex-col gap-1 px-3 py-2">
-          <p className="flex items-center gap-1.5 text-xs font-semibold text-accent">
-            <span aria-hidden className="[&_svg]:size-4">
-              <SparkIcon />
-            </span>
-            Answer
-            <time dateTime={new Date(entry.t).toISOString()} className="font-normal text-muted">
-              · {timeText(entry.t)}
-            </time>
-          </p>
-          {showQuestion && entry.q && <AnswerQuestion text={entry.q} />}
-          <Markdown text={entry.text} />
-          {entry.model && <p className="truncate text-xs text-muted">{entry.model}</p>}
-        </article>
+        <AnswerEntry
+          answer={{
+            question: showQuestion ? (entry.q ?? null) : null,
+            text: entry.text,
+            model: entry.model,
+          }}
+          time={<time dateTime={new Date(entry.t).toISOString()}>· {timeText(entry.t)}</time>}
+          onCopy={copyAnswer}
+        />
       </li>
     );
   }

@@ -52,6 +52,7 @@ const config = {
       // A sandboxed preload cannot load other files; everything is bundled into one script.
       externalizeDeps: false,
       isolatedEntries: true,
+      minify: true, // read again at every page load
     },
   },
   renderer: {
@@ -59,6 +60,13 @@ const config = {
     build: {
       // Keep the renderer bundle small (resource budgets, NFR-01).
       minify: true,
+      // The second page draws captions above a website in browser mode (ADR-0033).
+      rollupOptions: {
+        input: {
+          index: resolve(__dirname, 'src/renderer/index.html'),
+          captions: resolve(__dirname, 'src/renderer/captions.html'),
+        },
+      },
       // Never inline the PCM worklet as a data: URL: the CSP (script-src 'self') would block it.
       assetsInlineLimit: (file: string) => (file.includes('pcmWorklet') ? false : undefined),
     },

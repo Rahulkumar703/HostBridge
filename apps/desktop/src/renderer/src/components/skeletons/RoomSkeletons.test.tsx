@@ -5,7 +5,6 @@ import {
   MeetingLinesSkeleton,
   MeetingListSkeleton,
   MyRoomsSkeleton,
-  PeopleRowsSkeleton,
   SourceGridSkeleton,
 } from './RoomSkeletons';
 
@@ -16,7 +15,6 @@ describe('room skeletons', () => {
     ['MyRooms', MyRoomsSkeleton],
     ['MeetingList', MeetingListSkeleton],
     ['MeetingLines', MeetingLinesSkeleton],
-    ['PeopleRows', PeopleRowsSkeleton],
     ['SourceGrid', SourceGridSkeleton],
   ])('%s is a busy status with its label', (_n, Component) => {
     render(<Component label="Loading thing" />);

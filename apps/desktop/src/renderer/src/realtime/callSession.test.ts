@@ -9,7 +9,6 @@ import {
   type LocalMedia,
   type MediaDevice,
   type MediaFailureKind,
-  type VideoResolution,
   type ParticipantView,
   type RoomLike,
   type RoomStatusEvent,
@@ -76,10 +75,6 @@ class FakeRoom implements RoomLike {
   async switchDevice(kind: DeviceKind, deviceId: string): Promise<void> {
     this.calls.push(`switch:${kind}:${deviceId}`);
     if (this.deviceFailure) throw new MediaFailureError('unknown');
-  }
-  async setVideoResolution(resolution: VideoResolution, restart: boolean): Promise<void> {
-    this.calls.push(`res:${resolution}:${restart}`);
-    if (restart) this.media = { ...this.media, cameraEnabled: true }; // stopped and started again
   }
   shareAudio: Array<boolean | undefined> = [];
   async setScreenShareEnabled(enabled: boolean, withAudio?: boolean): Promise<void> {
@@ -190,12 +185,7 @@ describe('CallSession.join', () => {
         displayName: params.displayName,
       }),
     );
-    expect(room.calls).toEqual([
-      'connect:ws://127.0.0.1:7880',
-      'res:720p:false',
-      'mic:true',
-      'camera:true',
-    ]);
+    expect(room.calls).toEqual(['connect:ws://127.0.0.1:7880', 'mic:true', 'camera:true']);
     expect(statuses[0]).toBe('connecting');
     expect(session.getState()).toMatchObject({
       status: 'connected',
@@ -397,6 +387,19 @@ describe('connection changes', () => {
       micEnabled: true,
       error: null,
     });
+  });
+
+  it('rejoins with the present sign-in, not the one of the start (it lasts 15 minutes)', async () => {
+    const { room, session, fetchToken, createRoom } = setup();
+    let current = 'first';
+    await session.join({ ...params, accessToken: 'first', getAccessToken: async () => current });
+    expect(fetchToken).toHaveBeenLastCalledWith(expect.objectContaining({ accessToken: 'first' }));
+    current = 'renewed';
+    room.emitStatus('disconnected');
+    await vi.waitFor(() => expect(createRoom).toHaveBeenCalledTimes(2));
+    expect(fetchToken).toHaveBeenLastCalledWith(
+      expect.objectContaining({ accessToken: 'renewed' }),
+    );
   });
 
   it('does not rejoin after being removed or when the room ended', async () => {
@@ -730,6 +733,34 @@ describe('screen sharing', () => {
     expect(shown?.shareTrack).toBeNull();
   });
 
+  it('lets go of a share that ended, so its sound does not come back unwatched', async () => {
+    const { room, session } = setup();
+    await session.join(params);
+    room.participants = [view('me', true), sharer('a'), sharer('b')];
+    room.emitChange();
+    session.watchShare('b');
+    room.participants = [view('me', true), sharer('a'), view('b')];
+    room.emitChange();
+    expect(room.subscriptions).toEqual(['+a', '+b', '-b']);
+  });
+
+  it('does not redraw the call when an event changed nothing', async () => {
+    const { room, session } = setup();
+    await session.join(params);
+    room.participants = [view('me', true), view('a')];
+    room.emitChange();
+    const drawn = vi.fn();
+    session.subscribe(drawn);
+    const before = session.getState();
+    room.participants = [view('me', true), view('a')]; // new objects, same facts
+    room.emitChange();
+    expect(drawn).not.toHaveBeenCalled();
+    room.participants = [view('me', true), { ...view('a'), speakingRank: 0 }];
+    room.emitChange();
+    expect(drawn).toHaveBeenCalledTimes(1);
+    expect(session.getState().participants[0]).toBe(before.participants[0]);
+  });
+
   it('unwatching drops the subscription and does not auto-watch again', async () => {
     const { room, session } = setup();
     await session.join(params);
@@ -783,50 +814,44 @@ describe('CallSession devices and resolution', () => {
   it('stores choices before the call and applies them on join, before the mic starts', async () => {
     const { room, session } = setup();
     await session.setDevice('audioinput', 'm1');
-    await session.setVideoResolution('1080p');
     expect(session.getState().selectedDevices.audioInput).toBe('m1');
     await session.join(params);
     expect(room.calls).toEqual([
       'connect:ws://127.0.0.1:7880',
       'switch:audioinput:m1',
-      'res:1080p:false',
       'mic:true',
       'camera:true',
     ]);
-    expect(session.getState().videoResolution).toBe('1080p');
   });
 
-  it('defaults to 720p and keeps the choices after leaving', async () => {
+  it('keeps the choices after leaving', async () => {
     const { session } = setup();
-    expect(session.getState().videoResolution).toBe('720p');
     await session.setDevice('videoinput', 'cam');
     await session.join(params);
     await session.leave();
     expect(session.getState().selectedDevices.videoInput).toBe('cam');
   });
 
-  it('switches live during a call and restarts the camera for a new resolution', async () => {
+  it('switches live during a call', async () => {
     const { room, session } = setup();
     await session.join(params);
     room.calls.length = 0;
     await session.setDevice('audiooutput', 'spk');
-    await session.setVideoResolution('360p');
-    expect(room.calls).toEqual(['switch:audiooutput:spk', 'res:360p:true']);
+    expect(room.calls).toEqual(['switch:audiooutput:spk']);
     expect(session.getState()).toMatchObject({
       selectedDevices: { audioOutput: 'spk' },
-      videoResolution: '360p',
       cameraEnabled: true,
     });
   });
 
-  it('does not treat the camera ending during a resolution restart as a lost device', async () => {
+  it('does not treat the camera ending during a quality restart as a lost device', async () => {
     const { room, session } = setup();
     await session.join(params);
-    room.setVideoResolution = async () => {
+    (room as RoomLike).setCameraQuality = async () => {
       room.emitDeviceEnded('camera');
       room.media = { ...room.media, cameraEnabled: true }; // the restart starts it again
     };
-    await session.setVideoResolution('1080p');
+    await session.quality!.setCamera('high');
     expect(session.getState().error).toBeNull();
     expect(session.getState().cameraEnabled).toBe(true);
   });

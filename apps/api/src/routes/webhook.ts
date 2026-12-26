@@ -17,6 +17,7 @@ import {
 import { closeRoomChats } from '../messaging/retention';
 import type { LiveKitGateway } from '../livekit-gateway';
 import type { Logger } from '../logger';
+import { applySavedMedia } from '../room-controls';
 import { findRoomByCode, isBlocked, isOpen } from '../rooms';
 import { extendOnJoin } from '../room-expiry';
 import { recordMeetingStart } from '../meeting-start';
@@ -142,6 +143,7 @@ export function webhookRoute(
           await extendOnJoin(db, room.id, identity);
           await trackJoin(room.id, identity);
           await enforceWithRetry({ db, logger, livekit }, room, identity);
+          await applySavedMedia({ db, livekit }, room, identity);
           // Someone who joins while the owner has the chat closed must not keep data rights
           // (their token may have been issued before the chat was closed).
           if (room.chatClosed && identity !== `user:${room.ownerId}`) {

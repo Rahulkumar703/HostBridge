@@ -1,4 +1,5 @@
 import { mergeMeetingMetadata } from '@hostbridge/shared';
+import { readMediaRights, saveMediaRight } from './media-rights';
 import { withRoomMetadata } from './meeting-start';
 import { withPermissionsLock } from './screen-share-limit';
 import type { Database } from './db/client';
@@ -21,12 +22,14 @@ async function targets(
 /** Allows or forbids the microphone of one person, or of everyone but the owner. */
 export async function applyMicrophone(
   deps: { db: Database; livekit: LiveKitGateway },
-  room: { code: string; ownerId: string },
+  room: { id: string; code: string; ownerId: string },
   identity: string | undefined,
   allowed: boolean,
 ): Promise<void> {
   // Same lock as the camera, share limit and chat switch: each replaces the whole permission.
   await withPermissionsLock(deps.db, room.code, async () => {
+    // Saved first: it also counts for people who join later or come back (ADR-0035).
+    await saveMediaRight(deps.db, room, 'mic', identity, allowed);
     for (const id of await targets(deps.livekit, room, identity)) {
       await deps.livekit.setMicrophonePermission(room.code, id, allowed);
     }
@@ -36,15 +39,32 @@ export async function applyMicrophone(
 /** Allows or forbids the camera of one person, or of everyone but the owner. */
 export async function applyCamera(
   deps: { db: Database; livekit: LiveKitGateway },
-  room: { code: string; ownerId: string },
+  room: { id: string; code: string; ownerId: string },
   identity: string | undefined,
   allowed: boolean,
 ): Promise<void> {
   // Same lock as the share limit and the chat switch: each replaces the whole permission.
   await withPermissionsLock(deps.db, room.code, async () => {
+    await saveMediaRight(deps.db, room, 'camera', identity, allowed);
     for (const id of await targets(deps.livekit, room, identity)) {
       await deps.livekit.setCameraPermission(room.code, id, allowed);
     }
+  });
+}
+
+/**
+ * Someone joined: their microphone and camera rights are made to match what the owner saved. Their
+ * token already says so, but it can be older than the owner's last change (ADR-0035).
+ */
+export async function applySavedMedia(
+  deps: { db: Database; livekit: LiveKitGateway },
+  room: { id: string; code: string; ownerId: string },
+  identity: string,
+): Promise<void> {
+  if (identity === `user:${room.ownerId}`) return;
+  await withPermissionsLock(deps.db, room.code, async () => {
+    const rights = (await readMediaRights(deps.db, room))(identity);
+    await deps.livekit.setMediaPermissions(room.code, identity, rights);
   });
 }
 

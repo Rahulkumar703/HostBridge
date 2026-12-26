@@ -3,7 +3,8 @@ import { DEFAULT_ALERT_PREFS, type HostBridgeApi } from '@hostbridge/shared';
 
 /**
  * Call alerts (ADR-0029). The incoming-call popup starts ON (amendment, 2026-12-21); desktop
- * notifications and checking while the window is hidden start OFF until turned on in Settings.
+ * notifications and checking while the window is hidden and app sounds start OFF until turned on
+ * in Settings.
  */
 export interface AlertPrefs {
   /** Incoming call popup (also the 3 s check for calls while the window is shown). */
@@ -12,6 +13,8 @@ export interface AlertPrefs {
   notifications: boolean;
   /** Keep checking for calls while the window is hidden. Needs `popup`. */
   hiddenCheck: boolean;
+  /** The app's own sounds: calls that ring, connection lost or back. */
+  sounds: boolean;
 }
 
 export const ALERT_DEFAULTS: AlertPrefs = { ...DEFAULT_ALERT_PREFS };
@@ -33,6 +36,7 @@ export function normalizeAlerts(value: unknown): AlertPrefs {
     popup,
     notifications: popup && v['notifications'] === true,
     hiddenCheck: popup && v['hiddenCheck'] === true,
+    sounds: v['sounds'] === true,
   };
 }
 
@@ -44,7 +48,8 @@ function publish(next: AlertPrefs): void {
   const same =
     next.popup === current.popup &&
     next.notifications === current.notifications &&
-    next.hiddenCheck === current.hiddenCheck;
+    next.hiddenCheck === current.hiddenCheck &&
+    next.sounds === current.sounds;
   if (same) return;
   current = next;
   for (const listener of [...listeners]) listener();

@@ -16,18 +16,17 @@ export const SUBTITLE_NOTICE_MAX_BYTES = 128;
 export const subtitleNoticeSchema = z.strictObject({
   type: z.literal('subtitles'),
   on: z.boolean(),
-  /** Optional and sent only when true, so a notice without answers is byte-identical to before. */
+  /** Never sent now; accepted because people on older versions send it. */
   answers: z.boolean().optional(),
   /** Optional and sent only when true: the owner saves the subtitles as history. */
   history: z.boolean().optional(),
 });
 
-export function encodeSubtitleNotice(on: boolean, answers = false, history = false): Uint8Array {
-  const notice: { type: 'subtitles'; on: boolean; answers?: true; history?: true } = {
+export function encodeSubtitleNotice(on: boolean, history = false): Uint8Array {
+  const notice: { type: 'subtitles'; on: boolean; history?: true } = {
     type: 'subtitles',
     on,
   };
-  if (on && answers) notice.answers = true;
   if (on && history) notice.history = true;
   return new TextEncoder().encode(JSON.stringify(notice));
 }
@@ -38,8 +37,8 @@ export function decodeSubtitleNotice(bytes: Uint8Array): boolean | null {
 }
 
 /**
- * The flags of a received packet (`answers`: AI answers are on too; `history`: the owner saves the
- * subtitles), or null when dropped.
+ * The flags of a received packet (`answers`: an older version has AI answers on; `history`: the owner
+ * saves the subtitles), or null when dropped.
  */
 export function decodeSubtitleNoticeFull(
   bytes: Uint8Array,

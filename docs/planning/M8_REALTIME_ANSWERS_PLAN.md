@@ -1,5 +1,7 @@
 # M8: Realtime answers and APIs & keys (build plan)
 
+> **Removed on 2026-12-25 (ADR-0034).** Kept as a record only.
+
 _Written 2026-12-06. Spec: `docs/product/REALTIME_ANSWERS.md` (RA-01 to RA-27). Decision record: ADR-0019. Status: **in progress** (stage 1 started)._
 
 Your decisions (2026-12-06): build the **APIs & keys** tab now (environment dropdowns, AssemblyAI keys moved in, Gemini and Groq key lists, the four context fields); the answer panel sits **under the subtitles**; you give Gemini and Groq test keys for one live speed and format check; OpenRouter is not included; keys come from different accounts.

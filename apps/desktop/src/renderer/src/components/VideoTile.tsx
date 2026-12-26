@@ -1,8 +1,10 @@
 import { memo, useEffect, useRef } from 'react';
+import { usePinchZoom } from '../hooks/usePinchZoom';
 import { useOnScreen, useTrackAttach } from '../hooks/useTrackAttach';
 import type { ParticipantView } from '../realtime/types';
 import { CameraIcon, CaptionsIcon, ExpandIcon, MicIcon, PinIcon, ScreenIcon } from './Icons';
 import { MAX_PINNED } from './layout';
+import { ResetZoomButton } from './ResetZoomButton';
 import { StatsChip, TileQualityMenu, useTileQuality } from './tileQuality';
 
 /** Fills the window below the title bar with no border, radius or chrome while maximized. */
@@ -125,6 +127,7 @@ function VideoTileView({
   const track = participant.videoTrack;
   const visible = useOnScreen(figureRef);
   useTrackAttach(track, videoRef, visible);
+  const zoom = usePinchZoom(figureRef, !compact && track !== null, track);
   const quality = useTileQuality('camera', participant.id, track, {
     visible,
     compact,
@@ -145,16 +148,18 @@ function VideoTileView({
       ref={figureRef}
       aria-label={label}
       tabIndex={hideLabel ? undefined : 0}
-      className={`group tile-glass overflow-hidden rounded-tile ${maximized ? MAXIMIZED : `relative ${compact ? 'aspect-video w-full shrink-0' : 'h-full min-h-0 w-full'}`}`}
+      className={`group @container tile-glass overflow-hidden rounded-tile ${compact ? '' : 'touch-none'} ${maximized ? MAXIMIZED : `relative ${compact ? 'aspect-video w-full shrink-0' : 'h-full min-h-0 w-full'}`}`}
     >
       {track ? (
-        <video
-          ref={videoRef}
-          autoPlay
-          playsInline
-          muted={participant.isLocal}
-          className={`h-full w-full bg-video object-contain ${participant.isLocal ? '-scale-x-100' : ''}`}
-        />
+        <div ref={zoom.layer} className="h-full w-full origin-top-left">
+          <video
+            ref={videoRef}
+            autoPlay
+            playsInline
+            muted={participant.isLocal}
+            className={`h-full w-full bg-video object-contain ${participant.isLocal ? '-scale-x-100' : ''}`}
+          />
+        </div>
       ) : (
         <div className="flex h-full items-center justify-center" aria-hidden>
           <span
@@ -190,6 +195,9 @@ function VideoTileView({
           </span>
         </>
       )}
+      {zoom.zoomed && !hideLabel && (
+        <ResetZoomButton onReset={zoom.reset} percentRef={zoom.percent} />
+      )}
       {canPin && onPin && !hideLabel && (
         <PinButton
           name={participant.name}
@@ -215,12 +223,13 @@ function VideoTileView({
           videoRef={videoRef}
           track={track}
           active={visible}
-          className="right-3 bottom-3"
+          // On a narrow tile it makes room for the name.
+          className="right-3 bottom-3 transition-opacity @max-[20rem]:group-focus-within:opacity-0 @max-[20rem]:group-hover:opacity-0"
         />
       )}
       {!hideLabel && (
         <figcaption
-          className={`pill-glass absolute flex items-center font-medium transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 opacity-0 ${compact ? 'bottom-2 left-2 max-w-[calc(100%-1rem)] !px-2 !py-0.5 text-xs' : 'bottom-3 left-3 max-w-[calc(100%-1.5rem)] !px-3 !py-1 text-sm'}`}
+          className={`pill-glass absolute flex items-center font-medium transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 opacity-0 ${compact ? 'bottom-2 left-2 max-w-[calc(100%-1rem)] !px-2 !py-0.5 text-xs' : 'bottom-3 left-3 max-w-[calc(100%-1.5rem)] @min-[20rem]:max-w-[calc(100%-9rem)] !px-3 !py-1 text-sm'}`}
         >
           <span className="min-w-0 truncate">{participant.name}</span>
           {/* "(you)" is its own styled element, so another person cannot fake it with their name. */}
@@ -286,6 +295,22 @@ export function RemoteAudio({
   ) : null;
 }
 
+/** A watched share's computer sound while its picture is not shown (browser mode). */
+export function ShareAudio({
+  participant,
+  muted = false,
+}: {
+  participant: ParticipantView;
+  muted?: boolean;
+}) {
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const track = participant.shareAudioTrack;
+  useTrackAttach(track, audioRef, true);
+  return track ? (
+    <audio ref={audioRef} autoPlay muted={muted} data-testid={`share-audio-${participant.id}`} />
+  ) : null;
+}
+
 /** A watched screen share. Only rendered while the viewer chose Watch, so nothing is decoded otherwise. */
 function ShareTileView({
   participant,
@@ -315,6 +340,7 @@ function ShareTileView({
 
   const visible = useOnScreen(figureRef);
   useTrackAttach(track, videoRef, visible);
+  const zoom = usePinchZoom(figureRef, track !== null, track);
   const quality = useTileQuality('screen', participant.id, track, {
     visible,
     compact: false,
@@ -329,15 +355,18 @@ function ShareTileView({
     <figure
       ref={figureRef}
       aria-label={`Screen share of ${participant.name}`}
-      className={`group tile-glass overflow-hidden rounded-tile ${maximized ? MAXIMIZED : 'relative h-full min-h-0 w-full'}`}
+      className={`group tile-glass touch-none overflow-hidden rounded-tile ${maximized ? MAXIMIZED : 'relative h-full min-h-0 w-full'}`}
     >
-      <video
-        ref={videoRef}
-        autoPlay
-        playsInline
-        muted
-        className="h-full w-full bg-video object-contain"
-      />
+      <div ref={zoom.layer} className="h-full w-full origin-top-left">
+        <video
+          ref={videoRef}
+          autoPlay
+          playsInline
+          muted
+          className="h-full w-full bg-video object-contain"
+        />
+      </div>
+      {zoom.zoomed && !quiet && <ResetZoomButton onReset={zoom.reset} percentRef={zoom.percent} />}
       {soundTrack && (
         <audio
           ref={soundRef}

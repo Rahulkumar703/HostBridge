@@ -12,6 +12,8 @@ export interface AlertPrefs {
   notifications: boolean;
   /** Keep checking for calls while the window is hidden. Needs `popup`. */
   hiddenCheck: boolean;
+  /** The app's own sounds (a call that rings, connection lost or back). Does not need `popup`. */
+  sounds: boolean;
 }
 
 /** Never saved: the popup is on (ADR-0029 amendment), notifications and hidden check off. */
@@ -33,6 +35,7 @@ export function parseAlertPrefs(value: unknown): AlertPrefs {
     popup,
     notifications: popup && data['notifications'] === true,
     hiddenCheck: popup && data['hiddenCheck'] === true,
+    sounds: data['sounds'] === true,
   };
 }
 

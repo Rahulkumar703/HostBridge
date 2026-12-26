@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SettingsDialog, type SettingsOpenTab } from './SettingsDialog';
+import { DEFAULT_SUBTITLE_PREFS } from '@hostbridge/shared';
+import { SettingsDialog, type SettingsTarget } from './SettingsDialog';
 import { getAlerts, resetAlertsForTests } from '../messaging/alertPrefs';
 
 afterEach(() => {
@@ -9,7 +10,7 @@ afterEach(() => {
   resetAlertsForTests();
 });
 
-function setup(initialTab: SettingsOpenTab = 'audio', extra: object = {}) {
+function setup(initialPage: SettingsTarget = 'home', extra: object = {}, props: object = {}) {
   const onClose = vi.fn();
   Object.defineProperty(window, 'hostbridge', {
     configurable: true,
@@ -26,58 +27,79 @@ function setup(initialTab: SettingsOpenTab = 'audio', extra: object = {}) {
     <SettingsDialog
       state={
         {
-          micEnabled: false,
-          cameraEnabled: false,
           selectedDevices: {},
-          videoResolution: '720p',
         } as never
       }
       inCall={false}
       user={null}
+      dm={null}
       info={null}
-      owner={null}
+      updateReady={false}
       myRooms={null}
       keymap={{} as never}
       devices={
         { list: async () => ({ audioInputs: [], audioOutputs: [], videoInputs: [] }) } as never
       }
-      initialTab={initialTab}
-      onToggleMicrophone={() => undefined}
-      onToggleCamera={() => undefined}
-      onToggleContentProtection={() => undefined}
-      onChangeOpacity={() => undefined}
-      onToggleClickThrough={() => undefined}
-      clickThroughRefused={false}
-      clickThroughKey="Ctrl + Alt + T"
+      initialPage={initialPage}
+      windowOptions={{
+        onToggleContentProtection: () => undefined,
+        onChangeOpacity: () => undefined,
+        onToggleClickThrough: () => undefined,
+        clickThroughRefused: false,
+        clickThroughKey: 'Ctrl + Alt + T',
+      }}
       onSignOut={() => undefined}
       onClose={onClose}
+      {...props}
     />,
   );
   return { onClose };
 }
 
 describe('SettingsDialog', () => {
-  it('puts Close after the tabs and the page in tab order, and still closes', async () => {
+  it('opens on tiles; a tile opens its page, Back returns to that tile, Close closes', async () => {
     const { onClose } = setup();
     await act(async () => undefined);
-    const selected = screen.getByRole('tab', { selected: true });
-    const panel = screen.getByRole('tabpanel');
-    const close = screen.getByRole('button', { name: 'Close' });
-    expect(selected.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const focusable = Array.from(
-      document.querySelectorAll<HTMLElement>('[role="dialog"] button:not([tabindex="-1"])'),
-    );
-    expect(focusable.at(-1)).toBe(close);
-    expect(focusable[0]).toBe(selected);
-    fireEvent.click(close);
+    expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy();
+    const tiles = screen.getByRole('list', { name: 'Settings pages' });
+    fireEvent.click(within(tiles).getByRole('button', { name: /^Window & privacy/ }));
+    await act(async () => undefined);
+    expect(screen.getByRole('heading', { name: 'Window & privacy' })).toBeTruthy();
+    expect(screen.getByRole('switch', { name: 'Hide from screen share' })).toBeTruthy();
+    const back = screen.getByRole('button', { name: 'Back to all settings' });
+    expect(document.activeElement).toBe(back);
+    fireEvent.click(back);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /^Window & privacy/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalled();
   });
 
-  it('marks the tab strip as a scrolling strip for the edge fade', () => {
+  it('shows no tile for what a guest without the browser cannot use', () => {
     setup();
-    expect(screen.getByRole('tablist', { name: 'Settings pages' }).className).toContain(
-      'scroll-fade',
+    for (const name of [/^My rooms/, /^ChatGPT & browser/, /your account/]) {
+      expect(screen.queryByRole('button', { name })).toBeNull();
+    }
+    expect(screen.getByRole('button', { name: /^Sound & video/ })).toBeTruthy();
+  });
+
+  it('shows the account at the top for a signed-in person, and an update on its tile', async () => {
+    const onSignOut = vi.fn();
+    setup(
+      'home',
+      {},
+      {
+        user: { displayName: 'Olly', email: 'olly@example.test' },
+        updateReady: true,
+        onSignOut,
+      },
     );
+    expect(
+      screen.getByRole('button', { name: /^About & updates.*An update is ready/ }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Olly.*your account/ }));
+    expect(screen.getByText('olly@example.test')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    expect(onSignOut).toHaveBeenCalled();
   });
 
   it('keeps the disabled updates card compact: text only, no empty button row', async () => {
@@ -88,37 +110,66 @@ describe('SettingsDialog', () => {
     expect(card.children).toHaveLength(1);
   });
 
-  it('shows the auto copy and save history switches on the Subtitles page', async () => {
+  it('has whose voice, the speech engine, and copy and save on one Subtitles page', async () => {
     setup('subtitles', {
       subtitles: {
         onModelInfo: () => () => undefined,
         listModels: async () => ({ selected: 'parakeet-110m', models: [] }),
+        onCloudState: () => () => undefined,
+        getCloudState: async () => ({ engine: 'local', encryptionAvailable: true, keys: [] }),
       },
       history: {
-        getSubtitlePrefs: async () => ({
-          autoCopyLines: false,
-          scrollToLatest: false,
-          subtitleOthers: true,
-          subtitleMyVoice: false,
-          subtitleMySound: false,
-          saveHistory: false,
-          historyNoticeAccepted: false,
-        }),
-        setSubtitlePrefs: async () => undefined,
+        getSubtitlePrefs: async () => DEFAULT_SUBTITLE_PREFS,
+        setSubtitlePrefs: async (prefs: object) => prefs,
         deleteAll: async () => undefined,
       },
     });
-    expect(await screen.findByRole('switch', { name: 'Auto copy finished lines' })).toBeTruthy();
-    expect(
-      screen.getByRole('switch', { name: 'Save subtitle and answer history on this PC' }),
-    ).toBeTruthy();
+    for (const name of [
+      'Other people',
+      'My own voice',
+      'My computer sound',
+      'Auto copy finished lines',
+      'Save subtitles on this PC',
+    ]) {
+      expect(await screen.findByRole('switch', { name })).toBeTruthy();
+    }
+    expect(await screen.findByRole('radio', { name: /On this PC/ })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: /Cloud \(AssemblyAI\)/ })).toBeTruthy();
   });
 
-  describe('Alerts (opt-in, ADR-0029)', () => {
+  describe('ChatGPT & browser (ADR-0033)', () => {
+    it('saves "Keep browser loaded" and clears data only after asking', async () => {
+      const browser = {
+        getPrefs: vi.fn(async () => ({ keepLoaded: false })),
+        onState: () => () => undefined,
+        setPrefs: vi.fn(async (prefs: object) => prefs),
+        clearData: vi.fn(async () => undefined),
+      };
+      setup('browser', { browser });
+      await act(async () => undefined);
+      const keep = screen.getByRole('switch', { name: 'Keep browser loaded' });
+      expect(keep.getAttribute('aria-checked')).toBe('false');
+      await act(async () => {
+        fireEvent.click(keep);
+      });
+      expect(browser.setPrefs).toHaveBeenCalledWith({ keepLoaded: true });
+      expect(keep.getAttribute('aria-checked')).toBe('true');
+      fireEvent.click(screen.getByRole('button', { name: 'Clear browser data' }));
+      expect(screen.getByRole('alertdialog', { name: 'Clear browser data?' })).toBeTruthy();
+      expect(browser.clearData).not.toHaveBeenCalled();
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+      });
+      expect(browser.clearData).toHaveBeenCalledTimes(1);
+      expect(screen.getByText('Browser data cleared.')).toBeTruthy();
+    });
+  });
+
+  describe('Call alerts (opt-in, ADR-0029)', () => {
     const sw = (name: string) => screen.getByRole('switch', { name });
 
     it('starts with the popup on and notifications and hidden check off', async () => {
-      setup('window');
+      setup('alerts');
       await act(async () => undefined);
       expect(sw('Incoming call popup').getAttribute('aria-checked')).toBe('true');
       for (const name of ['Desktop notifications', 'Check for calls while hidden']) {
@@ -129,11 +180,12 @@ describe('SettingsDialog', () => {
 
     it('turns on at once, saves through the bridge, and the hidden check hint warns about cost', async () => {
       const set = vi.fn(async (prefs: object) => prefs);
-      setup('window', {
+      setup('alerts', {
         getAlertPrefs: vi.fn(async () => ({
           popup: false,
           notifications: false,
           hiddenCheck: false,
+          sounds: false,
         })),
         setAlertPrefs: set,
       });
@@ -150,10 +202,16 @@ describe('SettingsDialog', () => {
         popup: true,
         notifications: false,
         hiddenCheck: true,
+        sounds: false,
       });
       // Turning the popup off turns the dependents off with it, at once.
       fireEvent.click(sw('Incoming call popup'));
-      expect(getAlerts()).toEqual({ popup: false, notifications: false, hiddenCheck: false });
+      expect(getAlerts()).toEqual({
+        popup: false,
+        notifications: false,
+        hiddenCheck: false,
+        sounds: false,
+      });
     });
   });
 });

@@ -80,7 +80,7 @@ const validPayloads: Record<string, unknown> = {
   [IPC.selectCaptureSource]: 'screen:1:0',
   [IPC.log]: { level: 'info', scope: 'ui', message: 'hi' },
   [IPC.copyText]: 'ABC',
-  [IPC.openExternalLink]: 'get-gemini-key',
+  [IPC.openExternalLink]: 'get-assemblyai-key',
   [IPC.copySubtitleText]: 'hello there',
   [IPC.setShortcut]: { action: 'toggleClickThrough', accelerator: null },
   [IPC.setKeyEnabled]: { action: 'toggleCaptureVisibility', enabled: true },
@@ -97,7 +97,7 @@ const badPayloads: Record<string, unknown[]> = {
   [IPC.selectCaptureSource]: [123, '', 'x'.repeat(201), undefined],
   [IPC.log]: [{}, { level: 'trace', scope: 's', message: 'm' }, 'text', undefined],
   [IPC.copyText]: [123, '', 'x'.repeat(65), undefined],
-  [IPC.openExternalLink]: ['https://evil.example', 'get-other', '', 5, undefined],
+  [IPC.openExternalLink]: ['https://evil.example', 'get-gemini-key', '', 5, undefined],
   [IPC.copySubtitleText]: [123, '', undefined],
   [IPC.setShortcut]: [{}, { action: 'nope', accelerator: null }, 'x', undefined],
   [IPC.setKeyEnabled]: [
@@ -235,7 +235,7 @@ describe('IPC handlers', () => {
     }
     h.openExternal.mockClear();
     await expect(
-      call(IPC.openExternalLink, { sender: {}, senderFrame: mainFrame }, 'get-gemini-key'),
+      call(IPC.openExternalLink, { sender: {}, senderFrame: mainFrame }, 'get-assemblyai-key'),
     ).rejects.toThrow();
     expect(h.openExternal).not.toHaveBeenCalled();
   });

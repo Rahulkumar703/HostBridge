@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { Markdown, parseMarkdown } from './Markdown';
+import { Markdown, markdownToText, parseMarkdown } from './Markdown';
 
 afterEach(cleanup);
 
@@ -106,5 +106,69 @@ describe('Markdown tables', () => {
     const { container } = render(<Markdown text={'One\n\nTwo'} />);
     const paragraphs = container.querySelectorAll('p');
     expect(paragraphs[1]?.className).toContain('mt-[calc(1lh-0.375rem)]');
+  });
+});
+
+describe('Markdown in chat', () => {
+  const show = (text: string) => render(<Markdown text={text} chat />).container;
+
+  it('nests lists, and a numbered list goes on after what is indented under an item', () => {
+    const box = show('1. First\n   - a\n   - b\n\n   ```js\n   let x;\n   ```\n2. Second');
+    const top = box.querySelectorAll('.md-chat > ol');
+    expect(top).toHaveLength(1);
+    expect(top[0]?.children).toHaveLength(2);
+    expect(box.querySelectorAll('ol > li ul > li')).toHaveLength(2);
+    expect(box.querySelector('ol > li pre')?.textContent).toBe('let x;');
+  });
+
+  it('starts a numbered list at its own number', () => {
+    expect(show('3. Third').querySelector('ol')?.getAttribute('start')).toBe('3');
+  });
+
+  it('shows quotes, dividers, struck and bold italic text', () => {
+    const box = show('> **note**\n> more\n\n---\n\n~~old~~ ***both***');
+    expect(box.querySelector('blockquote strong')?.textContent).toBe('note');
+    expect(box.querySelector('hr')).not.toBeNull();
+    expect(box.querySelector('s')?.textContent).toBe('old');
+    expect(box.querySelector('strong em')?.textContent).toBe('both');
+  });
+
+  it('shows the address of a link in words, never as a link', () => {
+    const box = show('[Bank](https://evil.example/x)');
+    expect(box.textContent).toBe('Bank (https://evil.example/x)');
+    expect(box.querySelector('a')).toBeNull();
+  });
+
+  it('leaves everyday text alone', () => {
+    for (const text of ['2*3*4', 'a_b_c __init__', 'C:\\Users\\me', '#1 and #fun', '-5 degrees']) {
+      expect(show(text).textContent).toBe(text);
+      cleanup();
+    }
+  });
+
+  it('stays quick with hostile text', () => {
+    const texts = [
+      '>'.repeat(2000),
+      '- '.repeat(1000),
+      `# a${' '.repeat(1996)}b`,
+      '['.repeat(2000),
+      '**a '.repeat(500),
+      '`'.repeat(2000),
+      '~~a'.repeat(660),
+      `|${' '.repeat(990)}x\n-${' '.repeat(990)}|x`,
+      Array.from({ length: 60 }, (_, i) => `${' '.repeat(i)}- x`).join('\n'),
+    ];
+    const start = performance.now();
+    for (const text of texts) {
+      show(text);
+      markdownToText(text);
+    }
+    expect(performance.now() - start).toBeLessThan(1500);
+  });
+
+  it('makes one plain line for the chat list', () => {
+    expect(markdownToText('## Plan\n\n- **one** `x`\n- [two](https://a.b)\n\n---\nend')).toBe(
+      'Plan one x two end',
+    );
   });
 });

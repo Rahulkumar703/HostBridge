@@ -1,24 +1,20 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import {
   alertPrefsSchema,
-  ANSWER_IPC,
-  answerContextLengthsSchema,
-  answerContextSchema,
-  answerContextUpdateSchema,
-  answerEventSchema,
-  answerKeyAddSchema,
-  answerKeyEnableSchema,
-  answerKeyMoveSchema,
-  answerKeyRefSchema,
-  answerKeyRenameSchema,
-  answerKeyViewSchema,
-  answerProviderQuerySchema,
-  answerSetSettingsSchema,
-  answerSettingsSchema,
-  answerThisSchema,
-  type AnswerEvent,
   appConfigSchema,
   appInfoSchema,
+  BROWSER_IPC,
+  browserAddressSchema,
+  browserBoundsSchema,
+  browserCommandSchema,
+  browserNavigateResultSchema,
+  browserPrefsSchema,
+  browserPrefsUpdateSchema,
+  ownVoiceSourceSchema,
+  browserShortcutSchema,
+  browserStateSchema,
+  captionDragSchema,
+  captionViewSchema,
   checkServerAddressPayloadSchema,
   checkServerAddressResultSchema,
   environmentSelectionSchema,
@@ -79,12 +75,10 @@ import {
   subtitleSetEngineSchema,
   subtitleModelsStateSchema,
   subtitleTextSchema,
-  subtitleListeningSchema,
   subtitlePcmMessageSchema,
   type HostBridgeApi,
   type SubtitleStatus,
   type SubtitleText,
-  type SubtitleListening,
 } from '@hostbridge/shared';
 
 // The audio port to the subtitle engine lives here and never reaches the page (ADR-0016).
@@ -96,7 +90,6 @@ interface WebPort {
 }
 let subtitlePort: WebPort | null = null;
 const textListeners = new Set<(text: SubtitleText) => void>();
-const listeningListeners = new Set<(event: SubtitleListening) => void>();
 
 function closeSubtitlePort(): void {
   subtitlePort?.close();
@@ -127,11 +120,6 @@ const subtitles: HostBridgeApi['subtitles'] = {
     closeSubtitlePort();
     const { port1, port2 } = new MessageChannel() as unknown as { port1: WebPort; port2: never };
     port1.onmessage = (event): void => {
-      const listening = subtitleListeningSchema.safeParse(event.data);
-      if (listening.success) {
-        for (const listener of listeningListeners) listener(listening.data);
-        return;
-      }
       const parsed = subtitleTextSchema.safeParse(event.data);
       if (parsed.success) for (const listener of textListeners) listener(parsed.data);
     };
@@ -167,12 +155,6 @@ const subtitles: HostBridgeApi['subtitles'] = {
     textListeners.add(listener);
     return () => {
       textListeners.delete(listener);
-    };
-  },
-  onListening: (listener) => {
-    listeningListeners.add(listener);
-    return () => {
-      listeningListeners.delete(listener);
     };
   },
   listModels: async () =>
@@ -234,64 +216,6 @@ const subtitles: HostBridgeApi['subtitles'] = {
   },
 };
 
-const answers: HostBridgeApi['answers'] = {
-  getSettings: async () =>
-    answerSettingsSchema.parse(await ipcRenderer.invoke(ANSWER_IPC.getSettings)),
-  setSettings: async (settings, confirmed) => {
-    await ipcRenderer.invoke(
-      ANSWER_IPC.setSettings,
-      answerSetSettingsSchema.parse({ settings, confirmed }),
-    );
-  },
-  getContext: async () =>
-    answerContextSchema.parse(await ipcRenderer.invoke(ANSWER_IPC.getContext)),
-  getContextLengths: async () =>
-    answerContextLengthsSchema.parse(await ipcRenderer.invoke(ANSWER_IPC.getContextLengths)),
-  setContext: async (context) => {
-    await ipcRenderer.invoke(ANSWER_IPC.setContext, answerContextUpdateSchema.parse(context));
-  },
-  getKeys: async (provider) =>
-    answerKeyViewSchema
-      .array()
-      .parse(
-        await ipcRenderer.invoke(ANSWER_IPC.getKeys, answerProviderQuerySchema.parse({ provider })),
-      ),
-  addKey: async (input) => {
-    await ipcRenderer.invoke(ANSWER_IPC.addKey, answerKeyAddSchema.parse(input));
-  },
-  removeKey: async (input) => {
-    await ipcRenderer.invoke(ANSWER_IPC.removeKey, answerKeyRefSchema.parse(input));
-  },
-  enableKey: async (input) => {
-    await ipcRenderer.invoke(ANSWER_IPC.enableKey, answerKeyEnableSchema.parse(input));
-  },
-  renameKey: async (input) => {
-    await ipcRenderer.invoke(ANSWER_IPC.renameKey, answerKeyRenameSchema.parse(input));
-  },
-  moveKey: async (input) => {
-    await ipcRenderer.invoke(ANSWER_IPC.moveKey, answerKeyMoveSchema.parse(input));
-  },
-  recheckKeys: async (provider) => {
-    await ipcRenderer.invoke(ANSWER_IPC.recheckKeys, answerProviderQuerySchema.parse({ provider }));
-  },
-  answerThis: async (lineId) => {
-    await ipcRenderer.invoke(ANSWER_IPC.answerThis, answerThisSchema.parse({ lineId }));
-  },
-  cancel: async () => {
-    await ipcRenderer.invoke(ANSWER_IPC.cancel);
-  },
-  onEvent: (listener) => {
-    const handler = (_event: unknown, payload: unknown): void => {
-      const parsed = answerEventSchema.safeParse(payload);
-      if (parsed.success) listener(parsed.data as AnswerEvent);
-    };
-    ipcRenderer.on(ANSWER_IPC.event, handler);
-    return () => {
-      ipcRenderer.removeListener(ANSWER_IPC.event, handler);
-    };
-  },
-};
-
 const history: HostBridgeApi['history'] = {
   append: async (input) => {
     await ipcRenderer.invoke(HISTORY_IPC.append, historyAppendSchema.parse(input));
@@ -333,12 +257,74 @@ const history: HostBridgeApi['history'] = {
     ),
 };
 
+const browser: HostBridgeApi['browser'] = {
+  open: async () => browserStateSchema.parse(await ipcRenderer.invoke(BROWSER_IPC.open)),
+  close: async () => {
+    await ipcRenderer.invoke(BROWSER_IPC.close);
+  },
+  setBounds: async (bounds) => {
+    await ipcRenderer.invoke(BROWSER_IPC.setBounds, browserBoundsSchema.parse(bounds));
+  },
+  navigate: async (address) =>
+    browserNavigateResultSchema.parse(
+      await ipcRenderer.invoke(BROWSER_IPC.navigate, browserAddressSchema.parse(address)),
+    ),
+  command: async (command) => {
+    await ipcRenderer.invoke(BROWSER_IPC.command, browserCommandSchema.parse(command));
+  },
+  getState: async () => browserStateSchema.parse(await ipcRenderer.invoke(BROWSER_IPC.getState)),
+  onState: (listener) => {
+    const handler = (_event: unknown, payload: unknown): void => {
+      const parsed = browserStateSchema.safeParse(payload);
+      if (parsed.success) listener(parsed.data);
+    };
+    ipcRenderer.on(BROWSER_IPC.state, handler);
+    return () => {
+      ipcRenderer.removeListener(BROWSER_IPC.state, handler);
+    };
+  },
+  onShortcut: (listener) => {
+    const handler = (_event: unknown, payload: unknown): void => {
+      const parsed = browserShortcutSchema.safeParse(payload);
+      if (parsed.success) listener(parsed.data);
+    };
+    ipcRenderer.on(BROWSER_IPC.shortcut, handler);
+    return () => {
+      ipcRenderer.removeListener(BROWSER_IPC.shortcut, handler);
+    };
+  },
+  getPrefs: async () => browserPrefsSchema.parse(await ipcRenderer.invoke(BROWSER_IPC.getPrefs)),
+  setPrefs: async (prefs) =>
+    browserPrefsSchema.parse(
+      await ipcRenderer.invoke(BROWSER_IPC.setPrefs, browserPrefsUpdateSchema.parse(prefs)),
+    ),
+  clearData: async () => {
+    await ipcRenderer.invoke(BROWSER_IPC.clearData);
+  },
+  setOwnVoice: async (sourceId) => {
+    await ipcRenderer.invoke(BROWSER_IPC.setOwnVoice, ownVoiceSourceSchema.parse(sourceId));
+  },
+  setCaptions: async (captions) => {
+    await ipcRenderer.invoke(BROWSER_IPC.setCaptions, captionViewSchema.parse(captions));
+  },
+  onCaptionDrag: (listener) => {
+    const handler = (_event: unknown, payload: unknown): void => {
+      const parsed = captionDragSchema.safeParse(payload);
+      if (parsed.success) listener(parsed.data);
+    };
+    ipcRenderer.on(BROWSER_IPC.captionDrag, handler);
+    return () => {
+      ipcRenderer.removeListener(BROWSER_IPC.captionDrag, handler);
+    };
+  },
+};
+
 // One method per IPC message. Never expose ipcRenderer itself.
 const api: HostBridgeApi = {
   subtitles,
-  answers,
   history,
   updates,
+  browser,
   openLogs: async () => openLogsResultSchema.parse(await ipcRenderer.invoke(IPC.openLogs)),
   openExternalLink: async (id) => {
     await ipcRenderer.invoke(IPC.openExternalLink, externalLinkIdSchema.parse(id));

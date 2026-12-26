@@ -1,7 +1,16 @@
 import { memberInitials } from '@hostbridge/shared';
 
 /** A round avatar with the first letter of a name (no images: the CSP allows none). */
-export function Avatar({ name, size = 'md' }: { name: string; size?: 'sm' | 'md' | 'lg' }) {
+export function Avatar({
+  name,
+  size = 'md',
+  online,
+}: {
+  name: string;
+  size?: 'sm' | 'md' | 'lg';
+  /** Adds a filled dot (online) or a ring (offline). Say it in words next to it as well. */
+  online?: boolean | undefined;
+}) {
   const box =
     size === 'sm'
       ? 'h-8 w-8 text-sm'
@@ -11,9 +20,16 @@ export function Avatar({ name, size = 'md' }: { name: string; size?: 'sm' | 'md'
   return (
     <span
       aria-hidden
-      className={`grid shrink-0 place-items-center rounded-full border border-line bg-accent/15 font-semibold text-accent ${box}`}
+      className={`relative grid shrink-0 place-items-center rounded-full border border-line bg-accent/15 font-semibold text-accent ${box}`}
     >
       {name.trim().slice(0, 1).toUpperCase() || '?'}
+      {online !== undefined && (
+        <span
+          data-testid="online-mark"
+          data-online={online}
+          className={`presence ${online ? 'presence-on' : ''}`}
+        />
+      )}
     </span>
   );
 }

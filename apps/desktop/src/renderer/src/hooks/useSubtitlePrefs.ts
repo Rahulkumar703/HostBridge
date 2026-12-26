@@ -24,7 +24,7 @@ export function useSubtitlePrefs(): SubtitlePrefs {
           // Keep the same object when nothing changed, so nothing re-renders for it.
           setPrefs((prev) =>
             prev.autoCopyLines === next.autoCopyLines &&
-            prev.scrollToLatest === next.scrollToLatest &&
+            prev.captionPosition === next.captionPosition &&
             prev.subtitleOthers === next.subtitleOthers &&
             prev.subtitleMyVoice === next.subtitleMyVoice &&
             prev.subtitleMySound === next.subtitleMySound &&
@@ -44,4 +44,17 @@ export function useSubtitlePrefs(): SubtitlePrefs {
     };
   }, []);
   return prefs;
+}
+
+/** Saves where the captions were put. The newest preferences are read first, so nothing is lost. */
+export async function saveCaptionPosition(captionPosition: number): Promise<void> {
+  const history = window.hostbridge?.history;
+  if (!history) return;
+  try {
+    const prefs = await history.getSubtitlePrefs();
+    await history.setSubtitlePrefs({ ...prefs, captionPosition });
+    window.dispatchEvent(new Event(SUBTITLE_PREFS_CHANGED));
+  } catch {
+    // The place just is not remembered.
+  }
 }

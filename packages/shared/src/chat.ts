@@ -10,9 +10,13 @@ declare const TextDecoder: new (
 
 /** LiveKit data topic of in-call chat (ADR-0015). The version is part of the name. */
 export const CHAT_TOPIC = 'hb.chat.v1';
-/** A packet larger than this is dropped before it is decoded. */
-export const CHAT_MAX_BYTES = 2048;
-export const CHAT_MAX_TEXT = 500;
+/**
+ * A packet larger than this is dropped before it is decoded: room for CHAT_MAX_TEXT characters of 3
+ * bytes each. Versions up to 1.7.2 dropped packets over 2048 bytes and texts over 500 characters.
+ */
+export const CHAT_MAX_BYTES = 8192;
+/** The same as a stored message (DM_TEXT_MAX), so a pasted answer fits in either chat. */
+export const CHAT_MAX_TEXT = 2000;
 
 // Written as numeric code point ranges (not a regex literal) so no invisible character is ever
 // stored in this file: U+2028 and U+2029 would even end a regex literal.
@@ -45,14 +49,14 @@ export function cleanChatText(text: string): string {
 }
 
 /**
- * Like cleanChatText but keeps line breaks (for subtitle cards that carry Markdown answers): CRLF
+ * Like cleanChatText but keeps line breaks and tabs, for messages and subtitle lines: CRLF
  * becomes LF, other unwanted characters go, three or more line breaks become two, then trims.
  */
 export function cleanMultilineText(text: string): string {
   let out = '';
   for (const char of text.replace(/\r\n?/g, '\n')) {
     const code = char.codePointAt(0) ?? 0;
-    if (code === 10 || !isUnwanted(code)) out += char;
+    if (code === 10 || code === 9 || !isUnwanted(code)) out += char;
   }
   // Per-line trim keeps this linear (a regex over a long run of spaces can backtrack badly).
   return out
@@ -66,9 +70,8 @@ export function cleanMultilineText(text: string): string {
 /** What travels: only a version and the text. The sender comes from LiveKit, never from here. */
 export const chatMessageSchema = z.strictObject({
   v: z.literal(1),
-  text: z.string().transform(cleanChatText).pipe(z.string().min(1).max(CHAT_MAX_TEXT)),
+  text: z.string().transform(cleanMultilineText).pipe(z.string().min(1).max(CHAT_MAX_TEXT)),
 });
-export type ChatMessage = z.infer<typeof chatMessageSchema>;
 
 /** The bytes to send for a message, or null when the text is empty or too long once cleaned. */
 export function encodeChatMessage(text: string): Uint8Array | null {
@@ -93,10 +96,9 @@ export function decodeChatMessage(bytes: Uint8Array): string | null {
 /** Version 2 adds a client id so the stored copy of a message can be matched to the live one. */
 export const chatMessageV2Schema = z.strictObject({
   v: z.literal(2),
-  text: z.string().transform(cleanChatText).pipe(z.string().min(1).max(CHAT_MAX_TEXT)),
+  text: z.string().transform(cleanMultilineText).pipe(z.string().min(1).max(CHAT_MAX_TEXT)),
   cid: z.string().uuid(),
 });
-export type ChatMessageV2 = z.infer<typeof chatMessageV2Schema>;
 
 export function encodeChatMessageV2(text: string, cid: string): Uint8Array | null {
   const parsed = chatMessageV2Schema.safeParse({ v: 2, text, cid });

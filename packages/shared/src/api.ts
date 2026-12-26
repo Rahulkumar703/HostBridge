@@ -5,8 +5,6 @@ export const healthResponseSchema = z.object({
   status: z.literal('ok'),
 });
 
-export type HealthResponse = z.infer<typeof healthResponseSchema>;
-
 /** A name shown to other people in a call. No control characters. */
 export const displayNameSchema = z
   .string()
@@ -22,8 +20,6 @@ export const displayNameSchema = z
 export const tokenRequestSchema = z.object({
   displayName: displayNameSchema,
 });
-
-export type TokenRequest = z.infer<typeof tokenRequestSchema>;
 
 /** Response of POST /rooms/:code/token: a LiveKit access token and the server to connect to. */
 export const tokenResponseSchema = z.object({

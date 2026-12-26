@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, count, eq, isNull } from 'drizzle-orm';
+import { and, count, eq, isNull, lte } from 'drizzle-orm';
 import type { AuthResponse, LoginRequest, RegisterRequest } from '@hostbridge/shared';
 import type { Database } from '../db/client';
 import { refreshSessions, users } from '../db/schema';
@@ -141,6 +141,11 @@ export async function logout(
     .set({ revokedAt: now })
     .where(and(eq(refreshSessions.familyId, session.familyId), isNull(refreshSessions.revokedAt)));
   return session.userId;
+}
+
+/** Every refresh adds a row; an expired one is refused anyway, so it can go. */
+export async function purgeExpiredSessions(db: Database, now: Date = new Date()): Promise<void> {
+  await db.delete(refreshSessions).where(lte(refreshSessions.expiresAt, now));
 }
 
 export async function findUser(db: Database, id: string) {

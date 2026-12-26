@@ -7,6 +7,7 @@ import {
   type ChatRow,
   type DmCallMedia,
   type LocalMessage,
+  type Receipt,
 } from '@hostbridge/shared';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useWindowShown } from '../../hooks/useWindowShown';
@@ -15,7 +16,9 @@ import { CameraIcon, CheckIcon, CopyIcon, PhoneIcon, SendIcon, TrashIcon } from 
 import { ContextMenuHost, type MenuItem } from '../ui/ContextMenu';
 import { copyableText, forwardBlock } from './messageActions';
 import { Avatar } from './Avatar';
+import { Markdown } from '../Markdown';
 import { SubtitleCardView } from './SubtitleCardView';
+import { Ticks, tickState } from './Ticks';
 
 /** Messages from the same person within this time share one header. */
 const GROUP_MS = 5 * 60 * 1000;
@@ -92,6 +95,8 @@ interface Props {
   peerName: string;
   /** Room chats: the name of a sender; direct chats use peerName. */
   nameOf?(senderId: string): string;
+  /** How far the others have got; null while not known (no ticks then). */
+  receipt?: Receipt | null;
   hasOlder: boolean;
   /** Calls cannot start now (connecting). */
   callsDisabled: boolean;
@@ -204,6 +209,7 @@ export function MessageList(props: Props) {
         const who = nameOf(m.senderId);
         const tail = last ? (mine ? 'rounded-br-sm' : 'rounded-bl-sm') : '';
         const look = emojiOnlyLook(m.text);
+        const ticks = mine ? tickState(m, props.receipt ?? null) : null;
         const picking = selection !== undefined;
         const picked = picking && selection.selected.has(m.id);
         return (
@@ -255,7 +261,7 @@ export function MessageList(props: Props) {
               </div>
             )}
             <div
-              className={`flex min-w-0 flex-col ${m.kind === 'subtitle' && !m.deleted ? 'w-full max-w-md' : 'max-w-[70%]'} ${mine ? 'items-end' : 'items-start'} ${picking ? 'pointer-events-none' : ''}`}
+              className={`flex min-w-0 flex-col ${m.kind === 'subtitle' && !m.deleted ? 'w-full max-w-md' : 'max-w-[80%]'} ${mine ? 'items-end' : 'items-start'} ${picking ? 'pointer-events-none' : ''}`}
             >
               {m.deleted ? (
                 <div
@@ -279,7 +285,12 @@ export function MessageList(props: Props) {
                   onCallBack={props.onCallBack}
                 />
               ) : m.kind === 'subtitle' && m.subtitle ? (
-                <SubtitleCardView card={m.subtitle} time={clock(m.createdAt)} mine={mine} />
+                <SubtitleCardView
+                  card={m.subtitle}
+                  time={clock(m.createdAt)}
+                  mine={mine}
+                  mark={ticks && <Ticks state={ticks} />}
+                />
               ) : (
                 <div
                   data-emoji-only={look.count > 0 ? look.count : undefined}
@@ -287,18 +298,18 @@ export function MessageList(props: Props) {
                     look.count > 0 ? '' : mine ? 'gold-glass text-accent-ink' : 'row-glass'
                   }`}
                 >
-                  <p
+                  <div
                     data-testid="message-text"
-                    className={`min-w-0 break-words whitespace-pre-wrap ${look.sizeClass || 'text-[0.95rem]'}`}
+                    className={`max-w-full min-w-0 break-words ${look.sizeClass || 'text-[0.95rem]'}`}
                   >
-                    {m.text}
-                  </p>
-                  <time
-                    dateTime={m.createdAt}
-                    className={`ml-auto text-[0.7rem] ${mine && look.count === 0 ? 'text-accent-ink' : 'text-muted'}`}
+                    {look.count > 0 ? m.text : <Markdown text={m.text ?? ''} chat />}
+                  </div>
+                  <span
+                    className={`ml-auto flex items-center gap-1 text-[0.7rem] ${mine && look.count === 0 ? 'text-accent-ink' : 'text-muted'}`}
                   >
-                    {clock(m.createdAt)}
-                  </time>
+                    <time dateTime={m.createdAt}>{clock(m.createdAt)}</time>
+                    {ticks && <Ticks state={ticks} />}
+                  </span>
                 </div>
               )}
               {m.status === 'sending' && <p className="text-xs text-muted">Sending…</p>}

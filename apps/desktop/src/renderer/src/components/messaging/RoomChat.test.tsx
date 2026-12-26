@@ -1,8 +1,17 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { writeMessage } from '../messageInputTesting';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DmStore } from '../../messaging/dmStore';
-import { ME, conv, fakeApi, msg, roomConv, type FakeMessagingApi } from '../../messaging/fixtures';
+import {
+  ANA,
+  ME,
+  conv,
+  fakeApi,
+  msg,
+  roomConv,
+  type FakeMessagingApi,
+} from '../../messaging/fixtures';
 import { ChatPanel } from '../ChatPanel';
 import type { CallChat, ChatSnapshot } from '../../realtime/types';
 import { MessagingHome } from './MessagingHome';
@@ -31,6 +40,7 @@ afterEach(() => {
   onJoin.mockReset();
 });
 
+const NO_NEWS = { messages: [], conversations: [], cursor: '7', hasMore: false };
 const flush = () => act(() => vi.advanceTimersByTimeAsync(0));
 
 async function show() {
@@ -58,7 +68,7 @@ describe('recent rooms', () => {
     expiresAt: '2099-01-01T00:00:00.000Z',
   });
 
-  it('shows open rooms as tiles with Join and remove, and hides ended rooms', async () => {
+  it('shows open rooms as tiles with only Join, and hides ended rooms', async () => {
     api.recentRooms.mockResolvedValue([
       recent('ABCDEFGHJK', 'open'),
       recent('KJHGFEDCBA', 'ended'),
@@ -71,15 +81,9 @@ describe('recent rooms', () => {
     expect(items).toHaveLength(1);
     expect(items[0]?.textContent).toContain('ABC-DEFG-HJK');
     expect(screen.queryByText('KJH-GFED-CBA')).toBeNull();
-    expect(
-      within(items[0] as HTMLElement).getByRole('button', { name: /^Join room/ }),
-    ).toBeTruthy();
-
-    fireEvent.click(within(items[0] as HTMLElement).getByRole('button', { name: /^Remove room/ }));
-    await flush();
-    expect(api.removeRecentRoom).toHaveBeenCalledWith('token', 'ABCDEFGHJK');
-    expect(screen.queryByText('ABC-DEFG-HJK')).toBeNull();
-    expect(screen.getByText('No recent rooms')).toBeTruthy();
+    // No remove button: a room is ended in Settings > My rooms.
+    const buttons = within(items[0] as HTMLElement).getAllByRole('button');
+    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['Join room ABC-DEFG-HJK']);
   });
 
   it('shows an empty state when every recent room has ended', async () => {
@@ -98,6 +102,77 @@ describe('recent rooms', () => {
     await flush();
     fireEvent.click(screen.getByRole('button', { name: /^Join room/ }));
     expect(onJoin).toHaveBeenCalledWith('ABCDEFGHJK', 'video');
+  });
+});
+
+describe('who is online', () => {
+  it('shows it in the list and the open chat, in words too', async () => {
+    api.conversations.mockResolvedValue([conv(), roomConv()]);
+    api.sync.mockResolvedValue({ ...NO_NEWS, onlineUserIds: [ANA] });
+    await show();
+    await flush();
+    const ana = screen.getByRole('button', { name: /^Ana, online/ });
+    expect(within(ana).getByTestId('online-mark').getAttribute('data-online')).toBe('true');
+    fireEvent.click(ana);
+    await flush();
+    expect(screen.getByText('Online')).toBeTruthy();
+    const list = within(screen.getByRole('list', { name: 'Conversations' }));
+    fireEvent.click(list.getByRole('button', { name: /^Room/ }));
+    await flush();
+    expect(screen.getByText('1 online')).toBeTruthy();
+  });
+
+  it('says offline, and nothing at all with a server that does not know', async () => {
+    api.conversations.mockResolvedValue([conv()]);
+    api.sync.mockResolvedValue({ ...NO_NEWS, onlineUserIds: [] });
+    await show();
+    await flush();
+    expect(screen.getByRole('button', { name: /^Ana, offline/ })).toBeTruthy();
+    api.sync.mockResolvedValue(NO_NEWS);
+    fireEvent.click(screen.getByRole('button', { name: /^Ana, offline/ }));
+    await flush();
+    await flush();
+    expect(screen.queryByText(/^(Online|Offline)$/)).toBeNull();
+    expect(screen.queryByTestId('online-mark')).toBeNull();
+  });
+});
+
+describe('ticks on my messages', () => {
+  const receipt = (deliveredId: string, readId: string) => ({
+    receipts: [{ conversationId: conv().id, deliveredId, readId }],
+    receiptsTag: `t${deliveredId}-${readId}`,
+  });
+  const states = () =>
+    within(screen.getByRole('log'))
+      .queryAllByRole('img', { name: /^(Sent|Delivered|Read)$/ })
+      .map((el) => el.getAttribute('aria-label'));
+
+  async function openAna() {
+    const mine = (id: string) => msg(id, { text: `m${id}`, senderId: ME });
+    api.conversations.mockResolvedValue([conv({ lastMessage: mine('9') })]);
+    api.messages.mockResolvedValue({
+      messages: [mine('9'), mine('8'), mine('7'), msg('6', { text: 'theirs' })],
+      nextBefore: null,
+    });
+    await show();
+    fireEvent.click(screen.getByRole('button', { name: /^Ana/ }));
+    await flush();
+    await flush();
+  }
+
+  it('shows one tick for sent, two for delivered and golden ones for read', async () => {
+    api.sync.mockResolvedValue({ ...NO_NEWS, ...receipt('8', '7') });
+    await openAna();
+    expect(states()).toEqual(['Read', 'Delivered', 'Sent']);
+    const list = within(screen.getByRole('list', { name: 'Conversations' }));
+    expect(list.getByRole('img', { name: 'Sent' })).toBeTruthy();
+  });
+
+  it('shows none with an older server, and does not ask it for receipts', async () => {
+    api.sync.mockResolvedValue(NO_NEWS);
+    await openAna();
+    expect(states()).toEqual([]);
+    expect(api.sync.mock.calls.every((c) => c[4] === undefined)).toBe(true);
   });
 });
 
@@ -127,7 +202,7 @@ describe('room chats', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Room ABCDE/ }));
     await flush();
     expect(screen.getByRole('img', { name: 'Ana Lee' })).toBeTruthy();
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'hello' } });
+    writeMessage(screen.getByRole('textbox'), 'hello');
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
     await flush();
     expect(api.sendRoomMessage).toHaveBeenCalled();

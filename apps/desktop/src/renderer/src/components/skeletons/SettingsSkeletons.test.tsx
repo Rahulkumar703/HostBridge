@@ -2,11 +2,9 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  AiKeysSkeleton,
-  AiSettingsSkeleton,
-  ContextSettingsSkeleton,
   ServerSettingsSkeleton,
-  SettingsTabSkeleton,
+  SettingsPageSkeleton,
+  SubtitleEngineSkeleton,
   SubtitleModelsSkeleton,
 } from './SettingsSkeletons';
 
@@ -14,11 +12,9 @@ afterEach(cleanup);
 
 describe('settings skeletons', () => {
   it.each([
-    ['tab', SettingsTabSkeleton],
+    ['page', SettingsPageSkeleton],
     ['servers', ServerSettingsSkeleton],
-    ['keys', AiKeysSkeleton],
-    ['ai', AiSettingsSkeleton],
-    ['context', ContextSettingsSkeleton],
+    ['engine', SubtitleEngineSkeleton],
     ['models', SubtitleModelsSkeleton],
   ] as const)('%s renders a busy status with its label', (_name, Component) => {
     render(<Component label="Loading thing" />);

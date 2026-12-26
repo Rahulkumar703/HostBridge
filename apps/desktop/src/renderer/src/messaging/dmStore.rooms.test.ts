@@ -110,7 +110,13 @@ describe('room conversations', () => {
     await vi.advanceTimersByTimeAsync(10_000);
     expect(store.getState().messages[CONV]?.find((m) => m.id === '6')?.call).toEqual(call);
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(api.sync).toHaveBeenLastCalledWith('token', expect.any(String), '42');
+    expect(api.sync).toHaveBeenLastCalledWith(
+      'token',
+      expect.any(String),
+      '42',
+      undefined,
+      undefined,
+    );
   });
 
   it('shows an in-call message that the server stored once, even when it also arrives by sync', async () => {
@@ -138,19 +144,5 @@ describe('recent rooms', () => {
     await early;
     await flush();
     expect(store.getState().recentRooms).toHaveLength(1);
-  });
-
-  it('loads them and removes one at once, putting it back when the server refuses', async () => {
-    api.recentRooms.mockResolvedValue([room('ABCDEFGHJK', 'open'), room('KJHGFEDCBA', 'ended')]);
-    await started();
-    await store.loadRecentRooms();
-    expect(store.getState().recentRooms).toHaveLength(2);
-    await store.removeRecentRoom('ABCDEFGHJK');
-    expect(api.removeRecentRoom).toHaveBeenCalledWith('token', 'ABCDEFGHJK');
-    expect(store.getState().recentRooms?.map((r) => r.code)).toEqual(['KJHGFEDCBA']);
-    api.removeRecentRoom.mockRejectedValueOnce(new Error('x'));
-    await store.removeRecentRoom('KJHGFEDCBA');
-    expect(store.getState().recentRooms).toHaveLength(1);
-    expect(store.getState().recentRoomsError).toBe(true);
   });
 });

@@ -1,7 +1,7 @@
 import { formatRoomCode, listTime } from '@hostbridge/shared';
 import { useEffect, useSyncExternalStore } from 'react';
 import type { DmStoreApi } from '../../messaging/dmStore';
-import { CloseIcon, LogInIcon } from '../Icons';
+import { LogInIcon } from '../Icons';
 
 interface Props {
   store: DmStoreApi;
@@ -35,7 +35,8 @@ function EmptyRoomsArt() {
 
 /**
  * Rooms this person joined by code before (ADR-0028), as tiles. Ended or expired rooms are not
- * shown: they cannot be opened, so they would only be clutter.
+ * shown: they cannot be opened, so they would only be clutter. There is no remove button: your own
+ * rooms are ended in Settings > My rooms, and other rooms leave the list when they end.
  */
 export function RecentRooms({ store, disabled, onJoin }: Props) {
   const { recentRooms, recentRoomsError } = useSyncExternalStore(store.subscribe, store.getState);
@@ -51,7 +52,7 @@ export function RecentRooms({ store, disabled, onJoin }: Props) {
       <h3 className="text-sm font-semibold text-muted">Recent rooms</h3>
       {recentRoomsError && (
         <p role="alert" className="alert-glass alert-glass-warn p-2 text-sm">
-          Could not load or change your recent rooms. Try again later.
+          Could not load your recent rooms. Try again later.
         </p>
       )}
       {open !== null && open.length === 0 && !recentRoomsError && (
@@ -71,17 +72,8 @@ export function RecentRooms({ store, disabled, onJoin }: Props) {
               <li
                 key={room.code}
                 data-state={room.state}
-                className="row-glass relative grid gap-3 rounded-card p-3"
+                className="row-glass grid gap-3 rounded-card p-3"
               >
-                <button
-                  type="button"
-                  onClick={() => void store.removeRecentRoom(room.code)}
-                  aria-label={`Remove room ${code} from recent rooms`}
-                  title="Remove"
-                  className="btn-secondary-glass btn-sm absolute top-2 right-2 !size-7 !p-0 focus-visible:outline-2 focus-visible:outline-accent [&_svg]:size-3.5"
-                >
-                  <CloseIcon />
-                </button>
                 <span className="gold-glass grid size-10 place-items-center rounded-full text-accent-ink [&_svg]:size-5">
                   <LogInIcon />
                 </span>

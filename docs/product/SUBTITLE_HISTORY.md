@@ -1,5 +1,7 @@
 # Subtitle history and answers in the subtitle list (spec)
 
+> **Changed on 2026-12-25 (ADR-0034):** AI answers and the subtitle list are removed. History now saves subtitle lines only; answers saved earlier are still shown until they expire. What this page says about answers and the list is a record.
+
 _Written 2026-12-07. Status: **built in code** (desktop app, not committed). **Not verified:** no check in the real installed or running app yet; E2E not run. Test results are in `docs/PROJECT_STATUS.md`._
 
 Labels used below: **[requirement]** = from your original brief (`requirement.md`); **[decision]** = you decided it (date given); **[recommendation]** = my suggestion, not yet approved; **[unverified]** = a fact I could not confirm from an official source. Design reasoning: ADR-0021. Related: ADR-0016 (local subtitles), ADR-0018 (AssemblyAI cloud subtitles), ADR-0019 and `docs/product/REALTIME_ANSWERS.md` (AI answers), ADR-0006 (capture exclusion), ADR-0009 (room lifecycle).

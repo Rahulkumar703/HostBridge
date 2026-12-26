@@ -67,6 +67,25 @@ describe('applySecurity', () => {
     expect(ask('notifications', APP)).toBe(false);
   });
 
+  it("grants nothing to the app's other pages, like the captions view", () => {
+    const main = { id: 1 };
+    applySecurity(
+      config,
+      () => true,
+      undefined,
+      (contents) => contents === (main as never),
+    );
+    const request = (contents: object, permission: string) => {
+      const cb = vi.fn();
+      h.onRequest?.(contents, permission, cb, { requestingUrl: APP });
+      return cb.mock.calls[0]?.[0] as boolean;
+    };
+    expect(request(main, 'media')).toBe(true);
+    expect(request({ id: 2 }, 'media')).toBe(false);
+    expect(h.onCheck?.(main, 'media', APP)).toBe(true);
+    expect(h.onCheck?.({ id: 2 }, 'media', APP)).toBe(false);
+  });
+
   it('denies even allowed permissions for other origins', () => {
     expect(ask('media', 'https://evil.example/')).toBe(false);
     expect(ask('media', `${APP_SCHEME}://other/`)).toBe(false);
@@ -127,6 +146,35 @@ describe('applySecurity', () => {
       fn(good);
       expect(good.preventDefault).not.toHaveBeenCalled();
     }
+    expect(openHandler?.()).toEqual({ action: 'deny' });
+  });
+
+  it('gives browser session contents their own rules and leaves all others locked', () => {
+    const website = { session: 'browser' };
+    const guard = vi.fn();
+    applySecurity(config, undefined, {
+      owns: (contents) => (contents as unknown) === website,
+      guard,
+    });
+    h.onCreated?.({}, website);
+    expect(guard).toHaveBeenCalledWith(website);
+
+    // Same address as a website, but not in the browser session: locked like before.
+    const handlers = new Map<string, (e: unknown) => void>();
+    let openHandler: (() => unknown) | undefined;
+    h.onCreated?.(
+      {},
+      {
+        on: (name: string, fn: (e: unknown) => void) => handlers.set(name, fn),
+        setWindowOpenHandler: (fn: () => unknown) => (openHandler = fn),
+        getURL: () => 'https://chatgpt.com/',
+      },
+    );
+    expect(guard).toHaveBeenCalledTimes(1);
+    expect(handlers.size).toBe(3);
+    const event = { url: 'https://chatgpt.com/', preventDefault: vi.fn() };
+    handlers.get('will-navigate')?.(event);
+    expect(event.preventDefault).toHaveBeenCalled();
     expect(openHandler?.()).toEqual({ action: 'deny' });
   });
 });

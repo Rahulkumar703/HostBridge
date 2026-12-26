@@ -31,7 +31,6 @@ import {
   type MediaDevice,
   type DeviceKind,
   type MediaFailureKind,
-  type VideoResolution,
   type ParticipantView,
   type LocalMedia,
   type RoomLike,
@@ -155,12 +154,6 @@ function sharePublish(choice: ScreenChoice) {
     simulcast: true,
   };
 }
-
-const RESOLUTION_PRESETS = {
-  '360p': VideoPresets.h360,
-  '720p': VideoPresets.h720,
-  '1080p': VideoPresets.h1080,
-} as const;
 
 interface SubscribablePublication {
   source?: string;
@@ -295,11 +288,10 @@ export function createLiveKitRoom(): RoomLike {
 
   // Your own quality choices. The camera ones are written to the room defaults (used the next time
   // the camera starts); the screen one is read when a share starts.
-  let cameraResolution: VideoResolution = '720p';
   let cameraQuality: CameraQuality = 'auto';
   let screenChoice: ScreenChoice = DEFAULT_SCREEN_CHOICE;
   const applyCameraDefaults = (): void => {
-    const base = RESOLUTION_PRESETS[cameraResolution];
+    const base = VideoPresets.h720;
     const capture = cameraCapture(cameraQuality);
     room.options.videoCaptureDefaults = {
       ...room.options.videoCaptureDefaults,
@@ -441,14 +433,6 @@ export function createLiveKitRoom(): RoomLike {
       guardDevice(`switch ${kind}`, async () => {
         const ok = await room.switchActiveDevice(kind, deviceId, true);
         if (!ok) throw new MediaFailureError('unknown');
-      }),
-    setVideoResolution: (resolution: VideoResolution, restartCamera: boolean) =>
-      guardDevice('set video resolution', async () => {
-        // Used the next time the camera starts: capture size and the top publish encoding.
-        // Simulcast stays on, the SDK derives the lower layers from the capture size.
-        cameraResolution = resolution;
-        applyCameraDefaults();
-        if (restartCamera) await restartCameraTrack();
       }),
     setCameraQuality: (quality: CameraQuality, restart: boolean) =>
       guardDevice('set camera quality', async () => {

@@ -1,0 +1,1 @@
+ALTER TABLE "dm_profiles" ADD COLUMN "delivered_id" bigint DEFAULT 0 NOT NULL;

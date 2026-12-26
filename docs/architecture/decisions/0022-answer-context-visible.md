@@ -1,6 +1,6 @@
 # ADR-0022: The answer context is visible and editable in settings
 
-Status: Accepted 2026-12-19
+Status: Replaced by ADR-0034 on 2026-12-25 (feature removed)
 Date: 2026-12-19
 Relates to: ADR-0019 (changes its "context stays in main, the page only gets status" decision and the size caps). Spec: `docs/product/REALTIME_ANSWERS.md`.
 

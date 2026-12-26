@@ -1,6 +1,6 @@
 # ADR-0019: Realtime answer suggestions from transcript text via cloud LLMs
 
-Status: Proposed 2026-12-06 (spec approved by you; not built)
+Status: Replaced by ADR-0034 on 2026-12-25 (the feature was built, then removed)
 Date: 2026-12-06
 Update: the decision that the page never reads the context back, and the context limits, are changed by ADR-0022.
 Relates to: ADR-0016 and ADR-0018 (subtitles and the key manager), ADR-0006 (capture exclusion). Spec: `docs/product/REALTIME_ANSWERS.md`.

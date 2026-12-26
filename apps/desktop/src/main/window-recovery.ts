@@ -4,6 +4,7 @@ import { keepInside, type Rect } from './window-placement';
 interface Placeable {
   isDestroyed(): boolean;
   isMaximized(): boolean;
+  isFullScreen?(): boolean;
   getBounds(): Rect;
   setBounds(bounds: Rect): void;
 }
@@ -16,10 +17,10 @@ interface Fadeable {
 
 /**
  * Brings the window back inside the work area of the screen it is on (a monitor was unplugged, or
- * the resolution or scale changed). A maximized window is managed by Windows. Returns true if moved.
+ * the resolution or scale changed). A maximized or full screen window is managed by Windows. Returns true if moved.
  */
 export function reclampToDisplay(win: Placeable, areaFor: (bounds: Rect) => Rect): boolean {
-  if (win.isDestroyed() || win.isMaximized()) return false;
+  if (win.isDestroyed() || win.isMaximized() || win.isFullScreen?.()) return false;
   const bounds = win.getBounds();
   const next = keepInside(bounds, areaFor(bounds));
   if (

@@ -4,7 +4,7 @@ import {
   participantsResponseSchema,
   type CreateRoomResponse,
   type MyRoom,
-  type Participant,
+  type ParticipantsResponse,
 } from '@hostbridge/shared';
 import { apiRequest } from './apiClient';
 
@@ -12,11 +12,10 @@ import { apiRequest } from './apiClient';
 export interface RoomsApi {
   createRoom(accessToken: string): Promise<CreateRoomResponse>;
   listMyRooms(accessToken: string): Promise<MyRoom[]>;
-  listParticipants(code: string, accessToken: string): Promise<Participant[]>;
+  /** Who is in the room, and what the owner turned off (owner only). */
+  getRoom(code: string, accessToken: string): Promise<ParticipantsResponse>;
   removeParticipant(code: string, identity: string, accessToken: string): Promise<void>;
   endRoom(code: string, accessToken: string): Promise<void>;
-  /** Whether new people may join, and whether only the owner may chat (owner only). */
-  getRoomState(code: string, accessToken: string): Promise<RoomState>;
   setRoomLocked(code: string, locked: boolean, accessToken: string): Promise<void>;
   setChatClosed(code: string, closed: boolean, accessToken: string): Promise<void>;
   /** Allow or stop microphones for one person, or for everyone but the owner (owner only). Allowing never switches one on. */
@@ -33,11 +32,6 @@ export interface RoomsApi {
     accessToken: string,
     identity?: string,
   ): Promise<void>;
-}
-
-export interface RoomState {
-  locked: boolean;
-  chatClosed: boolean;
 }
 
 export function createRoomsApi(getApiUrl: () => Promise<string>): RoomsApi {
@@ -59,13 +53,13 @@ export function createRoomsApi(getApiUrl: () => Promise<string>): RoomsApi {
       });
       return myRoomsResponseSchema.parse(data);
     },
-    async listParticipants(code, accessToken) {
+    async getRoom(code, accessToken) {
       const data = await apiRequest({
         apiUrl: await getApiUrl(),
         path: `/rooms/${encodeURIComponent(code)}/participants`,
         accessToken,
       });
-      return participantsResponseSchema.parse(data).participants;
+      return participantsResponseSchema.parse(data);
     },
     async removeParticipant(code, identity, accessToken) {
       await apiRequest({
@@ -83,16 +77,6 @@ export function createRoomsApi(getApiUrl: () => Promise<string>): RoomsApi {
         method: 'POST',
         accessToken,
       });
-    },
-    async getRoomState(code, accessToken) {
-      const data = await apiRequest({
-        apiUrl: await getApiUrl(),
-        path: `/rooms/${encodeURIComponent(code)}/participants`,
-        accessToken,
-      });
-      const record =
-        typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : {};
-      return { locked: record['locked'] === true, chatClosed: record['chatClosed'] === true };
     },
     async setRoomLocked(code, locked, accessToken) {
       await apiRequest({

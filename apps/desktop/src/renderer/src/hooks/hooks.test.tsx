@@ -154,6 +154,16 @@ describe('VideoTile decoding', () => {
     expect(track.detach).toHaveBeenCalledTimes(1);
     emit(true);
     expect(track.attach).toHaveBeenCalledTimes(2);
+    // A tile that appears while the window is hidden (after a reconnect) must not decode either.
+    emit(false);
+    const late = { attach: vi.fn(), detach: vi.fn() };
+    const second = render(
+      <VideoTile participant={{ ...participant, id: 'q', videoTrack: late }} />,
+    );
+    expect(late.attach).not.toHaveBeenCalled();
+    emit(true);
+    expect(late.attach).toHaveBeenCalledTimes(1);
+    second.unmount();
     view.unmount();
     expect(off).toHaveBeenCalled();
     delete (window as unknown as { hostbridge?: unknown }).hostbridge;

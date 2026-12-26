@@ -233,7 +233,12 @@ describe('messages', () => {
     expect((await send(alice, ab.id, '   ')).status).toBe(400);
     expect((await send(alice, ab.id, 'a'.repeat(2001))).status).toBe(400);
     expect((await send(alice, ab.id, 'a'.repeat(2000))).status).toBe(201);
-    expect((await send(alice, ab.id, 'a'.repeat(5000))).status).toBe(413);
+    expect((await send(alice, ab.id, 'a'.repeat(9000))).status).toBe(413);
+    const formatted = '# Plan\n\n- **one**\n    - two\n\n```js\nlet a;\n```';
+    expect((await (await send(alice, ab.id, formatted)).json()) as object).toMatchObject({
+      text: formatted,
+    });
+    expect((await send(alice, ab.id, '\u0915'.repeat(2000))).status).toBe(201);
   });
 
   it('pages newest first with a before cursor', async () => {
@@ -615,6 +620,61 @@ describe('sync', () => {
       await (await call('GET', '/m/sync?after=0', carol.headers)).json(),
     );
     expect(other.messages.map((m) => m.text)).toEqual(['two']);
+  });
+
+  it('says who is online, but only among the people you have a chat with', async () => {
+    const ab = await open(alice, bob);
+    const online = async (who: Session) =>
+      syncResponseSchema.parse(await (await call('GET', '/m/sync?after=0', who.headers)).json())
+        .onlineUserIds;
+    expect(await online(alice)).toEqual([]); // nobody else has asked for messages yet
+    expect(await online(carol)).toEqual([]);
+    // Alice only opened the chat: that alone must not let her watch Bob.
+    expect(await online(bob)).toEqual([]);
+    const hi = dmMessageSchema.parse(await (await send(alice, ab.id, 'hi')).json());
+    expect(await online(alice)).toEqual([]);
+    expect(await online(bob)).toEqual([alice.userId]); // she wrote to him
+    await call('POST', `/m/conversations/${ab.id}/read`, bob.headers, { lastReadId: hi.id });
+    expect(await online(alice)).toEqual([bob.userId]); // he read it; Carol is online, but a stranger
+  });
+
+  it('tells the sender when a message arrived and when it was read', async () => {
+    const ab = await open(alice, bob);
+    const sync = async (who: Session, query = 'after=0') =>
+      syncResponseSchema.parse(await (await call('GET', `/m/sync?${query}`, who.headers)).json());
+    const sent = dmMessageSchema.parse(await (await send(alice, ab.id, 'hi')).json());
+    const first = await sync(alice);
+    expect(first.receipts).toEqual([{ conversationId: ab.id, deliveredId: '0', readId: '0' }]);
+
+    // Receiving is not proof yet; asking for what comes after it is.
+    await sync(bob);
+    expect((await sync(alice)).receipts?.[0]?.deliveredId).toBe('0');
+    await sync(bob, `after=${sent.id}`);
+    const arrived = await sync(alice, `after=0&receipts=${first.receiptsTag}`);
+    expect(arrived.receipts?.[0]).toMatchObject({ deliveredId: sent.id, readId: '0' });
+
+    await call('POST', `/m/conversations/${ab.id}/read`, bob.headers, { lastReadId: sent.id });
+    const read = await sync(alice, `after=0&receipts=${arrived.receiptsTag}`);
+    expect(read.receipts?.[0]).toMatchObject({ deliveredId: sent.id, readId: sent.id });
+    // Nothing new: not sent again. A stranger learns nothing.
+    expect((await sync(alice, `after=0&receipts=${read.receiptsTag}`)).receipts).toBeUndefined();
+    expect((await sync(carol)).receipts).toEqual([]);
+
+    // Bob's app has newer messages of another chat: Alice is not told.
+    const bc = await open(bob, carol);
+    const other = dmMessageSchema.parse(await (await send(carol, bc.id, 'psst')).json());
+    await sync(bob, `after=${other.id}`);
+    expect((await sync(alice)).receipts?.[0]?.deliveredId).toBe(sent.id);
+  });
+
+  it('never marks messages of the future as arrived', async () => {
+    const ab = await open(alice, bob);
+    await call('GET', '/m/sync?after=9223372036854775807', bob.headers);
+    const later = dmMessageSchema.parse(await (await send(alice, ab.id, 'later')).json());
+    const { receipts } = syncResponseSchema.parse(
+      await (await call('GET', '/m/sync?after=0', alice.headers)).json(),
+    );
+    expect(BigInt(receipts?.[0]?.deliveredId ?? '0')).toBeLessThan(BigInt(later.id));
   });
 
   it('long-polls until a message arrives', async () => {

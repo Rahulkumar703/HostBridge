@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useRegisterOverlay } from '../../hooks/useOverlayOpen';
 import type { IncomingCall } from '../../messaging/incomingCall';
 import { CameraIcon, PhoneIcon } from '../Icons';
 import { Avatar } from './Avatar';
@@ -36,6 +37,7 @@ export function IncomingCallPrompt({
 }: Props) {
   const primaryRef = useRef<HTMLButtonElement>(null);
   const [added, setAdded] = useState(false);
+  useRegisterOverlay();
   useEffect(() => {
     primaryRef.current?.focus();
   }, [inCall, isHost, call.messageId]);

@@ -17,6 +17,7 @@ import {
   type DmMessage,
   type DmPeer,
   type LocalMessage,
+  type Receipt,
   type RecentRoom,
   type RoomMessageResponse,
 } from '@hostbridge/shared';
@@ -54,6 +55,10 @@ export interface DmState {
   messages: Record<string, LocalMessage[]>;
   /** Older pages still exist for this conversation. */
   hasOlder: Record<string, boolean>;
+  /** People from your chats who are online now; null while not known (also with an older server). */
+  online: ReadonlySet<string> | null;
+  /** How far the others have got, by conversation; null with an older server. */
+  receipts: Record<string, Receipt> | null;
   /** Whether others can find me; null until known. */
   discoverable: boolean | null;
   /** Saved rooms (ADR-0028); null until loaded. */
@@ -93,7 +98,6 @@ export interface DmStoreApi {
   markRead(id: string, lastReadId: string): void;
   open(peer: DmPeer): Promise<DirectConversation>;
   loadRecentRooms(): Promise<void>;
-  removeRecentRoom(code: string): Promise<void>;
   /** An in-call message the server stored: shown in its room chat. */
   adoptRoomMessage(result: RoomMessageResponse): void;
   startCall(id: string, media: DmCallMedia): Promise<string>;
@@ -116,6 +120,8 @@ const EMPTY: DmState = {
   error: null,
   messages: {},
   hasOlder: {},
+  online: null,
+  receipts: null,
   discoverable: null,
   recentRooms: null,
   recentRoomsError: false,
@@ -136,6 +142,8 @@ export class DmStore implements DmStoreApi {
   private callCursor = '0';
   /** Delete cursor: undefined until the first sync tells the current one. */
   private deletedCursor: string | undefined;
+  /** Which receipts we have; undefined until a server sends them (older ones refuse the question). */
+  private receiptsTag: string | undefined;
   private hidden = new Set<string>();
   private failures = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -189,6 +197,7 @@ export class DmStore implements DmStoreApi {
     this.cursor = '0';
     this.callCursor = '0';
     this.deletedCursor = undefined;
+    this.receiptsTag = undefined;
     this.hidden = new Set();
     this.failures = 0;
     for (const key of Object.keys(this.nextBefore)) delete this.nextBefore[key];
@@ -260,7 +269,11 @@ export class DmStore implements DmStoreApi {
     } finally {
       this.polling = false;
     }
-    if (generation !== this.generation) return;
+    if (generation !== this.generation) {
+      // Signed in again meanwhile: that start could not poll, because this one was still waiting.
+      this.schedule(0);
+      return;
+    }
     const interval = this.baseInterval();
     if (interval !== null) this.schedule(nextPollDelay(interval, this.failures));
   }
@@ -356,9 +369,7 @@ export class DmStore implements DmStoreApi {
       let more = true;
       while (more) {
         const res = await this.request((t) =>
-          this.deletedCursor === undefined
-            ? this.deps.api.sync(t, this.cursor, this.callCursor)
-            : this.deps.api.sync(t, this.cursor, this.callCursor, this.deletedCursor),
+          this.deps.api.sync(t, this.cursor, this.callCursor, this.deletedCursor, this.receiptsTag),
         );
         if (generation !== this.generation) return;
         this.addMessages(res.messages);
@@ -372,6 +383,13 @@ export class DmStore implements DmStoreApi {
         if (res.conversations.length > 0 || res.roomConversationIds) {
           this.applyConversations(res.conversations, res.roomConversationIds);
         }
+        this.applyOnline(res.onlineUserIds);
+        this.receiptsTag = res.receiptsTag;
+        if (res.receipts) {
+          this.set({
+            receipts: Object.fromEntries(res.receipts.map((r) => [r.conversationId, r])),
+          });
+        } else if (!res.receiptsTag && this.state.receipts) this.set({ receipts: null });
         more = res.hasMore;
       }
       this.failures = 0;
@@ -379,8 +397,18 @@ export class DmStore implements DmStoreApi {
     } catch (error) {
       if (generation !== this.generation) return;
       this.failures += 1;
-      this.set({ error: this.problem(error) });
+      this.set({ error: this.problem(error), online: null }); // no longer known
     }
+  }
+
+  private applyOnline(ids: readonly string[] | undefined): void {
+    const before = this.state.online;
+    if (!ids) {
+      if (before) this.set({ online: null });
+      return;
+    }
+    if (before && before.size === ids.length && ids.every((id) => before.has(id))) return;
+    this.set({ online: new Set(ids) });
   }
 
   /** Call cards whose outcome changed (answered, ended). */
@@ -412,7 +440,9 @@ export class DmStore implements DmStoreApi {
         dropped = true;
       }
     }
-    this.set({ conversations: merged, ...(dropped ? { messages } : {}) });
+    const before = this.state.conversations;
+    const same = merged.length === before.length && merged.every((c, i) => c === before[i]);
+    if (!same || dropped) this.set({ conversations: merged, ...(dropped ? { messages } : {}) });
   }
 
   async loadMessages(id: string): Promise<void> {
@@ -589,22 +619,6 @@ export class DmStore implements DmStoreApi {
       if (generation === this.generation) this.set({ recentRooms: rooms, recentRoomsError: false });
     } catch {
       if (generation === this.generation) this.set({ recentRoomsError: true });
-    }
-  }
-
-  async removeRecentRoom(code: string): Promise<void> {
-    const generation = this.generation;
-    const before = this.state.recentRooms;
-    const same = (a: string) =>
-      a.replace(/-/g, '').toUpperCase() === code.replace(/-/g, '').toUpperCase();
-    this.set({
-      recentRooms: before?.filter((r) => !same(r.code)) ?? before,
-      recentRoomsError: false,
-    });
-    try {
-      await this.request((t) => this.deps.api.removeRecentRoom(t, code));
-    } catch {
-      if (generation === this.generation) this.set({ recentRooms: before, recentRoomsError: true });
     }
   }
 

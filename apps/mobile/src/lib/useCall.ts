@@ -1,6 +1,6 @@
 import {
   CHAT_TOPIC,
-  cleanChatText,
+  cleanMultilineText,
   encodeChatMessageV2,
   parseMeetingMetadata,
   SUBTITLE_TOPIC,
@@ -519,7 +519,7 @@ export function useCall(
       const clientId = newClientId();
       const bytes = encodeChatMessageV2(text, clientId);
       if (!bytes) return false;
-      const cleaned = cleanChatText(text);
+      const cleaned = cleanMultilineText(text);
       const system = (line: string) =>
         setMessages((list) =>
           appendCapped(list, inbox.item('', '', line, Date.now(), false, 'system')),

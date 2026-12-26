@@ -2,16 +2,22 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_KEY_ENABLED } from '@hostbridge/shared';
+import {
+  DEFAULT_BROWSER_PREFS,
+  DEFAULT_KEY_ENABLED,
+  DEFAULT_SUBTITLE_PREFS,
+} from '@hostbridge/shared';
 import {
   createWindowSettingsSink,
   loadAlwaysOnTop,
+  loadBrowserPrefs,
   loadCaptureHidden,
   loadKeyEnabled,
   saveCaptureHidden,
   saveKeyEnabled,
   loadOpacity,
   loadSubtitleModel,
+  loadSubtitlePrefs,
   saveAlwaysOnTop,
   saveOpacity,
   saveSubtitleModel,
@@ -133,5 +139,92 @@ describe('window settings store', () => {
     expect(await loadCaptureHidden(file)).toBe(true);
     await writeFile(file, '{"captureHidden":"no"}', 'utf8');
     expect(await loadCaptureHidden(file)).toBe(true);
+  });
+});
+
+describe('browser mode settings', () => {
+  it('defaults to not keeping the website loaded, also for an invalid value', async () => {
+    expect(await loadBrowserPrefs(file)).toEqual(DEFAULT_BROWSER_PREFS);
+    await writeFile(file, '{"browserPrefs":{"keepLoaded":"yes"}}', 'utf8');
+    expect(await loadBrowserPrefs(file)).toEqual(DEFAULT_BROWSER_PREFS);
+  });
+
+  it('turns a saved paste mode off unless the notice was accepted', async () => {
+    await writeFile(file, '{"browserPrefs":{"pasteMode":"send"}}', 'utf8');
+    expect((await loadBrowserPrefs(file)).pasteMode).toBe('off');
+    const saved = '{"browserPrefs":{"pasteMode":"send","pasteNoticeAccepted":true}}';
+    await writeFile(file, saved, 'utf8');
+    expect((await loadBrowserPrefs(file)).pasteMode).toBe('send');
+  });
+
+  it('loads the removed paste-only mode as off and keeps the other settings', async () => {
+    const saved = {
+      keepLoaded: true,
+      pasteMode: 'paste',
+      pasteMyVoice: true,
+      pasteNoticeAccepted: true,
+    };
+    await writeFile(file, JSON.stringify({ browserPrefs: saved }), 'utf8');
+    expect(await loadBrowserPrefs(file)).toEqual({ ...saved, pasteMode: 'off' });
+  });
+
+  it('loses nothing when several settings are saved at the same moment', async () => {
+    await Promise.all([
+      saveOpacity(file, 0.7),
+      saveAlwaysOnTop(file, true),
+      saveCaptureHidden(file, false),
+      saveKeyEnabled(file, DEFAULT_KEY_ENABLED),
+    ]);
+    expect(await loadOpacity(file)).toBe(0.7);
+    expect(await loadAlwaysOnTop(file)).toBe(true);
+    expect(await loadCaptureHidden(file)).toBe(false);
+  });
+
+  it('saves through the sink and keeps the other settings', async () => {
+    await saveOpacity(file, 0.6);
+    createWindowSettingsSink(file).saveBrowserPrefs({ ...DEFAULT_BROWSER_PREFS, keepLoaded: true });
+    await vi.waitFor(async () =>
+      expect(await loadBrowserPrefs(file)).toEqual({ ...DEFAULT_BROWSER_PREFS, keepLoaded: true }),
+    );
+    expect(await loadOpacity(file)).toBe(0.6);
+  });
+});
+
+describe('files written by older versions', () => {
+  it('keeps every other key switch when removed actions are saved', async () => {
+    const keyEnabled = {
+      answerLatest: false,
+      previousQuestion: false,
+      nextQuestion: true,
+      toggleLock: false,
+      toggleCaptureVisibility: true,
+    };
+    await writeFile(file, JSON.stringify({ keyEnabled }), 'utf8');
+    const loaded = await loadKeyEnabled(file);
+    expect(loaded).toEqual({
+      ...DEFAULT_KEY_ENABLED,
+      toggleLock: false,
+      toggleCaptureVisibility: true,
+    });
+    // The loaded map can be saved again: nothing of the removed actions is left in it.
+    await saveKeyEnabled(file, loaded);
+    expect(await loadKeyEnabled(file)).toEqual(loaded);
+  });
+
+  it('loads subtitle preferences that still hold view and scrollToLatest', async () => {
+    const subtitlePrefs = {
+      view: 'list',
+      scrollToLatest: true,
+      autoCopyLines: true,
+      subtitleMyVoice: true,
+      captionPosition: 0.25,
+    };
+    await writeFile(file, JSON.stringify({ subtitlePrefs }), 'utf8');
+    expect(await loadSubtitlePrefs(file)).toEqual({
+      ...DEFAULT_SUBTITLE_PREFS,
+      autoCopyLines: true,
+      subtitleMyVoice: true,
+      captionPosition: 0.25,
+    });
   });
 });

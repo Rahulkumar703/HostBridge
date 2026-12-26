@@ -4,8 +4,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getGlass, setGlass } from '../../hooks/useGlass';
 import { Dialog } from './Dialog';
 import { GlassPanel } from './GlassPanel';
-import { SegmentedTabs } from './SegmentedTabs';
-import { Toast } from './Toast';
 import { Toggle } from './Toggle';
 
 afterEach(cleanup);
@@ -46,28 +44,6 @@ describe('ui primitives', () => {
     expect(sw.textContent).toContain('Off');
     fireEvent.click(sw);
     expect(onChange).toHaveBeenCalledWith(true);
-  });
-
-  it('SegmentedTabs moves with arrow keys', () => {
-    const onChange = vi.fn();
-    render(
-      <SegmentedTabs
-        label="View"
-        value="a"
-        onChange={onChange}
-        tabs={[
-          { id: 'a', label: 'A' },
-          { id: 'b', label: 'B' },
-        ]}
-      />,
-    );
-    fireEvent.keyDown(screen.getByRole('tab', { name: 'A' }), { key: 'ArrowRight' });
-    expect(onChange).toHaveBeenCalledWith('b');
-  });
-
-  it('Toast is a status region', () => {
-    render(<Toast>Copied</Toast>);
-    expect(screen.getByRole('status').textContent).toBe('Copied');
   });
 
   it('setGlass mirrors to data-glass', () => {

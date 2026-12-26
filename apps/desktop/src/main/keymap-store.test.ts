@@ -45,3 +45,21 @@ describe('load and save', () => {
     expect(await loadKeymap(file)).toEqual(map);
   });
 });
+
+describe('keys of removed actions', () => {
+  it('ignores them in a saved map and keeps every other saved key', () => {
+    const merged = mergeKeymap({
+      answerLatest: 'Control+Shift+A',
+      previousQuestion: 'Control+Shift+Up',
+      nextQuestion: 'Control+Shift+Down',
+      toggleLock: 'Alt+Shift+L',
+      // A key that a removed action used to hold is free again.
+      toggleSubtitles: 'Control+Shift+A',
+    });
+    expect(merged).toEqual({
+      ...DEFAULT_KEYMAP,
+      toggleLock: 'Alt+Shift+L',
+      toggleSubtitles: 'Control+Shift+A',
+    });
+  });
+});

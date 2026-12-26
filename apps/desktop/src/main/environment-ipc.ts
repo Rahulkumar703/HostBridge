@@ -1,3 +1,5 @@
+import { rm } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { app, type BrowserWindow } from 'electron';
 import {
   BUILTIN_SERVER_ID,
@@ -16,7 +18,13 @@ import {
   type SetEnvironmentSelectionResult,
 } from '@hostbridge/shared';
 import { handle } from './ipc';
-import { MAX_SERVERS, builtinServer, effectiveSelection, serverIdFor } from './environments';
+import {
+  MAX_SERVERS,
+  builtinServer,
+  effectiveSelection,
+  serverIdFor,
+  sessionFileName,
+} from './environments';
 import type { BakedEnvironment } from './environments';
 import { loadEnvironmentStore, saveEnvironmentStore, withServer } from './environment-store';
 import { checkApiHealth, checkServerHealth } from './server-health';
@@ -123,6 +131,10 @@ export function registerEnvironmentIpc(win: BrowserWindow, options: EnvironmentI
         selectedId: store.selectedId === serverId ? BUILTIN_SERVER_ID : store.selectedId,
       };
       await saveEnvironmentStore(file, next);
+      // Its saved sign-in goes too.
+      if (servers.length < store.servers.length) {
+        await rm(join(dirname(file), sessionFileName(serverId)), { force: true });
+      }
       log.info('app', 'server removed', { count: servers.length });
       return listResult(next);
     },

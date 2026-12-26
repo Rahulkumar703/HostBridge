@@ -12,11 +12,15 @@ const guest = 'guest:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 
 function fakeRooms(): RoomsApi {
   return {
-    listParticipants: vi.fn(() =>
-      Promise.resolve([
-        { identity: 'user:11111111-1111-1111-1111-111111111111', name: 'Host' },
-        { identity: guest, name: 'Asha' },
-      ]),
+    getRoom: vi.fn(() =>
+      Promise.resolve({
+        locked: false,
+        chatClosed: false,
+        participants: [
+          { identity: 'user:11111111-1111-1111-1111-111111111111', name: 'Host' },
+          { identity: guest, name: 'Asha' },
+        ],
+      }),
     ),
     setMicrophoneAllowed: vi.fn(() => Promise.resolve()),
     setCameraAllowed: vi.fn(() => Promise.resolve()),
@@ -98,7 +102,6 @@ describe('Admin tab design', () => {
   function switchesRooms() {
     return {
       ...fakeRooms(),
-      getRoomState: vi.fn(() => Promise.resolve({ locked: false, chatClosed: false })),
       setRoomLocked: vi.fn(() => Promise.resolve()),
       setChatClosed: vi.fn(() => Promise.resolve()),
     } as unknown as RoomsApi & {
@@ -108,6 +111,31 @@ describe('Admin tab design', () => {
       setCameraAllowed: ReturnType<typeof vi.fn>;
     };
   }
+
+  it('shows everything as it was left in an earlier call', async () => {
+    const rooms = {
+      ...switchesRooms(),
+      getRoom: vi.fn(() =>
+        Promise.resolve({
+          locked: true,
+          chatClosed: true,
+          micsOff: true,
+          camerasOff: false,
+          participants: [{ identity: guest, name: 'Asha', micOff: false, cameraOff: true }],
+        }),
+      ),
+    } as unknown as RoomsApi;
+    render(<RoomSwitches code="ABCD-EFGH" rooms={rooms} getAccessToken={token} />);
+    const pressed = (name: string) =>
+      screen.getByRole('button', { name }).getAttribute('aria-pressed');
+    expect(await screen.findByRole('button', { name: 'Allow mics' })).toBeTruthy();
+    expect([pressed('Lock room'), pressed('Lock chat')]).toEqual(['true', 'true']);
+    expect(pressed('Turn off cameras')).toBe('false');
+    // One person can differ from the room.
+    expect(screen.getByRole('button', { name: 'Turn off microphone for Asha' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Allow camera for Asha' })).toBeTruthy();
+    expect(rooms.getRoom).toHaveBeenCalledTimes(1);
+  });
 
   it('shows four tiles in order and each calls the right API', async () => {
     const rooms = switchesRooms();
@@ -140,11 +168,15 @@ describe('Admin tab design', () => {
     const long = 'hostbridge://join/FWA94M7JMD';
     const rooms = {
       ...fakeRooms(),
-      listParticipants: vi.fn(() =>
-        Promise.resolve([
-          { identity: guest, name: 'asha' },
-          { identity: 'guest:bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', name: long },
-        ]),
+      getRoom: vi.fn(() =>
+        Promise.resolve({
+          locked: false,
+          chatClosed: false,
+          participants: [
+            { identity: guest, name: 'asha' },
+            { identity: 'guest:bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', name: long },
+          ],
+        }),
       ),
     } as unknown as RoomsApi;
     render(<ManagePeople code="ABCD-EFGH" rooms={rooms} getAccessToken={token} />);

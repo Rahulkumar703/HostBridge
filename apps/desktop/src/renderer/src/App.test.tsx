@@ -1,7 +1,15 @@
 // @vitest-environment jsdom
 import { act, cleanup, within, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { writeMessage } from './components/messageInputTesting';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_KEYMAP, DEFAULT_KEY_ENABLED, type HostBridgeApi } from '@hostbridge/shared';
+import {
+  CLOSED_BROWSER_STATE,
+  DEFAULT_BROWSER_PREFS,
+  DEFAULT_KEYMAP,
+  DEFAULT_KEY_ENABLED,
+  type HostBridgeApi,
+} from '@hostbridge/shared';
+import type { SubtitleStatus } from './subtitles/types';
 import App from './App';
 import { ApiError } from './api/apiClient';
 import type { RoomsApi } from './api/roomsClient';
@@ -17,13 +25,17 @@ import type {
   ParticipantView,
 } from './realtime/types';
 
-vi.mock('./realtime/reconnectTone', () => ({
+vi.mock('./realtime/appSounds', () => ({
+  playRinging: vi.fn(),
+  playCalling: vi.fn(),
+  playCallWaiting: vi.fn(),
+  RING_INTERVAL_MS: 3000,
   playReconnecting: vi.fn(),
   playPeerLost: vi.fn(),
   playReconnected: vi.fn(),
   RECONNECT_TONE_INTERVAL_MS: 2500,
 }));
-import * as tone from './realtime/reconnectTone';
+import * as tone from './realtime/appSounds';
 
 const IDLE: CallState = {
   status: 'idle',
@@ -35,7 +47,6 @@ const IDLE: CallState = {
   watching: [],
   participants: [],
   selectedDevices: { audioInput: null, audioOutput: null, videoInput: null },
-  videoResolution: '720p',
   error: null,
 };
 
@@ -81,7 +92,6 @@ class FakeSession implements CallSessionApi {
   unwatchShare = vi.fn();
   listDevices = vi.fn(async () => ({ audioInputs: [], audioOutputs: [], videoInputs: [] }));
   setDevice = vi.fn(async () => undefined);
-  setVideoResolution = vi.fn(async () => undefined);
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
     return () => {
@@ -134,10 +144,9 @@ function fakeRooms(): RoomsApi & { [K in keyof RoomsApi]: ReturnType<typeof vi.f
   return {
     createRoom: vi.fn(async () => ({ code: 'ABCDEFGHJK', expiresAt: '2030-01-01T00:00:00Z' })),
     listMyRooms: vi.fn(async () => []),
-    listParticipants: vi.fn(async () => [OTHER]),
+    getRoom: vi.fn(async () => ({ participants: [OTHER], locked: false, chatClosed: false })),
     removeParticipant: vi.fn(async () => undefined),
     endRoom: vi.fn(async () => undefined),
-    getRoomState: vi.fn(async () => ({ locked: false, chatClosed: false })),
     setRoomLocked: vi.fn(async () => undefined),
     setChatClosed: vi.fn(async () => undefined),
     setMicrophoneAllowed: vi.fn(async () => undefined),
@@ -166,7 +175,7 @@ function setBridge(overrides: Partial<HostBridgeApi> = {}): void {
       deleteAll: async () => undefined,
       getSubtitlePrefs: async () => ({
         autoCopyLines: false,
-        scrollToLatest: false,
+        captionPosition: null,
         subtitleOthers: true,
         subtitleMyVoice: true,
         subtitleMySound: false,
@@ -175,31 +184,6 @@ function setBridge(overrides: Partial<HostBridgeApi> = {}): void {
       }),
       setSubtitlePrefs: async (prefs) => prefs,
     },
-    answers: {
-      getSettings: async () => ({
-        enabled: false,
-        mode: 'questions' as const,
-        includeShareAudio: true,
-        autoAnswer: false,
-        rotateKeys: { gemini: true, groq: true, subtitles: true },
-        waitAfterSpeech: 'normal',
-        providerOrder: ['gemini' as const, 'groq' as const],
-      }),
-      setSettings: async () => undefined,
-      getContext: async () => ({ introduction: '', resume: '', project: '', instructions: '' }),
-      getContextLengths: async () => ({ introduction: 0, resume: 0, project: 0, instructions: 0 }),
-      setContext: async () => undefined,
-      getKeys: async () => [],
-      addKey: async () => undefined,
-      removeKey: async () => undefined,
-      enableKey: async () => undefined,
-      renameKey: async () => undefined,
-      moveKey: async () => undefined,
-      recheckKeys: async () => undefined,
-      answerThis: async () => undefined,
-      cancel: async () => undefined,
-      onEvent: () => () => undefined,
-    },
     subtitles: {
       start: async () => undefined,
       stop: async () => undefined,
@@ -207,7 +191,6 @@ function setBridge(overrides: Partial<HostBridgeApi> = {}): void {
       onStatus: () => () => undefined,
       pushPcm: () => undefined,
       onText: () => () => undefined,
-      onListening: () => () => undefined,
       getCloudState: async () => ({
         engine: 'local' as const,
         encryptionAvailable: true,
@@ -226,6 +209,22 @@ function setBridge(overrides: Partial<HostBridgeApi> = {}): void {
       cancelDownload: async () => undefined,
       removeModel: async () => undefined,
       onModelInfo: () => () => undefined,
+    },
+    browser: {
+      open: vi.fn(async () => ({ ...CLOSED_BROWSER_STATE, open: true })),
+      close: vi.fn(async () => undefined),
+      setCaptions: vi.fn(async () => undefined),
+      onCaptionDrag: () => () => undefined,
+      setBounds: vi.fn(async () => undefined),
+      navigate: vi.fn(async () => true),
+      command: vi.fn(async () => undefined),
+      getState: async () => CLOSED_BROWSER_STATE,
+      onState: () => () => undefined,
+      onShortcut: () => () => undefined,
+      getPrefs: async () => DEFAULT_BROWSER_PREFS,
+      setPrefs: async (prefs) => ({ ...DEFAULT_BROWSER_PREFS, ...prefs }),
+      setOwnVoice: vi.fn(async () => undefined),
+      clearData: async () => undefined,
     },
     updates: {
       getStatus: async () => ({ state: 'disabled' as const }),
@@ -263,7 +262,12 @@ function setBridge(overrides: Partial<HostBridgeApi> = {}): void {
     setEnvironmentSelection: async () => ({ restartRequired: true as const }),
     checkServerAddress: async () => ({ reachable: true }),
     checkServer: async () => ({ reachable: true }),
-    getAlertPrefs: async () => ({ popup: true, notifications: false, hiddenCheck: false }),
+    getAlertPrefs: async () => ({
+      popup: true,
+      notifications: false,
+      hiddenCheck: false,
+      sounds: false,
+    }),
     setAlertPrefs: async (prefs) => prefs,
     addServer: async () => ({ servers: [], selection: { serverId: 'builtin' } }),
     removeServer: async () => ({ servers: [], selection: { serverId: 'builtin' } }),
@@ -333,13 +337,16 @@ async function settle() {
   });
 }
 
-async function openSettings(tab?: string) {
-  fireEvent.click(
-    screen.queryByRole('button', { name: 'Settings' }) ??
-      screen.getByRole('button', { name: /^Signed in as/ }),
-  );
-  if (tab) fireEvent.click(await screen.findByRole('tab', { name: tab }));
-  else await screen.findByRole('dialog', { name: 'Settings' });
+/** Opens Settings; with a page name also opens that page from its tile. */
+async function openSettings(page?: string) {
+  const gear = screen.queryByRole('button', { name: /^Settings/ });
+  fireEvent.click(gear ?? screen.getByRole('button', { name: /^Signed in as/ }));
+  await screen.findByRole('dialog', { name: 'Settings' });
+  // The person's own button opens their account, not the tiles.
+  if (!gear && page !== 'Your account')
+    fireEvent.click(screen.getByRole('button', { name: 'Back to all settings' }));
+  if (page && page !== 'Your account')
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${page}`) }));
 }
 
 describe('App shell', () => {
@@ -349,8 +356,12 @@ describe('App shell', () => {
     await settle();
     await openSettings('About');
     expect(screen.getByText('1.2.3')).toBeTruthy();
-    expect(screen.getByText('win32')).toBeTruthy();
-    expect(screen.getByText('On')).toBeTruthy();
+    expect(screen.getByText('Windows')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to all settings' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Window & privacy/ }));
+    expect(
+      screen.getByRole('switch', { name: 'Hide from screen share' }).getAttribute('aria-checked'),
+    ).toBe('true');
   });
 
   it('opens the log folder from Settings > About', async () => {
@@ -401,7 +412,7 @@ describe('App shell', () => {
     await openSettings('Window');
     const toggle = screen.getByRole('switch', { name: 'Click through the window' });
     expect(toggle.getAttribute('aria-checked')).toBe('false'); // off by default
-    expect(screen.getByText('Ctrl + Alt + T')).toBeTruthy();
+    expect(screen.getByText(/Turn it off with Ctrl \+ Alt \+ T/)).toBeTruthy();
 
     fireEvent.click(toggle);
     await settle();
@@ -433,7 +444,7 @@ describe('App shell', () => {
     await settle();
     await openSettings('Window');
     const dialog = screen.getByRole('dialog', { name: 'Settings' });
-    fireEvent.mouseDown(screen.getByRole('tabpanel'));
+    fireEvent.mouseDown(screen.getByTestId('settings-page'));
     expect(screen.queryByRole('dialog', { name: 'Settings' })).toBe(dialog);
     // The dimmed backdrop is the card's parent (dialog > glass panel > backdrop).
     fireEvent.mouseDown(dialog.parentElement!.parentElement!);
@@ -444,16 +455,16 @@ describe('App shell', () => {
     renderApp();
     await settle();
     await openSettings('Window');
-    const header = screen.getByRole('heading', { name: 'Window' }).parentElement;
-    // The header is outside the scrolling part (a sibling of it inside the tab panel).
+    const header = screen.getByRole('heading', { name: 'Window & privacy' }).parentElement;
+    // The header, with Back and Close in it, sits above the part that scrolls.
     expect(header?.className).toContain('shrink-0');
-    expect(header?.parentElement?.getAttribute('role')).toBe('tabpanel');
-    expect(header?.nextElementSibling?.className).toContain('overflow-y-auto');
     expect(header?.className).not.toContain('overflow');
-    // Close is pinned too: a sibling of the scrolling part (last in tab order, drawn top right).
-    const close = screen.getByRole('button', { name: 'Close' });
-    expect(close.parentElement).toBe(header?.parentElement);
-    expect(header?.nextElementSibling?.contains(close)).toBe(false);
+    expect(header?.nextElementSibling).toBe(screen.getByTestId('settings-page'));
+    expect(header?.nextElementSibling?.className).toContain('overflow-y-auto');
+    expect(header?.contains(screen.getByRole('button', { name: 'Close' }))).toBe(true);
+    expect(header?.contains(screen.getByRole('button', { name: 'Back to all settings' }))).toBe(
+      true,
+    );
   });
 
   it('says why when click-through is refused', async () => {
@@ -463,7 +474,7 @@ describe('App shell', () => {
     await openSettings('Window');
     fireEvent.click(screen.getByRole('switch', { name: 'Click through the window' }));
     await settle();
-    expect(screen.getByRole('alert').textContent).toContain('Could not turn on click-through');
+    expect(screen.getByRole('alert').textContent).toContain('Could not turn on click through');
     expect(screen.getByRole('dialog')).toBeTruthy(); // Settings stays open
     expect(screen.queryByText(/Clicks pass through/)).toBeNull();
   });
@@ -474,13 +485,13 @@ describe('App shell', () => {
     renderApp();
     await settle();
     await openSettings('Window');
-    const slider = screen.getByLabelText('Window transparency') as HTMLInputElement;
+    const slider = screen.getByLabelText('See through the window') as HTMLInputElement;
     expect(slider.min).toBe('30'); // the window can never be made invisible
     expect(slider.value).toBe('100');
     fireEvent.change(slider, { target: { value: '60' } });
     await settle();
     expect(setOpacity).toHaveBeenCalledWith(0.6);
-    expect((screen.getByLabelText('Window transparency') as HTMLInputElement).value).toBe('60');
+    expect((screen.getByLabelText('See through the window') as HTMLInputElement).value).toBe('60');
     expect(screen.getByText('60% solid')).toBeTruthy();
   });
 
@@ -1024,7 +1035,7 @@ describe('call screen', () => {
 
     const box = screen.getByLabelText('Message everyone');
     expect(document.activeElement).toBe(box);
-    fireEvent.change(box, { target: { value: 'hello' } });
+    writeMessage(box, 'hello');
     fireEvent.keyDown(box, { key: 'Enter', shiftKey: true });
     expect(session.chat.send).not.toHaveBeenCalled();
     fireEvent.keyDown(box, { key: 'Enter' });
@@ -1041,7 +1052,7 @@ describe('call screen', () => {
       within(screen.getByRole('group', { name: 'Emoji' })).getAllByRole('button'),
     ).toHaveLength(28);
     fireEvent.click(screen.getByRole('button', { name: 'thumbs up' }));
-    expect((screen.getByLabelText('Message everyone') as HTMLTextAreaElement).value).toBe('👍');
+    expect(screen.getByLabelText('Message everyone').textContent).toBe('👍');
     fireEvent.keyDown(screen.getByRole('button', { name: 'thumbs up' }), { key: 'Escape' });
     expect(screen.queryByRole('group', { name: 'Emoji' })).toBeNull();
     expect(document.activeElement).toBe(toggle);
@@ -1244,42 +1255,21 @@ describe('call screen', () => {
     expect(session.toggleMicrophone).toHaveBeenCalledTimes(1);
   });
 
-  it('answers the newest line from others with its mapped key, skipping your own voice when mine is off', async () => {
+  it('shows subtitles as captions, with the getting ready and download states', async () => {
     let emit: (e: { sourceId: string; seq: number; text: string; final: boolean }) => void = () =>
       undefined;
-    const answerThis = vi.fn(async () => undefined);
+    let status: (s: SubtitleStatus) => void = () => undefined;
     setBridge({
-      history: {
-        ...window.hostbridge.history,
-        getSubtitlePrefs: async () => ({
-          autoCopyLines: false,
-          scrollToLatest: false,
-          subtitleOthers: true,
-          subtitleMyVoice: false,
-          subtitleMySound: false,
-          saveHistory: false,
-          historyNoticeAccepted: false,
-        }),
-      },
       subtitles: {
         ...window.hostbridge.subtitles,
+        onStatus: ((cb: typeof status) => {
+          status = cb;
+          return () => undefined;
+        }) as never,
         onText: ((cb: typeof emit) => {
           emit = cb;
           return () => undefined;
         }) as never,
-      },
-      answers: {
-        ...window.hostbridge.answers,
-        getSettings: async () => ({
-          enabled: true,
-          mode: 'questions' as const,
-          includeShareAudio: true,
-          autoAnswer: false,
-          rotateKeys: { gemini: true, groq: true, subtitles: true },
-          waitAfterSpeech: 'normal',
-          providerOrder: ['gemini' as const, 'groq' as const],
-        }),
-        answerThis,
       },
     });
     renderApp();
@@ -1287,51 +1277,17 @@ describe('call screen', () => {
     await settle();
     fireEvent.click(await screen.findByRole('button', { name: 'Turn subtitles on' }));
     await settle();
+    const captions = () => screen.getByRole('group', { name: 'Captions' }).textContent;
+    await act(async () => status({ state: 'loading' }));
+    expect(captions()).toBe('Getting subtitles ready…');
+    await act(async () => status({ state: 'downloading', percent: 40 }));
+    expect(captions()).toBe('Downloading subtitle model… 40%');
     await act(async () => {
+      status({ state: 'on' });
       emit({ sourceId: 'mic:guest', seq: 1, text: 'What is a closure?', final: true });
-      emit({ sourceId: 'mic:me', seq: 2, text: 'let me think', final: true });
     });
-    fireEvent.keyDown(window, { key: 'A', code: 'KeyA', ctrlKey: true, shiftKey: true });
-    expect(answerThis).toHaveBeenCalledWith('mic:guest:1');
-  });
-
-  it('answers the newest line including your own voice when mine is on', async () => {
-    let emit: (e: { sourceId: string; seq: number; text: string; final: boolean }) => void = () =>
-      undefined;
-    const answerThis = vi.fn(async () => undefined);
-    setBridge({
-      subtitles: {
-        ...window.hostbridge.subtitles,
-        onText: ((cb: typeof emit) => {
-          emit = cb;
-          return () => undefined;
-        }) as never,
-      },
-      answers: {
-        ...window.hostbridge.answers,
-        getSettings: async () => ({
-          enabled: true,
-          mode: 'questions' as const,
-          includeShareAudio: true,
-          autoAnswer: false,
-          rotateKeys: { gemini: true, groq: true, subtitles: true },
-          waitAfterSpeech: 'normal',
-          providerOrder: ['gemini' as const, 'groq' as const],
-        }),
-        answerThis,
-      },
-    });
-    renderApp();
-    session.set(inCall({ participants: [person('me', true), person('guest')] }));
-    await settle();
-    fireEvent.click(await screen.findByRole('button', { name: 'Turn subtitles on' }));
-    await settle();
-    await act(async () => {
-      emit({ sourceId: 'mic:guest', seq: 1, text: 'What is a closure?', final: true });
-      emit({ sourceId: 'mic:me', seq: 2, text: 'let me think', final: true });
-    });
-    fireEvent.keyDown(window, { key: 'A', code: 'KeyA', ctrlKey: true, shiftKey: true });
-    expect(answerThis).toHaveBeenCalledWith('mic:me:2');
+    expect(captions()).toBe('What is a closure?');
+    expect(screen.queryByRole('region', { name: 'Subtitles' })).toBeNull();
   });
 
   it('turns subtitles on and off with the subtitles shortcut', async () => {
@@ -1345,7 +1301,7 @@ describe('call screen', () => {
     expect(await screen.findByRole('button', { name: 'Turn subtitles on' })).toBeTruthy();
   });
 
-  it('changes a shortcut from the Key mapping page', async () => {
+  it('changes a shortcut from the Keyboard shortcuts page', async () => {
     const setShortcut = vi.fn(async (action: string, accelerator: string | null) => ({
       ok: true as const,
       keymap: { ...DEFAULT_KEYMAP, [action]: accelerator ?? 'x' },
@@ -1353,7 +1309,7 @@ describe('call screen', () => {
     setBridge({ setShortcut: setShortcut as unknown as HostBridgeApi['setShortcut'] });
     renderApp();
     await settle();
-    await openSettings('Key mapping');
+    await openSettings('Keyboard shortcuts');
     fireEvent.click(
       await screen.findByRole('button', { name: 'Change key for Microphone on or off' }),
     );
@@ -1372,8 +1328,8 @@ describe('call screen', () => {
     });
     renderApp();
     await settle();
-    await openSettings('Audio & video');
-    const button = await screen.findByRole('button', { name: /Microphone source/ });
+    await openSettings('Sound & video');
+    const button = await screen.findByRole('button', { name: /Microphone/ });
     fireEvent.click(button);
     fireEvent.click(await screen.findByRole('option', { name: /USB Microphone/ }));
     expect(session.setDevice).toHaveBeenCalledWith('audioinput', 'mic-2');
@@ -1519,7 +1475,7 @@ describe('accounts', () => {
 
   it('offers guest join and sign in together when signed out', () => {
     renderApp();
-    expect(screen.getByText('Join as a guest')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Join a call' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Sign in to create rooms' })).toBeTruthy();
     expect(screen.queryByLabelText('Email')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Create room' })).toBeNull();
@@ -1597,7 +1553,10 @@ describe('accounts', () => {
       { code: 'ABCDEFGHJK', expiresAt: new Date(Date.now() + 3_600_000).toISOString() },
     ]);
     await openSettings('My rooms');
-    expect(await screen.findByLabelText('Room owner controls')).toBeTruthy();
+    // The room can be ended here; its admin controls are in the call only.
+    expect(await screen.findByRole('button', { name: /^End room/ })).toBeTruthy();
+    const mine = within(screen.getByRole('region', { name: 'My rooms' }));
+    expect(mine.queryByRole('button', { name: /Lock|Remove|Controls/ })).toBeNull();
   });
 
   it('shows a clear message when the room limit is reached', async () => {
@@ -1622,14 +1581,13 @@ describe('accounts', () => {
     fireEvent.click(joinButton());
     await waitFor(() => expect(session.join).toHaveBeenCalled());
     session.set({ status: 'connected', participants: [person('Olly', true), person('Gus')] });
-    await openSettings();
-    expect(screen.queryByRole('tab', { name: 'Room controls' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Show admin controls' })).toBeNull();
   });
 
   it('leaves the call and signs out', async () => {
     auth.state = SIGNED_IN;
     renderApp();
-    await openSettings('Profile');
+    await openSettings('Your account');
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     await waitFor(() => expect(auth.logout).toHaveBeenCalled());
     expect(session.leave).toHaveBeenCalled();
@@ -1656,76 +1614,17 @@ describe('owner controls', () => {
       { code: 'ABCDEFGHJK', expiresAt: new Date(Date.now() + 3_600_000).toISOString() },
     ]);
     await openSettings('My rooms');
-    await screen.findByLabelText('Room owner controls');
+    await screen.findByRole('button', { name: /^End room/ });
   }
-
-  it('lists the others (not yourself) and removes one', async () => {
-    rooms.listParticipants.mockResolvedValue([
-      { identity: 'user:11111111-1111-4111-8111-111111111111', name: 'Olly' },
-      OTHER,
-    ]);
-    await ownerInCall();
-    expect(await screen.findByText('Gus')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Remove Olly' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Gus' }));
-    await waitFor(() =>
-      expect(rooms.removeParticipant).toHaveBeenCalledWith(
-        'ABCDEFGHJK',
-        OTHER.identity,
-        'access-token',
-      ),
-    );
-  });
-
-  it('offers room controls for a room you have not joined, one row at a time', async () => {
-    auth.state = SIGNED_IN;
-    const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
-    rooms.listMyRooms.mockResolvedValue([
-      { code: 'ABCDEFGHJK', expiresAt },
-      { code: 'KJHGFEDCBA', expiresAt },
-    ]);
-    rooms.listParticipants.mockResolvedValue([OTHER]);
-    renderApp();
-    await openSettings('My rooms');
-    const first = await screen.findByRole('button', { name: /^Controls for room ABC-/ });
-    expect(first.getAttribute('aria-expanded')).toBe('false');
-    fireEvent.click(first);
-    expect(await screen.findByText('Gus')).toBeTruthy();
-    expect(first.getAttribute('aria-expanded')).toBe('true');
-    expect(first.className).toContain('gold-glass');
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Gus' }));
-    await waitFor(() =>
-      expect(rooms.removeParticipant).toHaveBeenCalledWith(
-        'ABCDEFGHJK',
-        OTHER.identity,
-        'access-token',
-      ),
-    );
-    fireEvent.click(screen.getByRole('button', { name: /^Controls for room KJH-/ }));
-    await waitFor(() => expect(first.getAttribute('aria-expanded')).toBe('false'));
-    expect(screen.getAllByLabelText('People in the room').length).toBeLessThanOrEqual(1);
-  });
-
-  it('shows an empty state when nobody is in the room yet', async () => {
-    auth.state = SIGNED_IN;
-    rooms.listMyRooms.mockResolvedValue([
-      { code: 'ABCDEFGHJK', expiresAt: new Date(Date.now() + 3_600_000).toISOString() },
-    ]);
-    rooms.listParticipants.mockResolvedValue([]);
-    renderApp();
-    await openSettings('My rooms');
-    fireEvent.click(await screen.findByRole('button', { name: /^Controls for room/ }));
-    expect(await screen.findByText('Nobody is in this room yet.')).toBeTruthy();
-  });
 
   it('asks for confirmation before ending the room, then leaves', async () => {
     await ownerInCall();
-    fireEvent.click(screen.getByRole('button', { name: 'End room' }));
+    fireEvent.click(screen.getByRole('button', { name: /^End room/ }));
     expect(rooms.endRoom).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Keep it open' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep it' }));
     expect(rooms.endRoom).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'End room' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Yes, end the room' }));
+    fireEvent.click(screen.getByRole('button', { name: /^End room/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Yes, end/ }));
     await waitFor(() => expect(rooms.endRoom).toHaveBeenCalledWith('ABCDEFGHJK', 'access-token'));
     await waitFor(() => expect(session.leave).toHaveBeenCalled());
   });
@@ -1733,8 +1632,8 @@ describe('owner controls', () => {
   it('says so when an action fails', async () => {
     rooms.endRoom.mockRejectedValueOnce(new ApiError(0, null));
     await ownerInCall();
-    fireEvent.click(screen.getByRole('button', { name: 'End room' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Yes, end the room' }));
+    fireEvent.click(screen.getByRole('button', { name: /^End room/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Yes, end/ }));
     expect((await screen.findByRole('alert')).textContent).toContain('Could not');
   });
 });
@@ -1873,7 +1772,7 @@ describe('room owner in the sidebar', () => {
       items: [{ id: 'c', kind: 'chat-closed', at: Date.UTC(2026, 0, 1, 6, 53) }],
     });
     expect(screen.getByRole('status').textContent).toContain('The owner closed the chat.');
-    expect((screen.getByLabelText('Message everyone') as HTMLTextAreaElement).disabled).toBe(true);
+    expect(screen.getByLabelText('Message everyone').getAttribute('aria-disabled')).toBe('true');
     expect((screen.getByRole('button', { name: 'Attach' }) as HTMLButtonElement).disabled).toBe(
       true,
     );
@@ -1887,9 +1786,9 @@ describe('room owner in the sidebar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
     session.chat.set({ chatClosed: true });
     expect(screen.getByText('Chat is closed for others')).toBeTruthy();
-    const box = screen.getByLabelText('Message everyone') as HTMLTextAreaElement;
-    expect(box.disabled).toBe(false);
-    fireEvent.change(box, { target: { value: 'hi' } });
+    const box = screen.getByLabelText('Message everyone');
+    expect(box.getAttribute('aria-disabled')).toBeNull();
+    writeMessage(box, 'hi');
     fireEvent.keyDown(box, { key: 'Enter' });
     expect(session.chat.send).toHaveBeenCalledWith('hi');
   });
@@ -1990,6 +1889,15 @@ describe('direct messages home', () => {
         accessToken: 'access-token',
       }),
     );
+    // It rings on this side until somebody answers, and not again when they leave.
+    vi.mocked(tone.playCalling).mockClear();
+    session.set({ status: 'connecting' });
+    expect(tone.playCalling).not.toHaveBeenCalled();
+    session.set({ status: 'connected', participants: [person('Olly', true)] });
+    expect(tone.playCalling).toHaveBeenCalledTimes(1);
+    session.set({ participants: [person('Olly', true), person('Ana')] });
+    session.set({ participants: [person('Olly', true)] });
+    expect(tone.playCalling).toHaveBeenCalledTimes(1);
     dm.stop();
   });
 
@@ -2097,5 +2005,89 @@ describe('direct messages home', () => {
       'startCamera',
     );
     dm.stop();
+  });
+});
+
+describe('browser mode', () => {
+  const connected: Partial<CallState> = {
+    status: 'connected',
+    micEnabled: true,
+    participants: [person('Rahul', true)],
+  };
+  let shortcut: ((action: 'toggleMicrophone') => void) | null = null;
+  const bridge = () => window.hostbridge.browser;
+  const toggle = () => screen.getByRole('button', { name: 'Browser' });
+
+  function setup(signedIn = true) {
+    setBridge();
+    window.hostbridge.browser.onShortcut = (listener) => {
+      shortcut = listener;
+      return () => {
+        shortcut = null;
+      };
+    };
+    if (signedIn) auth.state = SIGNED_IN;
+    renderApp();
+  }
+
+  it('has a header button that toggles it, and ends with the call', async () => {
+    setup(false);
+    await settle();
+    session.set(connected);
+    expect(toggle().getAttribute('aria-pressed')).toBe('false');
+    await act(async () => {
+      fireEvent.click(toggle());
+    });
+    expect(bridge().open).toHaveBeenCalledTimes(1);
+    expect(toggle().getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('region', { name: 'Browser' })).toBeTruthy();
+    expect(screen.queryByTestId('waiting-note')).toBeNull();
+    session.set({ status: 'disconnected', participants: [] });
+    expect(bridge().close).toHaveBeenCalledTimes(1);
+    session.set(connected);
+    expect(screen.queryByRole('region', { name: 'Browser' })).toBeNull();
+  });
+
+  it('reports your own voice source on change only, and clears it after the call', async () => {
+    setup(false);
+    await settle();
+    expect(bridge().setOwnVoice).not.toHaveBeenCalled();
+    session.set(connected);
+    session.set({ ...connected, micEnabled: false });
+    expect(vi.mocked(bridge().setOwnVoice).mock.calls).toEqual([['mic:Rahul']]);
+    session.set({ status: 'disconnected', participants: [] });
+    expect(vi.mocked(bridge().setOwnVoice).mock.calls).toEqual([['mic:Rahul'], [null]]);
+  });
+
+  it('runs a key forwarded from the website once, and not while Settings is open', async () => {
+    setup(false);
+    await settle();
+    session.set(connected);
+    act(() => shortcut?.('toggleMicrophone'));
+    expect(session.toggleMicrophone).toHaveBeenCalledTimes(1);
+    await openSettings();
+    expect(shortcut).toBeNull();
+  });
+
+  it('puts the state pill and the ways out in the title bar while the website covers the page', async () => {
+    setup(false);
+    await settle();
+    session.set(connected);
+    await act(async () => {
+      fireEvent.click(toggle());
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Full window' }));
+    });
+    const bar = screen.getByRole('button', { name: 'Close window' }).parentElement!.parentElement!;
+    expect(bar.contains(screen.getByTestId('locked-pill'))).toBe(true);
+    const exits = screen.getAllByRole('button', { name: 'Exit full window' });
+    await act(async () => {
+      fireEvent.click(exits.find((button) => bar.contains(button))!);
+    });
+    expect(screen.queryByTestId('locked-pill')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Lock view' }));
+    expect(bar.contains(screen.getByRole('button', { name: 'Unlock view' }))).toBe(true);
+    expect(bar.contains(screen.getByTestId('locked-pill'))).toBe(true);
   });
 });

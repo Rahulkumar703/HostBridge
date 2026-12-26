@@ -1,12 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  applyText,
-  pickColor,
-  EMPTY_TEXT,
-  linesToText,
-  MAX_LINES,
-  type TextState,
-} from './subtitleText';
+import { applyText, pickColor, EMPTY_TEXT, MAX_LINES, type TextState } from './subtitleText';
 import { prioritize, selectStreams } from './streamSelection';
 
 const ev = (sourceId: string, seq: number, text: string, final = false) => ({
@@ -71,14 +64,6 @@ describe('text assembly', () => {
     expect(done.lines).toHaveLength(1);
     expect(done.lines[0]?.id).toBe(partial.lines[0]?.id);
   });
-
-  it('copies plain text with names from the caller', () => {
-    const state = run([ev('mic:a', 1, '<b>hi</b>', true), ev('share:a', 1, 'boom', true)]);
-    const names: Record<string, string> = { 'mic:a': 'Ann', 'share:a': 'Ann (screen sound)' };
-    expect(linesToText(state.lines, (id) => names[id] ?? 'Guest')).toBe(
-      'Ann: <b>hi</b>\nAnn (screen sound): boom',
-    );
-  });
 });
 
 describe('stream selection', () => {
@@ -89,15 +74,8 @@ describe('stream selection', () => {
     { sourceId: 'mic:d', kind: 'mic' as const, rank: Infinity },
   ];
 
-  it('puts shared sound first, then the loudest voices, and honours the switches', () => {
-    expect(prioritize(candidates, { shareSound: true, voices: true })).toEqual([
-      'share:c',
-      'mic:b',
-      'mic:a',
-      'mic:d',
-    ]);
-    expect(prioritize(candidates, { shareSound: false, voices: true })[0]).toBe('mic:b');
-    expect(prioritize(candidates, { shareSound: true, voices: false })).toEqual(['share:c']);
+  it('puts shared sound first, then the loudest voices', () => {
+    expect(prioritize(candidates)).toEqual(['share:c', 'mic:b', 'mic:a', 'mic:d']);
   });
 
   it('caps at three and switches only when the running stream is idle', () => {

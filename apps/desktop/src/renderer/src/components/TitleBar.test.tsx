@@ -76,4 +76,14 @@ describe('title bar', () => {
     render(<TitleBar />).unmount();
     expect(unsubscribe).toHaveBeenCalledOnce();
   });
+
+  it('names the open website, and shows when subtitles go to ChatGPT', () => {
+    const { rerender } = render(<TitleBar />);
+    expect(screen.queryByTestId('website-host')).toBeNull();
+    rerender(<TitleBar site="chatgpt.com" sendingToChat />);
+    expect(screen.getByTestId('website-host').textContent).toBe('chatgpt.com');
+    expect(screen.getByRole('img', { name: 'Subtitles are sent to ChatGPT' })).toBeTruthy();
+    rerender(<TitleBar site="a.example" />);
+    expect(screen.queryByRole('img', { name: 'Subtitles are sent to ChatGPT' })).toBeNull();
+  });
 });

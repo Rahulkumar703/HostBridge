@@ -62,10 +62,46 @@ describe('DmStore', () => {
     expect(api.sync).not.toHaveBeenCalled();
   });
 
+  it('does not redraw the app when a check brings no news', async () => {
+    await started();
+    const drawn = vi.fn();
+    store.subscribe(drawn);
+    api.sync.mockImplementation(async (_t, after) => ({
+      messages: [],
+      conversations: [],
+      roomConversationIds: [],
+      cursor: after,
+      hasMore: false,
+    }));
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(api.sync).toHaveBeenCalled();
+    expect(drawn).not.toHaveBeenCalled();
+  });
+
+  it('keeps checking after signing out and in again during a slow check', async () => {
+    let answer: () => void = () => undefined;
+    await started();
+    api.sync.mockImplementationOnce(
+      (_t, after) =>
+        new Promise((resolve) => {
+          answer = () =>
+            resolve({ messages: [], conversations: [], cursor: after, hasMore: false });
+        }),
+    );
+    await vi.advanceTimersByTimeAsync(11_000);
+    store.stop();
+    await started();
+    answer();
+    await flush();
+    api.sync.mockClear();
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(api.sync).toHaveBeenCalled();
+  });
+
   it('asks only for news after the highest message it has', async () => {
     await started();
     await vi.advanceTimersByTimeAsync(3_000);
-    expect(api.sync).toHaveBeenLastCalledWith('token', '5', '0');
+    expect(api.sync).toHaveBeenLastCalledWith('token', '5', '0', undefined, undefined);
   });
 
   it('makes no request at all while hidden by default, and catches up when shown', async () => {
@@ -292,7 +328,7 @@ describe('deleting messages', () => {
     await vi.advanceTimersByTimeAsync(11_000);
     expect(store.getState().messages[CONV]?.[0]).toMatchObject({ deleted: true, text: null });
     await vi.advanceTimersByTimeAsync(11_000);
-    expect(api.sync).toHaveBeenLastCalledWith('token', '5', '0', '3');
+    expect(api.sync).toHaveBeenLastCalledWith('token', '5', '0', '3', undefined);
   });
 
   it('does not let a tombstone of an unloaded chat move the message cursor', async () => {
@@ -307,6 +343,6 @@ describe('deleting messages', () => {
     });
     await vi.advanceTimersByTimeAsync(11_000);
     await vi.advanceTimersByTimeAsync(11_000);
-    expect(api.sync).toHaveBeenLastCalledWith('token', '5', '0', '1');
+    expect(api.sync).toHaveBeenLastCalledWith('token', '5', '0', '1', undefined);
   });
 });

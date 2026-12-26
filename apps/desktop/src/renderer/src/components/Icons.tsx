@@ -49,6 +49,39 @@ export function CameraIcon({ off = false }: { off?: boolean }) {
   );
 }
 
+export function GlobeIcon() {
+  return (
+    <Svg>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18" />
+    </Svg>
+  );
+}
+
+export function ForwardIcon() {
+  return (
+    <Svg>
+      <path d="M9 6l6 6-6 6" />
+    </Svg>
+  );
+}
+
+export function ReloadIcon() {
+  return (
+    <Svg>
+      <path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5" />
+    </Svg>
+  );
+}
+
+export function HomeIcon() {
+  return (
+    <Svg>
+      <path d="M4 11l8-7 8 7M6 10v10h12V10" />
+    </Svg>
+  );
+}
+
 /** Three dots in a row (a "more actions" menu). */
 export function MoreIcon() {
   return (
@@ -165,16 +198,6 @@ export function CaptionsIcon() {
     <Svg>
       <rect x="3" y="5" width="18" height="14" rx="3" />
       <path d="M7.5 10.5h3M7.5 14h2M13.5 10.5h3M12.5 14h4" />
-    </Svg>
-  );
-}
-
-/** A four-point spark: an answer written by AI. */
-export function SparkIcon() {
-  return (
-    <Svg>
-      <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z" />
-      <path d="M19 16l.7 1.8L21.5 18.5l-1.8.7L19 21l-.7-1.8-1.8-.7 1.8-.7L19 16z" />
     </Svg>
   );
 }
@@ -350,14 +373,6 @@ export function PlusIcon() {
   );
 }
 
-export function ArrowUpIcon() {
-  return (
-    <Svg>
-      <path d="M12 19V5M6 11l6-6 6 6" />
-    </Svg>
-  );
-}
-
 export function ArrowDownIcon() {
   return (
     <Svg>
@@ -406,15 +421,6 @@ export function ComputerIcon() {
       <rect x="3" y="4" width="18" height="12" rx="2.5" />
       <path d="M8 20h8M12 16v4" />
       <path d="M9 10h6" />
-    </Svg>
-  );
-}
-
-export function KeyIcon() {
-  return (
-    <Svg>
-      <circle cx="8" cy="15" r="4" />
-      <path d="M11 12l9-9M16 7l3 3M14 9l2 2" />
     </Svg>
   );
 }
@@ -551,7 +557,17 @@ export function AlertIcon() {
   );
 }
 
-/** Two sliders: the host's room settings. */
+/** A crown: the host's own controls. */
+export function CrownIcon() {
+  return (
+    <Svg>
+      <path d="M4 17 3 7l5 4 4-6 4 6 5-4-1 10z" />
+      <path d="M5 20h14" />
+    </Svg>
+  );
+}
+
+/** Two sliders: options you can change now (call options, one video's quality). */
 export function SlidersIcon() {
   return (
     <Svg>
@@ -562,40 +578,59 @@ export function SlidersIcon() {
   );
 }
 
-/** An original four-point sparkle mark for Gemini (not the official logo). */
-export function GeminiMark() {
-  return (
-    <svg aria-hidden viewBox="0 0 24 24" className="h-6 w-6" fill="currentColor">
-      <path d="M12 2.5c.7 5.2 4.3 8.8 9.5 9.5-5.2.7-8.8 4.3-9.5 9.5-.7-5.2-4.3-8.8-9.5-9.5 5.2-.7 8.8-4.3 9.5-9.5z" />
-    </svg>
-  );
-}
-
-/** An original rounded square with a stylised g for Groq (not the official logo). */
-export function GroqMark() {
-  return (
-    <svg
-      aria-hidden
-      viewBox="0 0 24 24"
-      className="h-6 w-6"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <rect x="3" y="3" width="18" height="18" rx="5" />
-      <circle cx="11" cy="11" r="2.6" />
-      <path d="M13.6 8.4v6.1a2.6 2.6 0 0 1-4.4 1.8" />
-    </svg>
-  );
-}
-
 /** A phone handset: voice call. */
 export function PhoneIcon() {
   return (
     <Svg>
       <path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A15 15 0 0 1 3 6a2 2 0 0 1 2-2z" />
+    </Svg>
+  );
+}
+
+/** The favourites of the browser's home page: simple drawn marks, nothing is fetched. */
+export function ChatGptMark() {
+  return (
+    <svg aria-hidden viewBox="0 0 24 24" className="size-8" fill="none" stroke="#10a37f">
+      {[0, 60, 120, 180, 240, 300].map((turn) => (
+        <path
+          key={turn}
+          d="M12 3.2a3.6 3.6 0 0 1 3.6 3.6v5.4l-3.6 2.1"
+          transform={`rotate(${turn} 12 12)`}
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      ))}
+    </svg>
+  );
+}
+
+export function YouTubeMark() {
+  return (
+    <svg aria-hidden viewBox="0 0 24 24" className="size-8">
+      <rect x="1.5" y="5" width="21" height="14" rx="4" fill="#f03" />
+      <path d="M10 9l5.5 3-5.5 3z" fill="#fff" />
+    </svg>
+  );
+}
+
+export function ClaudeMark() {
+  return (
+    <svg aria-hidden viewBox="0 0 24 24" className="size-8" fill="none" stroke="#d97757">
+      <path
+        d="M12 2.5v19M2.5 12h19M5.3 5.3l13.4 13.4M18.7 5.3L5.3 18.7M8.4 3.2l7.2 17.6M20.8 8.4L3.2 15.6"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+export function BellIcon() {
+  return (
+    <Svg>
+      <path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7" />
+      <path d="M10 20a2.2 2.2 0 0 0 4 0" />
     </Svg>
   );
 }

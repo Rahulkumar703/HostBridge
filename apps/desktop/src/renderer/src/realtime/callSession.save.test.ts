@@ -40,7 +40,6 @@ function fakeRoom() {
     setMicrophoneEnabled: async () => undefined,
     setCameraEnabled: async () => undefined,
     switchDevice: async () => undefined,
-    setVideoResolution: async () => undefined,
     setShareSubscribed: () => undefined,
     onShareEnded: off,
     onChange: off,

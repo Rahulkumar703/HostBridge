@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { writeMessage } from '../messageInputTesting';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DmStore } from '../../messaging/dmStore';
 import { ANA, CONV, ME, conv, fakeApi, msg, type FakeMessagingApi } from '../../messaging/fixtures';
@@ -174,12 +175,12 @@ describe('the open conversation', () => {
   it('sends with Enter, keeps the text with Shift+Enter, and shows the message at once', async () => {
     await show();
     await openChat();
-    const box = screen.getByRole('textbox', { name: 'Message Ana' }) as HTMLTextAreaElement;
-    fireEvent.change(box, { target: { value: 'line one' } });
+    const box = screen.getByRole('textbox', { name: 'Message Ana' });
+    writeMessage(box, 'line one');
     fireEvent.keyDown(box, { key: 'Enter', shiftKey: true });
     expect(api.send).not.toHaveBeenCalled();
     fireEvent.keyDown(box, { key: 'Enter' });
-    expect(box.value).toBe('');
+    expect(box.textContent).toBe('');
     expect(screen.getByText('line one')).toBeTruthy();
     expect(screen.getByText('Sending…')).toBeTruthy();
     await flush();
@@ -192,7 +193,7 @@ describe('the open conversation', () => {
     await show();
     await openChat();
     const box = screen.getByRole('textbox', { name: 'Message Ana' });
-    fireEvent.change(box, { target: { value: 'oops' } });
+    writeMessage(box, 'oops');
     fireEvent.keyDown(box, { key: 'Enter' });
     await flush();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -205,9 +206,9 @@ describe('the open conversation', () => {
     await show();
     await openChat();
     const box = screen.getByRole('textbox', { name: 'Message Ana' });
-    fireEvent.change(box, { target: { value: 'a'.repeat(100) } });
+    writeMessage(box, 'a'.repeat(100));
     expect(screen.queryByText(/ \/ 2000/)).toBeNull();
-    fireEvent.change(box, { target: { value: 'a'.repeat(1900) } });
+    writeMessage(box, 'a'.repeat(1900));
     expect(screen.getByText('1900 / 2000')).toBeTruthy();
   });
 
@@ -255,7 +256,7 @@ describe('message bubbles', () => {
       expect(el.closest('[role="img"]')).toBeTruthy();
     }
     expect(within(log).getAllByRole('img', { name: 'Ana' })).toHaveLength(1);
-    expect(screen.getByText('theirs').parentElement?.querySelector('time')).toBeTruthy();
+    expect(screen.getByText('theirs').closest('[data-side]')?.querySelector('time')).toBeTruthy();
   });
 
   it('shows one avatar per group, on the last bubble', async () => {

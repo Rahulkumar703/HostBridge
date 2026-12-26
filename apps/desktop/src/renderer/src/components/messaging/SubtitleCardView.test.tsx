@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { HistoryEntry, SubtitleCard } from '@hostbridge/shared';
-import { buildCard, linesFromHistory } from '../../subtitles/subtitleCard';
+import type { SubtitleCard } from '@hostbridge/shared';
+import { buildCard } from '../../subtitles/subtitleCard';
 import { SubtitleCardView } from './SubtitleCardView';
 
 afterEach(cleanup);
@@ -47,44 +47,40 @@ describe('SubtitleCardView', () => {
   });
 });
 
-describe('SubtitleCardView from saved history', () => {
-  const answer = (q: string) =>
-    ({
-      t: 3000,
-      kind: 'answer',
-      who: 'Answer',
-      src: 'mic',
-      text: 'A phone book.',
-      q,
-      qt: 1000,
-    }) as const;
-  const cardOf = (entries: HistoryEntry[]) => {
-    const built = buildCard(linesFromHistory(entries, true));
+describe('SubtitleCardView with a card from an older version', () => {
+  const answered = (lines: [speaker: string, text: string][]): SubtitleCard => {
+    const built = buildCard(
+      lines.map(([speaker, text], i) => ({
+        speaker,
+        source: speaker === 'Ann' ? 'microphone' : null,
+        text,
+        at: 1000 + i,
+      })),
+    );
     if (!built) throw new Error('no card');
     return built.card;
   };
 
-  it('shows the question of your own voice (not saved as a line) inside the answer', () => {
-    render(<SubtitleCardView card={cardOf([answer('What is DNS?')])} time="10:00 AM" />);
+  it('shows the question of your own voice inside the answer', () => {
+    const card = answered([
+      ['Question', 'What is DNS?'],
+      ['Answer', 'A phone book.'],
+    ]);
+    render(<SubtitleCardView card={card} time="10:00 AM" />);
     const block = screen.getByText('Answer').closest('.answer-glass') as HTMLElement;
     expect(within(block).getByTestId('answer-question').textContent).toBe('What is DNS?');
     expect(within(block).getByText('A phone book.')).toBeTruthy();
     expect(screen.queryByText('Question')).toBeNull();
   });
 
-  it.each([
-    ['another voice', 'mic'],
-    ['computer sound', 'share'],
-  ] as const)('shows a question from %s once, as its spoken line', (_name, src) => {
-    const entries: HistoryEntry[] = [
-      { t: 1000, kind: 'line', who: 'Ann', src, text: 'What is' },
-      { t: 2000, kind: 'line', who: 'Ann', src, text: 'DNS?' },
-      answer('What is DNS?'),
-    ];
-    const card = cardOf(entries);
-    expect(card.lines.map((l) => l.speaker)).toEqual(['Ann', 'Ann', 'Answer']);
+  it('keeps the spoken lines of the question as they are', () => {
+    const card = answered([
+      ['Ann', 'What is'],
+      ['Ann', 'DNS?'],
+      ['Answer', 'A phone book.'],
+    ]);
     render(<SubtitleCardView card={card} time="10:00 AM" />);
     expect(screen.getByText('DNS?')).toBeTruthy();
-    expect(screen.queryByText('What is DNS?')).toBeNull();
+    expect(screen.queryByTestId('answer-question')).toBeNull();
   });
 });

@@ -128,7 +128,7 @@ describe('useIncomingCall', () => {
       signOut: vi.fn(),
     });
   }
-  const ON = { popup: true, notifications: true, hiddenCheck: true };
+  const ON = { popup: true, notifications: true, hiddenCheck: true, sounds: false };
   async function setup(windowShown: boolean, alerts: AlertPrefs = ON) {
     const dm = storeWithInvite();
     dm.start(ME);
@@ -163,7 +163,7 @@ describe('useIncomingCall', () => {
   it('shows no call and creates no Notification while the popup switch is off', async () => {
     const spy = vi.fn();
     vi.stubGlobal('Notification', Object.assign(spy, { permission: 'granted' }));
-    const off = { popup: false, notifications: true, hiddenCheck: true };
+    const off = { popup: false, notifications: true, hiddenCheck: true, sounds: false };
     const { result, rerender } = await setup(false, off);
     rerender();
     expect(result.current.call).toBeNull();

@@ -1,33 +1,23 @@
-import { cleanChatText, CHAT_MAX_TEXT, type HistoryEntry } from '@hostbridge/shared';
+import { cleanMultilineText, CHAT_MAX_TEXT, type HistoryEntry } from '@hostbridge/shared';
 import { linesFromHistory } from '../subtitles/subtitleCard';
 
 /**
- * Chat messages are limited to 500 characters and others drop more than 5 messages in 5 seconds
+ * Chat messages have a length limit (CHAT_MAX_TEXT) and others drop more than 5 messages in 5 seconds
  * from one sender (ADR-0015), so at most this many are sent for one saved meeting.
  */
 export const HISTORY_CHAT_MAX_MESSAGES = 4;
 
 export interface ChatHistoryText {
   messages: string[];
-  /** Items (question and answer pairs, or lines) in the meeting. */
+  /** Lines in the meeting. */
   total: number;
   /** Items that fit in the messages. */
   sent: number;
 }
 
-/** Text items: "Q: ... A: ..." for each answer when the meeting has answers, else "Who: line". */
-function items(entries: readonly HistoryEntry[], includeAnswers: boolean): string[] {
-  const answers = includeAnswers ? entries.filter((e) => e.kind === 'answer') : [];
-  if (answers.length === 0) {
-    // What was said, with the questions that were only saved inside answers (your own voice).
-    return linesFromHistory(entries, false).map((l) => `${l.speaker}: ${l.text}`);
-  }
-  const byId = new Map<number, string>();
-  for (const e of entries) if (e.kind === 'line') byId.set(e.t, e.text);
-  return answers.map((a) => {
-    const question = a.q ?? (a.qt !== undefined ? byId.get(a.qt) : undefined) ?? '';
-    return question ? `Q: ${question} A: ${a.text}` : `A: ${a.text}`;
-  });
+/** What was said, one line per item. */
+function items(entries: readonly HistoryEntry[]): string[] {
+  return linesFromHistory(entries).map((l) => `${l.speaker}: ${l.text}`);
 }
 
 /** Cuts a long text at spaces into pieces that each fit one message. */
@@ -45,22 +35,19 @@ function split(text: string): string[] {
 }
 
 /**
- * Packs a saved meeting into chat messages. Chat text has no line breaks (they are removed on
- * send), so items are joined with " | ". Stops at the message limit and says how many fit.
+ * Packs a saved meeting into chat messages, one line per item. Stops at the message limit and says
+ * how many fit.
  */
-export function buildChatMessages(
-  entries: readonly HistoryEntry[],
-  options: { includeAnswers?: boolean } = {},
-): ChatHistoryText {
-  const all = items(entries, options.includeAnswers ?? true)
-    .map((t) => cleanChatText(t))
+export function buildChatMessages(entries: readonly HistoryEntry[]): ChatHistoryText {
+  const all = items(entries)
+    .map((t) => cleanMultilineText(t))
     .filter((t) => t !== '');
   const messages: string[] = [];
   let current = '';
   let sent = 0;
   for (const item of all) {
     const pieces = split(item);
-    const joined = `${current} | ${item}`;
+    const joined = `${current}\n${item}`;
     if (current && pieces.length === 1 && joined.length <= CHAT_MAX_TEXT) {
       current = joined;
       sent++;

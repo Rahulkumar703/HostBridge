@@ -9,6 +9,7 @@ import {
   type RefObject,
 } from 'react';
 import { VIEWER_QUALITIES, VIEWER_QUALITY_LABEL, type ViewerQuality } from '@hostbridge/shared';
+import { useRegisterOverlay } from '../hooks/useOverlayOpen';
 import type { CallQuality, QualitySnapshot } from '../realtime/callQuality';
 import { subscribeStatsClock } from '../realtime/statsClock';
 import type { AttachableTrack } from '../realtime/types';
@@ -91,6 +92,7 @@ export function TileQualityMenu({
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const menuId = useId();
+  useRegisterOverlay(open);
   useEffect(() => {
     if (!open) return;
     const onDown = (event: MouseEvent) => {

@@ -59,22 +59,18 @@ describe('room switches', () => {
     expect((calls[0]?.[1].headers as Record<string, string>)['authorization']).toBe('Bearer jwt');
   });
 
-  it('reads locked and chatClosed from the participants answer, Off when absent', async () => {
+  it('reads the room with what the owner turned off, also from an older server', async () => {
+    const older = { participants: [], locked: true, chatClosed: false };
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => json({ participants: [], locked: true, chatClosed: true })),
+      vi.fn(async () => json(older)),
     );
-    await expect(api.getRoomState('ABCDEFGHJK', 't')).resolves.toEqual({
-      locked: true,
-      chatClosed: true,
-    });
+    await expect(api.getRoom('ABCDEFGHJK', 't')).resolves.toEqual(older);
+    const room = { ...older, micsOff: true, camerasOff: false };
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => json({ participants: [] })),
+      vi.fn(async () => json(room)),
     );
-    await expect(api.getRoomState('ABCDEFGHJK', 't')).resolves.toEqual({
-      locked: false,
-      chatClosed: false,
-    });
+    await expect(api.getRoom('ABCDEFGHJK', 't')).resolves.toEqual(room);
   });
 });

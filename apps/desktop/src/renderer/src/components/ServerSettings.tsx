@@ -246,7 +246,7 @@ function AddServerDialog({
   );
 }
 
-/** Settings > APIs & keys > Servers: tiles for the built-in and added servers (ADR-0021). */
+/** Settings > Server: tiles for the built-in and added servers (ADR-0021). */
 export function ServerSettings({ api }: { api: ServerApi }) {
   const [state, setState] = useState<EnvironmentState | null>(null);
   const [health, setHealth] = useState<Record<string, Health>>({});

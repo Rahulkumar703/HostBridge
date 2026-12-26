@@ -9,7 +9,7 @@ import {
   type VadLike,
   type EngineOptions,
 } from './engine';
-import { createAnswerTap } from './answer-tap';
+import { createLineTap } from './line-tap';
 import { CloudEngine, type CloudSocket, type TokenResult } from './cloud-engine';
 
 const KEYS = ['encoder', 'decoder', 'joiner', 'tokens', 'vad'] as const;
@@ -53,8 +53,8 @@ function parseInit(data: unknown): Init | null {
 
 const parentPort = process.parentPort;
 
-// Copies of final lines for answers; off until main says answering is enabled.
-const answerTap = createAnswerTap((message) => parentPort.postMessage(message));
+// Copies of final lines for pasting; off until main asks for them.
+const lineTap = createLineTap((message) => parentPort.postMessage(message));
 
 interface Active {
   push(message: unknown): boolean;
@@ -81,9 +81,12 @@ function createLocal(init: NonNullable<Init['local']>, port: MessagePortMain) {
     createVad: () => new sherpa.Vad(vadConfig, VAD_BUFFER_S),
     emit: (text) => {
       port.postMessage({ type: 'text', ...text });
-      answerTap.offer(text);
+      lineTap.offer(text);
     },
-    onListening: (e) => port.postMessage(e),
+    onListening: (e) => {
+      port.postMessage(e);
+      lineTap.listening(e);
+    },
     onDiag: (kind, count, detail) =>
       parentPort.postMessage({
         type: 'log',
@@ -122,9 +125,12 @@ function createCloud(
     getToken: requestToken,
     emit: (text) => {
       port.postMessage({ type: 'text', ...text });
-      answerTap.offer(text);
+      lineTap.offer(text);
     },
-    onListening: (e) => port.postMessage(e),
+    onListening: (e) => {
+      port.postMessage(e);
+      lineTap.listening(e);
+    },
     onUsage: (keyId, audioSeconds, billedSeconds) =>
       parentPort.postMessage({ type: 'usage', keyId, audioSeconds, billedSeconds }),
     onFailure: (keyId, failure) => parentPort.postMessage({ type: 'key-failure', keyId, failure }),
@@ -144,8 +150,8 @@ parentPort.on('message', (event) => {
     keyId?: unknown;
     enabled?: unknown;
   } | null;
-  if (data && data.type === 'answering') {
-    answerTap.setEnabled(data.enabled === true);
+  if (data && data.type === 'copy-lines') {
+    lineTap.setEnabled(data.enabled === true);
     return;
   }
   if (data && data.type === 'token' && typeof data.reqId === 'number') {

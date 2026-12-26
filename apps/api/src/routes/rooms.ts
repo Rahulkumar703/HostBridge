@@ -33,6 +33,8 @@ import type { LiveKitGateway } from '../livekit-gateway';
 import type { Logger } from '../logger';
 import { applyCamera, applyChatClosed, applyMicrophone } from '../room-controls';
 import { rateLimit, type RateRule } from '../rate-limit';
+import { publishGrant } from '../livekit-gateway';
+import { readMediaRights } from '../media-rights';
 import {
   createRoom,
   findRoomByCode,
@@ -148,7 +150,7 @@ export function roomsRoute(
   /**
    * POST /rooms/:code/token: a LiveKit token for an open, non-full room. With a valid access
    * token the person joins as their account (D-08: guests need no account and send a name).
-   * 15 minutes, room-scoped, microphone and camera, plus screen share while fewer than the maximum share, data publishing (chat) unless the owner closed the chat (SEC-09, ADR-0015). A locked room refuses everyone but the owner and people already in it (ADR-0009).
+   * 15 minutes, room-scoped, microphone and camera unless the owner turned them off (ADR-0035), plus screen share while fewer than the maximum share, data publishing (chat) unless the owner closed the chat (SEC-09, ADR-0015). A locked room refuses everyone but the owner and people already in it (ADR-0009).
    */
   route.post(
     '/rooms/:code/token',
@@ -202,6 +204,8 @@ export function roomsRoute(
       const sharingNow = (await livekit.listShareStates(room.code)).filter((s) => s.sharing);
       const shareAllowed = sharingNow.length < ROOM_MAX_SHARERS;
 
+      const rights = (await readMediaRights(db, room))(identity);
+
       await recordJoin(db, { roomId: room.id, userId, identity, displayName });
       if (userId) await saveRoom(db, userId, room);
       await audit(db, logger, {
@@ -220,22 +224,17 @@ export function roomsRoute(
         roomJoin: true,
         room: room.code,
         canSubscribe: true,
-        canPublish: true,
         // In-call chat uses the data channel (ADR-0015); receivers validate and rate limit.
         // The owner can close the chat: then only the owner may publish data.
         canPublishData: isOwner || !room.chatClosed,
-        // Microphone and camera are always granted here: when the owner turned them off for the
-        // room, people who join later get them (the switch applies to who is in the call now).
-        canPublishSources: shareAllowed
-          ? [
-              TrackSource.MICROPHONE,
-              TrackSource.CAMERA,
-              TrackSource.SCREEN_SHARE,
-              // The computer sound that goes with a share. Without it LiveKit refuses to publish
-              // it, and the whole share fails after its video was already published.
-              TrackSource.SCREEN_SHARE_AUDIO,
-            ]
-          : [TrackSource.MICROPHONE, TrackSource.CAMERA],
+        // Microphone and camera as the owner left them, also in an earlier call (ADR-0035).
+        ...publishGrant([
+          ...(rights.mic ? [TrackSource.MICROPHONE] : []),
+          ...(rights.camera ? [TrackSource.CAMERA] : []),
+          // The computer sound that goes with a share: without it LiveKit refuses to publish it,
+          // and the whole share fails after its video was already published.
+          ...(shareAllowed ? [TrackSource.SCREEN_SHARE, TrackSource.SCREEN_SHARE_AUDIO] : []),
+        ]),
       });
       c.header('Cache-Control', 'no-store');
       return c.json(
@@ -261,12 +260,18 @@ export function roomsRoute(
       const room = await ownedRoom(c.req.param('code'), c.get('userId'));
       if (!room) return c.json(notFound(), 404);
       const participants = await livekit.listParticipants(room.code);
+      const rights = await readMediaRights(db, room);
       c.header('Cache-Control', 'no-store');
       return c.json(
         participantsResponseSchema.parse({
-          participants,
+          participants: participants.map((person) => {
+            const { mic, camera } = rights(person.identity);
+            return { ...person, micOff: !mic, cameraOff: !camera };
+          }),
           locked: room.locked,
           chatClosed: room.chatClosed,
+          micsOff: room.micsOff,
+          camerasOff: room.camerasOff,
         }),
       );
     },

@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, type AriaAttributes } from 'react';
 
 type Props = {
   label: string;
@@ -8,12 +8,46 @@ type Props = {
   disabled?: boolean;
 };
 
-/** Switch with a label and a one-line description. State is shown by words (On/Off) and knob position. */
+type SwitchProps = Pick<Props, 'checked' | 'onChange' | 'disabled'> &
+  Pick<AriaAttributes, 'aria-label' | 'aria-labelledby' | 'aria-describedby'>;
+
+/** The switch itself: On/Off in words, knob position and colour. Give it a name with an aria prop. */
+export function Switch({ checked, onChange, disabled = false, ...aria }: SwitchProps) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      {...aria}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className="flex shrink-0 items-center gap-2 rounded-full text-sm font-semibold focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40"
+    >
+      <span className={checked ? 'text-fg' : 'text-muted'}>{checked ? 'On' : 'Off'}</span>
+      <span
+        aria-hidden="true"
+        className={`flex h-7 w-12 items-center rounded-full border p-0.5 transition-colors ${
+          checked
+            ? 'border-(--accent-glass-border) bg-(image:--accent-glass) shadow-(--shadow-accent-glass)'
+            : 'border-(--glass-border) bg-white/5 shadow-(--shadow-glass-rim)'
+        }`}
+      >
+        <span
+          className={`size-5 rounded-full shadow-raised transition-transform ${
+            checked ? 'translate-x-5 bg-accent-ink' : 'translate-x-0 bg-fg'
+          }`}
+        />
+      </span>
+    </button>
+  );
+}
+
+/** Switch with a label and a one-line description. */
 export function Toggle({ label, description, checked, onChange, disabled = false }: Props) {
   const labelId = useId();
   const descId = useId();
   return (
-    <div className="flex items-center justify-between gap-4 py-2">
+    <div className="flex items-center justify-between gap-4 py-3 short:py-2">
       <div className="min-w-0">
         <div id={labelId} className="font-medium">
           {label}
@@ -24,28 +58,13 @@ export function Toggle({ label, description, checked, onChange, disabled = false
           </div>
         ) : null}
       </div>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        aria-labelledby={labelId}
-        aria-describedby={description ? descId : undefined}
+      <Switch
+        checked={checked}
         disabled={disabled}
-        onClick={() => onChange(!checked)}
-        className={`inline-flex shrink-0 items-center gap-2 rounded-full border px-1 py-1 pr-3 text-sm font-semibold disabled:opacity-40 ${
-          checked
-            ? 'border-(--accent-glass-border) bg-(image:--accent-glass) text-accent-ink shadow-(--shadow-accent-glass)'
-            : 'border-(--glass-border) bg-white/5 text-muted shadow-(--shadow-glass-rim)'
-        }`}
-      >
-        <span
-          aria-hidden="true"
-          className={`h-5 w-5 rounded-full bg-fg transition-transform ${
-            checked ? 'translate-x-0' : 'translate-x-0 ring-2 ring-inset ring-line'
-          }`}
-        />
-        <span>{checked ? 'On' : 'Off'}</span>
-      </button>
+        onChange={onChange}
+        aria-labelledby={labelId}
+        {...(description ? { 'aria-describedby': descId } : {})}
+      />
     </div>
   );
 }

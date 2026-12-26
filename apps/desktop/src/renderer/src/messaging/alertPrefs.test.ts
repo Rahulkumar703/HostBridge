@@ -15,17 +15,27 @@ afterEach(() => {
 
 describe('alert prefs (renderer)', () => {
   it('start with the popup on and the rest off', () => {
-    expect(getAlerts()).toEqual({ popup: true, notifications: false, hiddenCheck: false });
+    expect(getAlerts()).toEqual({
+      popup: true,
+      notifications: false,
+      hiddenCheck: false,
+      sounds: false,
+    });
     expect(normalizeAlerts(undefined)).toEqual(getAlerts());
   });
 
   it('keep a saved popup-off choice and turn the dependent switches off with it', async () => {
-    const saved = { popup: false, notifications: true, hiddenCheck: true };
+    const saved = { popup: false, notifications: true, hiddenCheck: true, sounds: false };
     vi.stubGlobal('hostbridge', { getAlertPrefs: vi.fn(async () => saved) });
     const listener = vi.fn();
     subscribeAlerts(listener);
     await vi.waitFor(() => expect(listener).toHaveBeenCalled());
-    expect(getAlerts()).toEqual({ popup: false, notifications: false, hiddenCheck: false });
+    expect(getAlerts()).toEqual({
+      popup: false,
+      notifications: false,
+      hiddenCheck: false,
+      sounds: false,
+    });
   });
 
   it('saves a change through the bridge', async () => {
@@ -36,6 +46,7 @@ describe('alert prefs (renderer)', () => {
       popup: false,
       notifications: false,
       hiddenCheck: false,
+      sounds: false,
     });
   });
 });

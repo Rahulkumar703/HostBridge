@@ -2,7 +2,6 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 import type { HistoryEntry, HistorySessionSummary } from '@hostbridge/shared';
 import type { DmStoreApi } from '../messaging/dmStore';
 import { Dialog } from './ui/Dialog';
-import { IncludeAnswersToggle } from './IncludeAnswersToggle';
 import {
   ChatTargetPicker,
   sendSummary,
@@ -26,7 +25,7 @@ export type ShareApi = MeetingPreviewApi;
 
 /**
  * Share one saved meeting to any chats (ADR-0026, ADR-0015): pick existing chats or people found
- * by search, optionally leave the answers out, and send the same short messages as "send to chat".
+ * by search, and send the same short messages as "send to chat" (only what was said).
  */
 export function ShareSubtitlesDialog({
   code,
@@ -49,7 +48,6 @@ export function ShareSubtitlesDialog({
 }) {
   const [entries, setEntries] = useState<HistoryEntry[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [includeAnswers, setIncludeAnswers] = useState(false);
   const [picked, setPicked] = useState<Map<string, Target>>(new Map());
   const [running, setRunning] = useState(false);
   const [status, setStatus] = useState('');
@@ -67,17 +65,10 @@ export function ShareSubtitlesDialog({
   }, [api, code, meeting.session]);
 
   const sender = useSubtitleSender();
-  const card = useMemo(
-    () => buildCard(linesFromHistory(entries ?? [], includeAnswers))?.card ?? null,
-    [entries, includeAnswers],
-  );
-  const text = useMemo(
-    () => buildChatMessages(entries ?? [], { includeAnswers }),
-    [entries, includeAnswers],
-  );
+  const card = useMemo(() => buildCard(linesFromHistory(entries ?? []))?.card ?? null, [entries]);
+  const text = useMemo(() => buildChatMessages(entries ?? []), [entries]);
 
   const count = picked.size;
-  const hasAnswers = meeting.answers > 0;
   const nothing = entries !== null && text.messages.length === 0;
 
   async function send() {
@@ -153,13 +144,6 @@ export function ShareSubtitlesDialog({
           <p role="alert" className="alert-glass alert-glass-warn p-3 text-sm">
             Could not load {meetingLabel(meeting.start)}. Close this and try again.
           </p>
-        )}
-        {hasAnswers && (
-          <IncludeAnswersToggle
-            checked={includeAnswers}
-            onChange={setIncludeAnswers}
-            disabled={running}
-          />
         )}
         {entries !== null && (
           <p className="text-xs text-muted">

@@ -1,0 +1,1 @@
+CREATE INDEX "dm_messages_call_room_idx" ON "dm_messages" USING btree ("room_code") WHERE "dm_messages"."kind" = 'call_invite';

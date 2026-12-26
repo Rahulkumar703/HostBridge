@@ -15,12 +15,12 @@ import { APP_LINK_SCHEME, IPC } from '@hostbridge/shared';
 import { registerAppProtocol, registerAppScheme } from './app-protocol';
 import { loadRuntimeConfig } from './config';
 import { ENVIRONMENT_FILE_NAME, loadEnvironmentStoreSync } from './environment-store';
+import { sessionFileName } from './environments';
 import { registerEnvironmentIpc } from './environment-ipc';
 import { registerIpcHandlers } from './ipc';
 import { registerAlertIpc } from './alert-ipc';
 import { createAlertPrefsService } from './alert-prefs';
 import { registerSubtitleIpc } from './subtitles/ipc';
-import { registerAnswersIpc } from './answers/ipc';
 import { createHistoryService, historyDir, registerHistoryIpc } from './history/ipc';
 import { createKeymapService } from './keymap-service';
 import { loadKeymap, saveKeymap } from './keymap-store';
@@ -30,11 +30,13 @@ import {
   createWindowSettingsSink,
   loadAlertPrefs,
   loadAlwaysOnTop,
+  loadBrowserPrefs,
   loadCaptureHidden,
   loadKeyEnabled,
   loadOpacity,
   saveKeyEnabled,
 } from './window-settings-store';
+import { createBrowserMode } from './browser/mode';
 import { createCaptureVisibility } from './capture-visibility';
 import { createKeyEnabledService } from './key-enabled-service';
 import { applySecurity } from './security';
@@ -154,7 +156,13 @@ if (!app.requestSingleInstanceLock()) {
     const alerts = createAlertPrefsService(await loadAlertPrefs(settingsFile), (prefs) =>
       windowSettings.saveAlertPrefs(prefs),
     );
-    applySecurity(config, alerts.notificationsAllowed);
+    const browserMode = createBrowserMode(log); // nothing is created until it is first opened
+    applySecurity(
+      config,
+      alerts.notificationsAllowed,
+      browserMode.security,
+      (contents) => contents === null || contents === mainWindow?.webContents,
+    );
     const savedKeyEnabled = await loadKeyEnabled(settingsFile);
     const savedCaptureHidden = await loadCaptureHidden(settingsFile);
     const savedAlwaysOnTop = await loadAlwaysOnTop(settingsFile);
@@ -207,6 +215,8 @@ if (!app.requestSingleInstanceLock()) {
       {
         onToggleCaptureVisibility: () => void captureVisibility.toggle(),
         onPauseOnTopForScreenshot: () => pauseForScreenshot(),
+        onBrowserScroll: (direction) => browserMode.scroll(direction),
+        onBrowserSendScreen: () => browserMode.sendScreen(),
         enabled: savedKeyEnabled,
       },
     );
@@ -308,7 +318,10 @@ if (!app.requestSingleInstanceLock()) {
     registerIpcHandlers(
       win,
       config,
-      createSecureStore(join(app.getPath('userData'), 'session.bin'), safeStorage),
+      createSecureStore(
+        join(app.getPath('userData'), sessionFileName(config.selection.serverId)),
+        safeStorage,
+      ),
       keymap,
       windowSettings,
       appLinks,
@@ -319,6 +332,14 @@ if (!app.requestSingleInstanceLock()) {
       keyEnabled,
       history,
     ); // before the UI loads, so its first call has a handler
+    browserMode.attach({
+      win,
+      captureVisibility,
+      prefs: await loadBrowserPrefs(settingsFile),
+      savePrefs: (prefs) => windowSettings.saveBrowserPrefs(prefs),
+      getKeymap: () => keymap.get(),
+      getKeyEnabled: () => keyEnabled.get(),
+    });
     // If the page process dies, load the join screen again once; if it keeps dying, say so (a call is lost).
     const crashRecovery = createCrashRecovery({
       reload: () => {
@@ -376,10 +397,11 @@ if (!app.requestSingleInstanceLock()) {
     app.on('will-quit', updater.stop);
     // Local subtitles (ADR-0016): nothing runs until the user switches them on.
     const subtitles = registerSubtitleIpc(win, log, settingsFile);
+    browserMode.connect(subtitles); // lines are copied only while pasting is on
     win.webContents.on('did-start-loading', () => subtitles.stop()); // a reload drops the audio port
     registerAlertIpc(win, alerts);
-    registerHistoryIpc(win, log, history, settingsFile); // saves nothing unless the owner turned it on
-    registerAnswersIpc(win, log, subtitles); // nothing runs unless the user turned answers on
+    // History saves nothing unless the owner turned it on.
+    registerHistoryIpc(win, log, history, settingsFile);
     // The page decodes video only while the window is really visible (hide() keeps the page "visible").
     const sendVisibility = (): void => {
       if (win.isDestroyed()) return;

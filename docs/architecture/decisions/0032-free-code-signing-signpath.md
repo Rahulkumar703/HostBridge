@@ -48,8 +48,8 @@ Sign the desktop installer for free through SignPath Foundation:
 7. **Required project pages:** a "Code signing policy" section in `README.md` and in each release
    text, with the wording SignPath asks for, the team roles (authors, reviewers, approvers: you)
    and a privacy statement. The privacy statement says which data leaves the PC and when: the API
-   and LiveKit server you choose; Gemini, Groq and AssemblyAI only when you add a key and switch
-   them on (each already has a switch).
+   and LiveKit server you choose; AssemblyAI only when you add a key and choose cloud
+   subtitles; ChatGPT only when you switch it on. (Gemini and Groq were removed, ADR-0034.)
 
 **Who does what.** You: pick the license (MIT recommended), create the SignPath account and apply
 (Claude does not create accounts), turn on two-factor login on GitHub and SignPath, approve each

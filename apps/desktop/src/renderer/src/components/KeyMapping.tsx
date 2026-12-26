@@ -1,58 +1,71 @@
 import { useEffect, useState } from 'react';
-import { CheckIcon, CloseIcon, PencilIcon } from './Icons';
+import { IconButton } from './IconButton';
+import { PencilIcon } from './Icons';
+import { SettingsGroup } from './settings/SettingsGroup';
+import { Switch } from './ui/Toggle';
 import {
   acceleratorFromKeyEvent,
   DEFAULT_KEYMAP,
   formatAccelerator,
-  KEYMAP_ACTIONS,
   type KeyEnabled,
   type Keymap,
   type KeymapAction,
   type SetShortcutResult,
 } from '@hostbridge/shared';
 
-const LABELS: Record<KeymapAction, { name: string; hint: string }> = {
-  toggleWindow: { name: 'Hide or show the window', hint: 'Works from any app.' },
-  toggleMicrophone: { name: 'Microphone on or off', hint: 'While in a call.' },
-  toggleCamera: { name: 'Camera on or off', hint: 'While in a call.' },
-  toggleLock: { name: 'Lock or unlock the view', hint: 'While in a call.' },
-  answerLatest: {
-    name: 'Answer the newest line',
-    hint: 'Answers the latest line from others. While in a call with answers on.',
+const LABELS: Record<KeymapAction, { name: string; hint?: string }> = {
+  toggleMicrophone: { name: 'Microphone on or off' },
+  toggleCamera: { name: 'Camera on or off' },
+  toggleSubtitles: { name: 'Subtitles on or off' },
+  toggleLock: { name: 'Lock or unlock the view' },
+  browserScrollUp: { name: 'Scroll up in the browser' },
+  browserScrollDown: { name: 'Scroll down in the browser' },
+  browserSendScreen: {
+    name: 'Send a screenshot to ChatGPT',
+    hint: 'The screen your mouse is on, without HostBridge. ChatGPT must be open in the browser.',
   },
-  toggleSubtitles: { name: 'Subtitles on or off', hint: 'While in a call.' },
-  previousQuestion: {
-    name: 'Previous question and answer',
-    hint: 'Scrolls the subtitle list up to the question before. While in a call with subtitles on.',
-  },
-  nextQuestion: {
-    name: 'Next question and answer',
-    hint: 'Scrolls the subtitle list down to the next question. While in a call with subtitles on.',
-  },
-  moveToCorner: { name: 'Move to the next corner', hint: 'Works from any app.' },
-  cycleSize: { name: 'Switch window size', hint: 'Small, medium, large. Works from any app.' },
-  nudgeLeft: { name: 'Move window left', hint: 'Works from any app.' },
-  nudgeRight: { name: 'Move window right', hint: 'Works from any app.' },
-  nudgeUp: { name: 'Move window up', hint: 'Works from any app.' },
-  nudgeDown: { name: 'Move window down', hint: 'Works from any app.' },
-  opacityUp: { name: 'Window more solid', hint: 'Steps of 10%. Works from any app.' },
+  toggleWindow: { name: 'Hide or show the window' },
+  moveToCorner: { name: 'Move to the next corner' },
+  cycleSize: { name: 'Switch window size', hint: 'Small, medium, large.' },
+  nudgeLeft: { name: 'Move window left' },
+  nudgeRight: { name: 'Move window right' },
+  nudgeUp: { name: 'Move window up' },
+  nudgeDown: { name: 'Move window down' },
+  opacityUp: { name: 'Window more solid', hint: 'Steps of 10%.' },
+  opacityDown: { name: 'Window more transparent', hint: 'Steps of 10%, down to 30%.' },
   toggleClickThrough: {
     name: 'Click through the window on or off',
-    hint: 'Mouse clicks pass to the window behind. Works from any app.',
+    hint: 'Mouse clicks pass to the window behind.',
   },
-  toggleCaptureVisibility: {
-    name: 'Show or hide this window in screen share',
-    hint: 'Works from any app.',
-  },
+  toggleCaptureVisibility: { name: 'Show or hide this window in screen share' },
   pauseOnTopForScreenshot: {
     name: 'Screenshot over this window',
-    hint: 'Lets you screenshot over HostBridge: lowers it for 30 seconds. Press again to restore. Works from any app.',
-  },
-  opacityDown: {
-    name: 'Window more transparent',
-    hint: 'Steps of 10%, down to 30%. Works from any app.',
+    hint: 'Lets you screenshot over HostBridge: lowers it for 30 seconds. Press again to restore.',
   },
 };
+
+/** The most used first: the call keys, the browser keys, then the window keys (in the order of LABELS). */
+const IN_CALL: readonly KeymapAction[] = [
+  'toggleMicrophone',
+  'toggleCamera',
+  'toggleSubtitles',
+  'toggleLock',
+];
+const IN_BROWSER: readonly KeymapAction[] = [
+  'browserScrollUp',
+  'browserScrollDown',
+  'browserSendScreen',
+];
+const GROUPS = [
+  { title: 'In a call', actions: IN_CALL },
+  { title: 'Browser (works from any app)', actions: IN_BROWSER },
+  {
+    title: 'Window (works from any app)',
+    actions: (Object.keys(LABELS) as KeymapAction[]).filter(
+      (action) => !IN_CALL.includes(action) && !IN_BROWSER.includes(action),
+    ),
+  },
+];
 
 const PROBLEMS: Record<'invalid' | 'duplicate' | 'unavailable', string> = {
   invalid: 'That key is not allowed. Use Ctrl or Alt with a letter, number or symbol.',
@@ -140,71 +153,60 @@ export function KeyMapping({
   }, [capturing]);
 
   return (
-    <section aria-label="Key mapping" className="grid gap-4">
-      <p className="text-sm text-muted">
-        Press Change, then the keys you want. Use Ctrl or Alt with a letter, number or symbol.
+    <>
+      <p className="px-1 text-sm text-muted">
+        Press the pencil, then the keys you want: Ctrl or Alt with a letter, number or symbol.
       </p>
       {problem && (
         <p role="alert" className="alert-glass p-3 text-sm">
           {problem}
         </p>
       )}
-      <ul className="grid gap-3">
-        {KEYMAP_ACTIONS.map((action) => (
-          <li
-            key={action}
-            className="flex flex-wrap items-center justify-between gap-3 row-glass rounded-field p-4"
-          >
-            <div className={enabled[action] ? '' : 'opacity-60'}>
-              <p className="font-medium">{LABELS[action].name}</p>
-              <p className="text-sm text-muted">{LABELS[action].hint}</p>
-            </div>
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                role="switch"
-                aria-checked={enabled[action]}
-                aria-label={LABELS[action].name}
-                onClick={() => void toggle(action)}
-                className="btn-secondary-glass btn-sm"
-              >
-                {enabled[action] ? <CheckIcon /> : <CloseIcon />}
-                {enabled[action] ? 'On' : 'Off'}
-              </button>
-              {capturing === action ? (
-                <span className="text-accent">Press the new keys… (Esc to cancel)</span>
-              ) : (
-                <span className={enabled[action] ? '' : 'opacity-60'}>
-                  <Keys accelerator={keymap[action]} />
-                </span>
-              )}
-              <button
-                type="button"
-                onClick={() => setCapturing(capturing === action ? null : action)}
-                aria-label={`Change key for ${LABELS[action].name}`}
-                className="btn-secondary-glass btn-sm"
-              >
-                <PencilIcon />
-                Change
-              </button>
-              {keymap[action] !== DEFAULT_KEYMAP[action] && (
-                <button
-                  type="button"
-                  onClick={() => void apply(action, null)}
-                  aria-label={`Reset key for ${LABELS[action].name}`}
-                  className="text-sm text-muted hover:text-fg"
+      {GROUPS.map((group) => (
+        <SettingsGroup key={group.title} title={group.title}>
+          {group.actions.map((action) => (
+            <div
+              key={action}
+              className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2 py-2.5 short:py-1.5"
+            >
+              <div className={`min-w-40 flex-1 ${enabled[action] ? '' : 'opacity-60'}`}>
+                <p className="font-medium">{LABELS[action].name}</p>
+                {LABELS[action].hint && <p className="text-sm text-muted">{LABELS[action].hint}</p>}
+              </div>
+              <div className="flex items-center gap-2">
+                {keymap[action] !== DEFAULT_KEYMAP[action] && (
+                  <button
+                    type="button"
+                    onClick={() => void apply(action, null)}
+                    aria-label={`Reset key for ${LABELS[action].name}`}
+                    className="text-sm text-muted hover:text-fg"
+                  >
+                    Reset
+                  </button>
+                )}
+                {capturing === action ? (
+                  <span className="text-sm text-accent">Press the new keys… (Esc to cancel)</span>
+                ) : (
+                  <span className={enabled[action] ? '' : 'opacity-60'}>
+                    <Keys accelerator={keymap[action]} />
+                  </span>
+                )}
+                <IconButton
+                  label={`Change key for ${LABELS[action].name}`}
+                  onClick={() => setCapturing(capturing === action ? null : action)}
                 >
-                  Reset
-                </button>
-              )}
+                  <PencilIcon />
+                </IconButton>
+              </div>
+              <Switch
+                aria-label={LABELS[action].name}
+                checked={enabled[action]}
+                onChange={() => void toggle(action)}
+              />
             </div>
-          </li>
-        ))}
-        <li className="flex flex-wrap items-center justify-between gap-3 row-glass rounded-field p-4 text-muted">
-          <span>Leave full window, close a dialog or list</span>
-          <kbd className="kbd-glass">Esc</kbd>
-        </li>
-      </ul>
-    </section>
+          ))}
+        </SettingsGroup>
+      ))}
+    </>
   );
 }

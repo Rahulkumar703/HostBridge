@@ -57,6 +57,10 @@ test.describe('screen share between two app instances', () => {
     // Guest: the first share is auto-watched by design (callSession.ts autoWatched). Stop watching
     // to get the offer: text and a Watch button, and no share video until Watch is pressed.
     await expect(b.page.getByLabel('Screen share of Alice')).toBeVisible({ timeout: 20_000 });
+    // Move first, like a person: the call bar comes back and the layout settles before the press.
+    await b.page.getByLabel('Screen share of Alice').hover();
+    await expect(b.page.getByRole('toolbar', { name: 'Call controls' })).toBeVisible();
+    await b.page.waitForTimeout(500);
     await b.page.getByRole('button', { name: 'Stop watching' }).click();
     await expect(b.page.getByRole('button', { name: "Watch Alice's screen" })).toBeVisible({
       timeout: 15_000,

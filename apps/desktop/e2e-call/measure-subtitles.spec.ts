@@ -95,46 +95,15 @@ test('1:1 audio call, subtitles off then on, real speech from the peer', async (
     await wait(3000);
     await measure(a.app, '1:1 audio, subtitles OFF (budget 300 MB, 5%)', 30);
 
-    await a.page.getByRole('button', { name: 'Subtitle sources' }).click();
-    await a.page.getByRole('switch', { name: "People's voices" }).click();
-    await a.page.keyboard.press('Escape');
     await a.page.getByRole('button', { name: 'Turn subtitles on' }).click();
-    const bar = a.page.getByRole('region', { name: 'Subtitles' });
-    await expect(bar).toBeVisible();
+    const captions = a.page.getByRole('group', { name: 'Captions' });
     const t0 = Date.now();
-    const firstLine = bar.locator('li').first();
-    await expect(firstLine).toBeVisible({ timeout: 120_000 });
+    await expect(captions).toBeVisible({ timeout: 120_000 });
+    await expect(captions).not.toContainText(/subtitle/i, { timeout: 120_000 });
     console.log('MEASURE-FIRST-TEXT-SECONDS ' + (Date.now() - t0) / 1000);
-    console.log('MEASURE-TEXT ' + JSON.stringify(await bar.locator('li p').allInnerTexts()));
+    console.log('MEASURE-TEXT ' + JSON.stringify(await captions.innerText()));
     await measure(a.app, '1:1 audio, subtitles ON, peer speaking looped wav', 40);
-    console.log('MEASURE-TEXT-AFTER ' + JSON.stringify(await bar.locator('li p').allInnerTexts()));
-
-    // Probe the copy channel directly: lengths 64 and 65 (copyTextSchema limit).
-    for (const n of [64, 65]) {
-      const outcome = await a.page.evaluate(
-        (len) =>
-          (window as unknown as { hostbridge: { copyText(t: string): Promise<void> } }).hostbridge
-            .copyText('x'.repeat(len))
-            .then(
-              () => 'ok',
-              () => 'rejected',
-            ),
-        n,
-      );
-      console.log(`MEASURE-COPY-PROBE length ${n}: ${outcome}`);
-    }
-    await a.app.evaluate(({ clipboard }) => clipboard.writeText('SENTINEL'));
-    await bar
-      .getByRole('button', { name: /^Copy line from/ })
-      .first()
-      .click();
-    await expect
-      .poll(() => a.app.evaluate(({ clipboard }) => clipboard.readText()))
-      .toContain('Bob');
-    console.log(
-      'MEASURE-CLIPBOARD ' +
-        JSON.stringify(await a.app.evaluate(({ clipboard }) => clipboard.readText())),
-    );
+    console.log('MEASURE-TEXT-AFTER ' + JSON.stringify(await captions.innerText()));
   } finally {
     await Promise.allSettled([a.app.close(), b.app.close()]);
   }

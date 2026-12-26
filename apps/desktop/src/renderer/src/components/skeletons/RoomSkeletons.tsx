@@ -63,7 +63,7 @@ export function MeetingListSkeleton({ label }: { label: string }) {
   );
 }
 
-/** One meeting open in the dialog: avatar circle plus text lines, and an answer card. */
+/** One meeting open in the dialog: avatar circle plus text lines. */
 export function MeetingLinesSkeleton({ label }: { label: string }) {
   return (
     <Status label={label} className="grid gap-2">
@@ -74,28 +74,6 @@ export function MeetingLinesSkeleton({ label }: { label: string }) {
             <Slab className="h-3 w-24 !rounded-full" />
             <Slab className={`h-4 ${w} !rounded-full`} />
           </div>
-        </div>
-      ))}
-      <div className="answer-glass grid gap-1.5 px-3 py-2">
-        <Slab className="h-3 w-28 !rounded-full" />
-        <Slab className="h-5 w-full !rounded-full" />
-        <Slab className="h-5 w-2/3 !rounded-full" />
-      </div>
-    </Status>
-  );
-}
-
-/** People in a room: initial circle, name and a round remove button. */
-export function PeopleRowsSkeleton({ label }: { label: string }) {
-  return (
-    <Status label={label} className="grid gap-1.5">
-      {['w-28', 'w-20'].map((w, i) => (
-        <div key={i} className="flex items-center gap-2">
-          <Slab className="size-7 shrink-0 !rounded-full" />
-          <div className="flex-1">
-            <Slab className={`h-4 ${w} !rounded-full`} />
-          </div>
-          <Slab className="size-8 shrink-0 !rounded-full" />
         </div>
       ))}
     </Status>

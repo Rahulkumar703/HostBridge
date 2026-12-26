@@ -7,13 +7,16 @@ vi.mock('./screen-share-limit', () => ({
   withPermissionsLock: (_db: unknown, _code: string, run: () => Promise<void>) => run(),
 }));
 
+// Saving needs Postgres too: covered by routes/rooms.int.test.ts.
+vi.mock('./media-rights', () => ({ saveMediaRight: vi.fn(), readMediaRights: vi.fn() }));
+
 const { applyCamera, applyMicrophone } = await import('./room-controls');
 
 const OWNER = '11111111-1111-1111-1111-111111111111';
 const ownerId = `user:${OWNER}`;
 const guestA = 'guest:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const guestB = 'guest:bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
-const room = { code: 'ABCD-EFGH', ownerId: OWNER };
+const room = { id: 'room-1', code: 'ABCD-EFGH', ownerId: OWNER };
 
 function setup() {
   const livekit = new FakeLiveKit();

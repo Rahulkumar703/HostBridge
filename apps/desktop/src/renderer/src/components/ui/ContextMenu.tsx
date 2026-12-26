@@ -7,6 +7,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from 'react';
+import { useRegisterOverlay } from '../../hooks/useOverlayOpen';
 import { MoreIcon } from '../Icons';
 
 export interface MenuItem {
@@ -153,6 +154,7 @@ export function ContextMenuHost({
   const host = useRef<HTMLDivElement>(null);
   const more = useRef<HTMLButtonElement>(null);
   const menuId = useId();
+  useRegisterOverlay(open);
 
   function show() {
     const row = host.current?.getBoundingClientRect();

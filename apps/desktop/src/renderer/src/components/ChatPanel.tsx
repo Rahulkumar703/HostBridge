@@ -4,11 +4,11 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
-  useState,
   useSyncExternalStore,
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
+import { CHAT_MAX_TEXT } from '@hostbridge/shared';
 import { HistoryCodeContext } from '../hooks/historyCodeContext';
 import type { ChatItem } from '../realtime/types';
 import { formatClockIST } from '../realtime/meetingTime';
@@ -22,11 +22,13 @@ import { CopyIcon, SendIcon, SmileIcon } from './Icons';
 import { ContextMenuHost } from './ui/ContextMenu';
 import { cardCopyText } from '../subtitles/subtitleCard';
 import { SavedSubtitlesPicker, type SavedSubtitlesApi } from './SavedSubtitlesPicker';
+import { Markdown } from './Markdown';
+import { MessageInput } from './MessageInput';
+import { useComposer } from './useComposer';
 import { SubtitleCardView } from './messaging/SubtitleCardView';
 
-export const MAX_CHAT_LENGTH = 500;
-/** The counter appears when this many characters are left or fewer. */
-const COUNTER_FROM = 450;
+/** The counter appears from this many characters on. */
+const COUNTER_FROM = CHAT_MAX_TEXT - 200;
 /** Closer than this to the bottom (pixels) counts as "reading the newest message". */
 const STICK_PX = 24;
 
@@ -124,16 +126,16 @@ function Row({ item, ownerIdentity }: { item: ChatItem; ownerIdentity: string | 
         <time dateTime={new Date(item.at).toISOString()}>{formatClockIST(item.at)}</time>
       </span>
       <CopyMenu local={item.isLocal} text={item.text} who={item.isLocal ? 'you' : item.senderName}>
-        <p
+        <div
           data-emoji-only={look.count > 0 ? look.count : undefined}
-          className={`max-w-full rounded-field border px-3 py-1.5 break-words whitespace-pre-wrap ${
+          className={`max-w-full rounded-field border px-3 py-1.5 break-words ${
             look.count > 0
               ? `border-transparent ${look.sizeClass}`
               : `text-sm ${item.isLocal ? 'gold-glass text-accent-ink' : 'row-glass'}`
           } ${item.failed ? 'border-danger/60' : ''}`}
         >
-          {item.text}
-        </p>
+          {look.count > 0 ? item.text : <Markdown text={item.text} chat />}
+        </div>
       </CopyMenu>
       {item.failed && <span className="px-1 text-xs text-danger">Not sent</span>}
     </li>
@@ -166,9 +168,8 @@ function ChatPanelImpl({
     chat.subscribe,
     chat.getSnapshot,
   );
-  const [text, setText] = useState('');
+  const { text, setText, ref: input, insert, tooLong, input: box } = useComposer(CHAT_MAX_TEXT);
   const blocked = chatClosed && !isOwner;
-  const input = useRef<HTMLTextAreaElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const stick = useRef(true);
 
@@ -180,7 +181,7 @@ function ChatPanelImpl({
 
   useEffect(() => {
     if (!blocked) input.current?.focus();
-  }, [blocked]);
+  }, [blocked, input]);
 
   // Follow the newest message unless the reader scrolled up.
   useLayoutEffect(() => {
@@ -201,24 +202,11 @@ function ChatPanelImpl({
     chat.send(value).catch(() => undefined); // a failure shows on the message as "Not sent"
   }
 
-  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       send();
     }
-  }
-
-  function insert(emoji: string) {
-    const el = input.current;
-    const start = el?.selectionStart ?? text.length;
-    const end = el?.selectionEnd ?? text.length;
-    const next = (text.slice(0, start) + emoji + text.slice(end)).slice(0, MAX_CHAT_LENGTH);
-    setText(next);
-    const caret = Math.min(start + emoji.length, next.length);
-    requestAnimationFrame(() => {
-      el?.focus();
-      el?.setSelectionRange(caret, caret);
-    });
   }
 
   return (
@@ -287,16 +275,12 @@ function ChatPanelImpl({
                 },
               ]}
             />
-            <textarea
-              ref={input}
-              value={text}
-              onChange={(event) => setText(event.target.value.slice(0, MAX_CHAT_LENGTH))}
+            <MessageInput
+              {...box}
               onKeyDown={onKeyDown}
-              maxLength={MAX_CHAT_LENGTH}
-              rows={1}
               aria-label="Message everyone"
               disabled={blocked}
-              placeholder="Message everyone"
+              placeholder="Message"
               className={COMPOSER_INPUT}
             />
             <>
@@ -314,9 +298,10 @@ function ChatPanelImpl({
           </div>
           {text.length >= COUNTER_FROM && (
             <p
-              className={`text-right text-xs ${text.length >= MAX_CHAT_LENGTH ? 'text-warn' : 'text-muted'}`}
+              className={`text-right text-xs ${text.length >= CHAT_MAX_TEXT ? 'text-warn' : 'text-muted'}`}
             >
-              {text.length}/{MAX_CHAT_LENGTH}
+              {tooLong && <span role="status">The end of the pasted text did not fit. </span>}
+              {text.length}/{CHAT_MAX_TEXT}
             </p>
           )}
         </div>

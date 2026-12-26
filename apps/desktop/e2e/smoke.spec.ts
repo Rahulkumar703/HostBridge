@@ -39,9 +39,8 @@ test('starts with secure defaults and shows app info', async () => {
   // The UI loads and gets its data through the preload bridge and a validated IPC channel.
   await expect(page.getByRole('heading', { name: 'HostBridge' })).toBeVisible();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('tab', { name: 'About' }).click();
-  await expect(page.getByText('Hidden from screen capture')).toBeVisible();
-  await expect(page.getByText('On', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: /^Window & privacy/ }).click();
+  await expect(page.getByRole('switch', { name: 'Hide from screen share' })).toBeChecked();
 
   // It is served from the app origin.
   expect(page.url()).toMatch(/^app:\/\/hostbridge\//);
@@ -61,9 +60,9 @@ test('starts with secure defaults and shows app info', async () => {
   expect(exposure.ipcRenderer).toBe('undefined');
   expect(exposure.bridgeKeys).toEqual([
     'subtitles', // grouped subtitle methods (port handoff, start, stop, status)
-    'answers', // grouped realtime-answer methods (settings, keys, answer this)
     'history', // grouped room-history methods
     'updates', // grouped auto-update methods
+    'browser', // grouped browser mode methods (ADR-0033)
     'openLogs', // opens the fixed log folder; takes nothing from the page
     'openExternalLink', // opens a help page from a fixed list, by id only
     'log', // one-way log line to the main process (schema-checked)

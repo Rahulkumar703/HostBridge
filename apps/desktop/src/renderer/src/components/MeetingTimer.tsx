@@ -1,32 +1,20 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useWindowShown } from '../hooks/useWindowShown';
 import { formatElapsed } from '../realtime/meetingTime';
 import type { ChatSource } from './chatSource';
 
 /** Time since the meeting began. Re-renders only itself; ticks once a second while visible. */
 export function MeetingTimer({ chat }: { chat: ChatSource }) {
   const startedAt = useSyncExternalStore(chat.subscribe, () => chat.getSnapshot().meetingStartedAt);
+  const shown = useWindowShown();
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
-    if (startedAt === null) return;
-    let timer: ReturnType<typeof setInterval> | null = null;
-    const stop = () => {
-      if (timer !== null) clearInterval(timer);
-      timer = null;
-    };
-    const sync = () => {
-      stop();
-      if (document.hidden) return; // no wake-ups while the window is hidden
-      setNow(Date.now());
-      timer = setInterval(() => setNow(Date.now()), 1000);
-    };
-    sync();
-    document.addEventListener('visibilitychange', sync);
-    return () => {
-      stop();
-      document.removeEventListener('visibilitychange', sync);
-    };
-  }, [startedAt]);
+    if (startedAt === null || !shown) return; // no wake-ups while the window is hidden
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [startedAt, shown]);
 
   if (startedAt === null) return null;
   return (

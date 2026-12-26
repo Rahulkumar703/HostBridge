@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { roomCodeSchema } from './room-code';
 
 /**
- * Owner room history: finished subtitle lines and AI answers of rooms the user owns, kept only on
+ * Owner room history: finished subtitle lines of rooms the user owns, kept only on
  * this PC (encrypted in main), off by default. The page sends entries to main and asks for counts,
  * a copy or an export; nothing here travels to other people.
  */
@@ -21,11 +21,15 @@ export const HISTORY_LIMITS = {
   maxLiveCodes: 50,
 } as const;
 
+/**
+ * `kind: 'answer'` with `q`, `qid`, `qt` and `model` was written only by older versions (AI answers);
+ * such entries are still read, shown and exported.
+ */
 export const historyEntrySchema = z.object({
   /** Epoch ms when the line was finished. */
   t: z.number().int().nonnegative(),
   kind: z.enum(['line', 'answer']),
-  /** Who spoke (display name), or the heading of an answer. */
+  /** Who spoke (display name), or the heading of an old answer. */
   who: z.string().max(100),
   src: z.enum(['mic', 'share']),
   text: z.string().max(HISTORY_LIMITS.maxTextLength),
@@ -57,13 +61,11 @@ export const historyRoomSchema = z.object({
   code: roomCodeSchema,
   session: historySessionSchema.optional(),
 });
-export type HistoryRoom = z.infer<typeof historyRoomSchema>;
 
 /** Rooms that still exist; this account's history of any other room is deleted. */
 export const historyPruneSchema = z.object({
   liveCodes: z.array(roomCodeSchema).max(HISTORY_LIMITS.maxLiveCodes),
 });
-export type HistoryPrune = z.infer<typeof historyPruneSchema>;
 
 /**
  * One meeting of a room: a stay in the room, in the order the user joined. `start` is the time of
@@ -74,7 +76,7 @@ export const historySessionSummarySchema = z.object({
   start: z.number().int().nonnegative(),
   end: z.number().int().nonnegative(),
   count: z.number().int().min(0),
-  /** How many of `count` are AI answers. */
+  /** How many of `count` are AI answers saved by older versions. */
   answers: z.number().int().min(0),
 });
 export type HistorySessionSummary = z.infer<typeof historySessionSummarySchema>;
@@ -109,16 +111,16 @@ export const historyBatchSchema = z.object({
 });
 export type HistoryBatch = z.infer<typeof historyBatchSchema>;
 
-/** Subtitle preferences (plain values in the window settings file). Every field defaults to off. */
+/** Subtitle preferences (plain values in the window settings file). */
 export const subtitlePrefsSchema = z.object({
   autoCopyLines: z.boolean().default(false),
-  /** Keep the subtitle list at the newest line or answer, even after the reader scrolled up. */
-  scrollToLatest: z.boolean().default(false),
-  /** Subtitle (and answer) what the other people say and share. */
+  /** Height of the captions: 0 is the bottom, 1 the top. Null until the person drags them. */
+  captionPosition: z.number().min(0).max(1).nullable().default(null),
+  /** Subtitle what the other people say and share. */
   subtitleOthers: z.boolean().default(true),
-  /** Subtitle (and answer) your own microphone. Off by default. */
+  /** Subtitle your own microphone. Off by default. */
   subtitleMyVoice: z.boolean().default(false),
-  /** Subtitle (and answer) this PC's own sound (what you hear), with or without sharing. Off by default. */
+  /** Subtitle this PC's own sound (what you hear), with or without sharing. Off by default. */
   subtitleMySound: z.boolean().default(false),
   saveHistory: z.boolean().default(false),
   /** The user confirmed the privacy notice for saving history. Needed before saveHistory can be on. */
@@ -127,7 +129,7 @@ export const subtitlePrefsSchema = z.object({
 export type SubtitlePrefs = z.infer<typeof subtitlePrefsSchema>;
 export const DEFAULT_SUBTITLE_PREFS: SubtitlePrefs = {
   autoCopyLines: false,
-  scrollToLatest: false,
+  captionPosition: null,
   subtitleOthers: true,
   subtitleMyVoice: false,
   subtitleMySound: false,

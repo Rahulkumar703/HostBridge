@@ -1,6 +1,7 @@
 import { useId, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useDialog } from '../../hooks/useDialog';
+import { useRegisterOverlay } from '../../hooks/useOverlayOpen';
 import { CloseIcon } from '../Icons';
 import { GlassPanel } from './GlassPanel';
 
@@ -81,6 +82,7 @@ export function Dialog({
   children,
 }: Props) {
   const titleId = useId();
+  useRegisterOverlay();
   const { ref, props } = useDialog<HTMLDivElement>(onClose);
   return createPortal(
     <div
@@ -120,7 +122,7 @@ export function Dialog({
               </header>
               <div className="flex min-h-0 flex-1">
                 {nav ? <div className="shrink-0 px-3 py-2">{nav}</div> : null}
-                <div className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-6 py-4 short:py-3">
+                <div className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-6 py-4 short:py-3 [scrollbar-width:none]">
                   {children}
                 </div>
               </div>

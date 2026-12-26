@@ -10,6 +10,9 @@ import {
   subtitleEngineSchema,
   subtitlePrefsSchema,
   DEFAULT_SUBTITLE_PREFS,
+  browserPrefsSchema,
+  DEFAULT_BROWSER_PREFS,
+  type BrowserPrefs,
   type SubtitlePrefs,
   DEFAULT_SUBTITLE_ENGINE,
   subtitleModelIdSchema,
@@ -30,6 +33,8 @@ export interface WindowSettingsSink {
   saveCaptureHidden(hidden: boolean): void;
   /** Remembers the call alert switches (all off by default, ADR-0029). */
   saveAlertPrefs(prefs: AlertPrefs): void;
+  /** Remembers the browser mode settings (ADR-0033). */
+  saveBrowserPrefs(prefs: BrowserPrefs): void;
 }
 
 async function readAll(file: string): Promise<Record<string, unknown>> {
@@ -119,8 +124,39 @@ export async function loadAlertPrefs(file: string): Promise<AlertPrefs> {
 export const saveAlertPrefs = (file: string, prefs: AlertPrefs): Promise<void> =>
   saveKey(file, 'alertPrefs', parseAlertPrefs(prefs));
 
+/** Browser mode settings; the defaults if missing or not valid. Never throws. */
+export async function loadBrowserPrefs(file: string): Promise<BrowserPrefs> {
+  const saved = (await readAll(file))['browserPrefs'];
+  // Settings added later are missing in an older file: they get their defaults.
+  const merged: Record<string, unknown> = {
+    ...DEFAULT_BROWSER_PREFS,
+    ...(typeof saved === 'object' ? saved : {}),
+  };
+  // "Paste only" was removed: it becomes off, and the other settings stay.
+  if (merged['pasteMode'] === 'paste') merged['pasteMode'] = 'off';
+  const parsed = browserPrefsSchema.safeParse(merged);
+  if (!parsed.success) return { ...DEFAULT_BROWSER_PREFS };
+  const prefs = parsed.data;
+  // No pasting without the accepted notice, whatever the file says.
+  return prefs.pasteNoticeAccepted ? prefs : { ...prefs, pasteMode: 'off' };
+}
+
+export const saveBrowserPrefs = (file: string, prefs: BrowserPrefs): Promise<void> =>
+  saveKey(file, 'browserPrefs', browserPrefsSchema.parse(prefs));
+
+/** Writes to one file run one after another, whoever asks, so none loses another's key. */
+const writes = new Map<string, Promise<void>>();
+function saveKey(file: string, key: string, value: unknown): Promise<void> {
+  const job = (writes.get(file) ?? Promise.resolve()).then(() => writeKey(file, key, value));
+  writes.set(
+    file,
+    job.catch(() => undefined),
+  );
+  return job;
+}
+
 /** Changes one key, keeping the others. Writes to a temporary file, then renames it over the real one. */
-async function saveKey(file: string, key: string, value: unknown): Promise<void> {
+async function writeKey(file: string, key: string, value: unknown): Promise<void> {
   const current = await readAll(file);
   await mkdir(dirname(file), { recursive: true });
   const temp = `${file}.tmp`;
@@ -160,6 +196,9 @@ export function createWindowSettingsSink(file: string, delayMs = 400): WindowSet
     },
     saveAlertPrefs(prefs) {
       queue(() => saveAlertPrefs(file, prefs));
+    },
+    saveBrowserPrefs(prefs) {
+      queue(() => saveBrowserPrefs(file, prefs));
     },
   };
 }

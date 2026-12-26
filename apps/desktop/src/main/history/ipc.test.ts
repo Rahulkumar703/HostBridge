@@ -42,7 +42,6 @@ const safe = {
 const entry = { t: Date.now(), kind: 'line', who: 'A', src: 'mic', text: 'hi' };
 const prefsOn = {
   autoCopyLines: false,
-  scrollToLatest: false,
   subtitleOthers: true,
   subtitleMyVoice: false,
   subtitleMySound: false,
@@ -114,7 +113,7 @@ describe('history IPC', () => {
     expect(await call(HISTORY_IPC.get, good, { code: CODE })).toEqual([]);
   });
 
-  it('saves answers with their question link whenever history saving is on', async () => {
+  it('still keeps answer entries of older versions, with their question link', async () => {
     service.setAccount('acc');
     const answer = { ...entry, kind: 'answer', q: 'Why?', qid: 7, qt: 1234 };
     await call(HISTORY_IPC.setSubtitlePrefs, good, prefsOn);
@@ -187,7 +186,7 @@ describe('history IPC', () => {
   it('prefs read as all off by default', async () => {
     expect(await call(HISTORY_IPC.getSubtitlePrefs, good)).toEqual({
       autoCopyLines: false,
-      scrollToLatest: false,
+      captionPosition: null,
       subtitleOthers: true,
       subtitleMyVoice: false,
       subtitleMySound: false,

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import type { LocalMessage } from '@hostbridge/shared';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { writeMessage } from '../messageInputTesting';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ANA, ME, msg } from '../../messaging/fixtures';
 import { Composer } from './Composer';
@@ -49,15 +50,16 @@ describe('Composer emoji picker', () => {
   it('inserts at the cursor, closes on Escape, and Enter still sends', () => {
     const onSend = vi.fn();
     render(<Composer name="Ana" onSend={onSend} />);
-    const box = screen.getByLabelText('Message Ana') as HTMLTextAreaElement;
-    fireEvent.change(box, { target: { value: 'ab' } });
-    box.setSelectionRange(1, 1);
+    const box = screen.getByLabelText('Message Ana');
+    writeMessage(box, 'ab');
+    window.getSelection()?.collapse(box.firstChild, 1);
+    fireEvent(document, new Event('selectionchange'));
     fireEvent.click(screen.getByRole('button', { name: 'Add emoji' }));
     fireEvent.keyDown(screen.getByLabelText('Search emoji'), { key: 'Escape' });
     expect(screen.queryByRole('group', { name: 'Emoji' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Add emoji' }));
     fireEvent.click(screen.getByRole('button', { name: 'thumbs up' }));
-    expect(box.value).toBe('a👍b');
+    expect(box.textContent).toBe('a👍b');
     fireEvent.keyDown(box, { key: 'Enter' });
     expect(onSend).toHaveBeenCalledWith('a👍b');
   });

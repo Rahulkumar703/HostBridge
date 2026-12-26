@@ -56,7 +56,6 @@
   --glass-bg-strong: rgb(26 26 33 / 0.52);
   --glass-bg-nav: rgb(20 20 26 / 0.4);
   --glass-border: rgb(255 255 255 / 0.05);
-  --glass-highlight: rgb(255 255 255 / 0.1);
   --blur-sm: 12px;
   --blur-md: 24px;
   --shadow-glass: 0 12px 32px -8px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.35);
@@ -89,8 +88,6 @@
   --glass-filter: blur(16px) saturate(160%);
   /* Mornye-style motion (DESIGN_SYSTEM section 9): 180/220/380 ms, spring-like overshoot. */
   --dur-fast: 180ms;
-  --dur-mid: 220ms;
-  --dur-slow: 380ms;
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   /* Soft white light that appears on a pressed glass control (opacity only). */
   --glass-press-light: radial-gradient(closest-side, rgb(255 255 255 / 0.2), transparent);
@@ -208,24 +205,8 @@
     box-shadow: var(--shadow-accent-glass);
   }
 
-  /* Quiet action and "off" state: raised dark. */
-  .btn-secondary {
-    @apply border border-line bg-surface-2 text-fg shadow-raised hover:bg-line;
-  }
-
   .btn-danger {
     @apply bg-danger text-bg hover:brightness-110;
-  }
-
-  /* Round icon control for the call bar. */
-  .ctl {
-    @apply grid h-14 w-14 place-items-center rounded-full border border-line bg-surface-2 text-fg shadow-raised transition duration-150 hover:bg-line active:translate-y-px;
-  }
-  .ctl-on {
-    @apply text-accent-ink hover:brightness-110;
-    background-image: var(--accent-glass);
-    border-color: var(--accent-glass-border);
-    box-shadow: var(--shadow-accent-glass);
   }
 
   .pill {
@@ -234,6 +215,14 @@
 
   .dot {
     @apply inline-block h-2 w-2 rounded-full;
+  }
+
+  /* On the edge of an avatar: a filled dot is online, a ring is offline. */
+  .presence {
+    @apply absolute -right-0.5 -bottom-0.5 h-3 w-3 rounded-full border-2 border-muted bg-bg ring-2 ring-bg;
+  }
+  .presence-on {
+    @apply border-accent bg-accent;
   }
 
   /* Glass: translucent chrome over the static background. Never on video tiles. */
@@ -254,32 +243,6 @@
   }
   .glass-nav {
     background-color: var(--glass-bg-nav);
-  }
-  /* Horizontal strip that fades at an edge only while more content lies beyond it
-     (data attributes come from useScrollFade). */
-  .scroll-fade[data-more-end] {
-    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
-    mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
-  }
-  .scroll-fade[data-more-start] {
-    -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 2.5rem), transparent);
-    mask-image: linear-gradient(to left, #000 calc(100% - 2.5rem), transparent);
-  }
-  .scroll-fade[data-more-start][data-more-end] {
-    -webkit-mask-image: linear-gradient(
-      to right,
-      transparent,
-      #000 2.5rem,
-      #000 calc(100% - 2.5rem),
-      transparent
-    );
-    mask-image: linear-gradient(
-      to right,
-      transparent,
-      #000 2.5rem,
-      #000 calc(100% - 2.5rem),
-      transparent
-    );
   }
   /* Popovers, menus, listboxes and tooltips: denser tint so text stays readable over content.
      Never on video tiles. */
@@ -323,10 +286,8 @@
      person's line. Contrast (WCAG) on the lightest case #2c2415: ink 13.0:1, muted 8.9:1, accent
      label 9.3:1, bold and heading 11.1:1, bullet marker 8.4:1, chip text 8.6:1, table head 7.2:1,
      code panel 16.0:1, Copy/Cancel 7.5:1. The local tokens re-point text-fg / text-muted / text-accent inside the card. */
-  .answer-glass {
-    --color-fg: #f5ecd6;
-    --color-muted: #d2c4a3;
-    --color-accent: #f0c46a;
+  .answer-glass,
+  .md-chat {
     --md-strong: #f7d98f;
     --md-heading: #f7d98f;
     --md-bar: #c99a3e;
@@ -338,6 +299,23 @@
     --md-th-bg: rgb(246 222 168 / 0.16);
     --md-zebra: rgb(246 222 168 / 0.06);
     --md-rule: rgb(246 222 168 / 0.22);
+  }
+  /* A message of your own: dark ink on the gold bubble. */
+  .gold-glass .md-chat {
+    --md-strong: currentColor;
+    --md-heading: currentColor;
+    --md-bar: currentColor;
+    --md-marker: currentColor;
+    --md-chip-bg: rgb(0 0 0 / 0.12);
+    --md-chip-fg: currentColor;
+    --md-th-bg: rgb(0 0 0 / 0.1);
+    --md-zebra: rgb(0 0 0 / 0.05);
+    --md-rule: rgb(0 0 0 / 0.3);
+  }
+  .answer-glass {
+    --color-fg: #f5ecd6;
+    --color-muted: #d2c4a3;
+    --color-accent: #f0c46a;
     border-radius: var(--radius-field);
     border: 1px solid rgb(246 222 168 / 0.28);
     background-image: linear-gradient(180deg, rgb(246 222 168 / 0.1), rgb(205 160 80 / 0.04));
@@ -359,7 +337,7 @@
   .answer-glass .btn-secondary-glass::before {
     display: none;
   }
-  /* Markdown inside an answer (components/Markdown.tsx). */
+  /* Markdown in answers and chat messages (components/Markdown.tsx). */
   .md-strong {
     font-weight: 700;
     color: var(--md-strong);
@@ -377,6 +355,58 @@
     padding-left: 0.5rem;
     font-weight: 700;
     color: var(--md-heading);
+  }
+  /* The message box (components/MessageInput.tsx): Markdown shown formatted while it is written. */
+  .message-input {
+    position: relative;
+    cursor: text;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .message-input[aria-disabled='true'] {
+    cursor: default;
+  }
+  .message-input[data-empty='true']::before {
+    content: attr(data-placeholder);
+    position: absolute;
+    max-width: calc(100% - 1.5rem);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--color-muted);
+    opacity: 0.7;
+    pointer-events: none;
+  }
+  .md-bullet::before {
+    content: '\2022\00a0\00a0';
+    color: var(--md-marker);
+    font-weight: 700;
+  }
+  .md-bar::before {
+    content: '';
+    margin-right: 0.5rem;
+    border-left: 3px solid var(--md-bar);
+  }
+  /* "Read" ticks: gold on dark, so they show on the gold bubble as well. */
+  .tick-read {
+    border-radius: 9999px;
+    background-color: #14110a;
+    color: #f0c46a;
+    padding: 0.125rem 0.3rem;
+  }
+  .md-quote {
+    border-left: 3px solid var(--md-bar);
+    padding-left: 0.6rem;
+    opacity: 0.9;
+  }
+  .md-hr {
+    border: 0;
+    border-top: 1px solid var(--md-rule);
+    margin: 0.25rem 0;
+  }
+  .md-chat .md-table,
+  .md-chat .md-pre {
+    font-size: 0.8125rem;
   }
   .md-list > li::marker {
     color: var(--md-marker);
@@ -624,11 +654,10 @@
   }
   /* Gold glass: same lit-edge idea, plus a top gloss. No backdrop blur (small, many on screen). */
   .btn-primary,
-  .ctl-on,
   .ctl-glass-on {
     position: relative;
   }
-  :is(.btn-primary, .ctl-on, .ctl-glass-on)::after {
+  :is(.btn-primary, .ctl-glass-on)::after {
     content: '';
     position: absolute;
     inset: 1px;
@@ -736,10 +765,6 @@
   .ctl-glass.ctl-end:hover {
     filter: brightness(1.1);
   }
-  /* Wider pill-shaped call-bar control (icon + word). */
-  .ctl-pill {
-    @apply h-12 w-auto gap-2 px-5 short:h-10;
-  }
   /* Quiet solid row for lists inside a dialog (no blur: the dialog already blurs). */
   .row-glass {
     background-color: rgb(255 255 255 / 0.05);
@@ -776,7 +801,6 @@
   }
   .gold-glass:active,
   .btn-primary:active,
-  .ctl-on:active,
   .ctl-glass-on:active {
     box-shadow: var(--shadow-accent-glass-pressed);
     filter: brightness(0.94);
@@ -859,10 +883,6 @@
 .sub-scroll:focus-visible {
   scrollbar-color: var(--color-line) transparent;
 }
-.sub-fade {
-  mask-image: linear-gradient(to bottom, transparent 0, #000 28px);
-}
-
 /* One colour per subtitle line (index stored on the line); names stay as text. */
 .sub-c0 {
   color: var(--color-sub-0);
@@ -887,4 +907,22 @@
 }
 .sub-c7 {
   color: var(--color-sub-7);
+}
+
+/*
+ * Behind one caption, over the picture or a website: see-through, but dark enough for white text
+ * on a white page (contrast 4.7). The shadow keeps the letters' edges clear on busy pictures.
+ */
+.caption-bg {
+  background: rgb(0 0 0 / 55%);
+  text-shadow: 0 1px 2px rgb(0 0 0 / 85%);
+}
+
+/* The captions view over the website (captions.html): nothing but the captions is painted. */
+html.captions,
+html.captions body {
+  background: transparent;
+  color-scheme: normal; /* a dark scheme would paint the empty view black */
+  overflow: hidden;
+  cursor: ns-resize;
 }

@@ -173,6 +173,8 @@ export function MessagingHome(props: Props) {
                   conversations={shown}
                   selectedId={selectedId}
                   myId={myId}
+                  online={state.online}
+                  receipts={state.receipts}
                   onSelect={setSelectedId}
                 />
               )}

@@ -9,7 +9,15 @@ vi.mock('livekit-server-sdk', async (importOriginal) => {
   const original = await importOriginal<typeof LiveKitServer>();
   class FakeClient {
     getParticipant = () =>
-      Promise.resolve({ permission: current.permission, tracks: current.tracks ?? [] });
+      Promise.resolve({
+        identity: 'guest:1',
+        permission: current.permission && {
+          canPublish: true,
+          canPublishSources: [],
+          ...current.permission,
+        },
+        tracks: current.tracks ?? [],
+      });
     mutePublishedTrack = mutePublishedTrack;
     updateParticipant = updateParticipant;
   }
@@ -107,5 +115,35 @@ describe('LiveKit gateway microphone permission', () => {
     mutePublishedTrack.mockClear();
     await createLiveKitGateway(config()).setMicrophonePermission('room', 'guest:1', true);
     expect(mutePublishedTrack).not.toHaveBeenCalled();
+  });
+});
+
+describe('LiveKit gateway with nothing left to publish', () => {
+  const nothing = { canPublish: false, canPublishSources: [] };
+
+  it('switches publishing off instead of sending an empty list, which means everything', async () => {
+    current = { permission: { canPublishData: true, canPublishSources: [3, 4] } };
+    await createLiveKitGateway(config()).setScreenSharePermission('room', 'guest:1', false);
+    expect(lastPermission()).toMatchObject({ ...nothing, canPublishData: true });
+  });
+
+  it('gives back only what is allowed again, and the chat change keeps it off', async () => {
+    current = { permission: { canPublishData: true, ...nothing } };
+    const gateway = createLiveKitGateway(config());
+    await gateway.setDataPublishPermission('room', 'guest:1', false);
+    expect(lastPermission()).toMatchObject({ ...nothing, canPublishData: false });
+    await gateway.setScreenSharePermission('room', 'guest:1', true);
+    expect(lastPermission()).toMatchObject({ canPublish: true, canPublishSources: [3, 4] });
+  });
+
+  it('sets microphone and camera together, and writes nothing when they already match', async () => {
+    const gateway = createLiveKitGateway(config());
+    updateParticipant.mockClear();
+    current = { permission: { canPublishData: true, canPublishSources: [2, 3, 4] } };
+    await gateway.setMediaPermissions('room', 'guest:1', { mic: true, camera: false });
+    expect(updateParticipant).not.toHaveBeenCalled();
+    await gateway.setMediaPermissions('room', 'guest:1', { mic: false, camera: true });
+    const sources = lastPermission()['canPublishSources'] as number[];
+    expect([...sources].sort()).toEqual([1, 3, 4]);
   });
 });

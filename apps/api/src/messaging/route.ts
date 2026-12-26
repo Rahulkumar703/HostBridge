@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -36,6 +37,7 @@ import { errorBody } from '../routes/errors';
 import { createRoom } from '../rooms';
 import { DM_RATE_RULES, userRateLimit } from './rate';
 import { withCalls } from './call-outcome';
+import { createPresence } from './presence';
 import { deleteRoomMessage, sendRoomMessage, sendRoomSubtitles } from './room-chat';
 import { forgetSavedRoom, listSavedRooms } from './saved-rooms';
 import {
@@ -53,8 +55,11 @@ import {
   listMessages,
   markRead,
   messagesAfter,
+  openChatPeople,
   openConversation,
   openRoomConversationIds,
+  markDelivered,
+  receiptsFor,
   searchUsers,
   sendMessage,
   sendSubtitles,
@@ -62,7 +67,8 @@ import {
   resetCallState,
 } from './service';
 
-const MAX_BODY_BYTES = 4096;
+/** DM_TEXT_MAX characters of up to 3 bytes each (Hindi, for example), with room for line breaks. */
+const MAX_BODY_BYTES = 8192;
 /** Long-poll check interval (ms). The database is not held between checks. */
 const SYNC_CHECK_MS = 700;
 
@@ -113,6 +119,9 @@ export function messagingRoute(
   const route = new Hono<{ Variables: AuthVariables }>();
   const auth = requireAuth(config.jwtSecret);
   const proxy = config.trustedProxyHeader;
+  const presence = createPresence();
+  /** Up to where each person's app has its messages, so only news is written to the database. */
+  const delivered = new Map<string, bigint>();
 
   route.use('*', async (c, next) => {
     await next();
@@ -146,7 +155,7 @@ export function messagingRoute(
     return c.json(userSearchResponseSchema.parse({ users: found }));
   });
 
-  route.post('/conversations', limitBody, async (c) => {
+  route.post('/conversations', limitBody, userRateLimit(db, DM_RATE_RULES.OPEN), async (c) => {
     const request = openConversationRequestSchema.safeParse(await readJson(c));
     if (!request.success) return c.json(invalid(), 400);
     const userId = c.get('userId');
@@ -345,7 +354,13 @@ export function messagingRoute(
     const query = syncQuerySchema.safeParse(c.req.query());
     if (!query.success) return c.json(invalid(), 400);
     const userId = c.get('userId');
+    presence.seen(userId);
     const { after, callAfter, deletedAfter: deletedAfterRev, wait } = query.data;
+    // Asking for what comes after a message means having it.
+    if (BigInt(after) > (delivered.get(userId) ?? 0n)) {
+      await markDelivered(db, userId, after);
+      delivered.set(userId, BigInt(after));
+    }
     const deadline = Date.now() + wait * 1000;
     const signal = c.req.raw.signal;
 
@@ -387,6 +402,11 @@ export function messagingRoute(
     ];
     const conversations = await conversationSummaries(db, userId, ids);
     const last = found.messages[found.messages.length - 1];
+    const receipts = await receiptsFor(db, userId);
+    const receiptsTag = createHash('sha256')
+      .update(JSON.stringify(receipts))
+      .digest('base64url')
+      .slice(0, 16);
     return c.json(
       syncResponseSchema.parse({
         messages: found.messages,
@@ -396,6 +416,9 @@ export function messagingRoute(
         deletedMessages: deletes.messages,
         deletedCursor,
         roomConversationIds: await openRoomConversationIds(db, userId),
+        onlineUserIds: await openChatPeople(db, userId, presence.online()),
+        ...(receiptsTag === query.data.receipts ? {} : { receipts }),
+        receiptsTag,
         cursor: last?.id ?? after,
         hasMore: found.hasMore,
       }),

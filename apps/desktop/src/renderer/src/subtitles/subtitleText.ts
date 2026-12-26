@@ -68,32 +68,3 @@ export function applyText(state: TextState, event: SubtitleTextEvent): TextState
 export function isSourceIdle(lines: readonly SubtitleLine[], sourceId: string): boolean {
   return !lines.some((line) => line.sourceId === sourceId && !line.final);
 }
-
-/** The clipboard limit of the main process (COPY_SUBTITLE_TEXT_MAX in packages/shared). */
-const COPY_LIMIT = 4000;
-
-/**
- * Plain text for the clipboard, one line per sentence. The speaker's name is written only when the
- * speaker changes. Over the limit, the oldest lines are dropped (the newest text is kept whole).
- */
-export function linesToText(
-  lines: readonly SubtitleLine[],
-  nameOf: (sourceId: string) => string,
-  limit: number = COPY_LIMIT,
-): string {
-  const render = (from: number) =>
-    lines
-      .slice(from)
-      .map((line, i, all) => {
-        const same = i > 0 && all[i - 1]?.sourceId === line.sourceId;
-        return same ? line.text : `${nameOf(line.sourceId)}: ${line.text}`;
-      })
-      .join('\n');
-  let from = 0;
-  let text = render(0);
-  while (text.length > limit && from < lines.length - 1) {
-    from += 1;
-    text = render(from);
-  }
-  return text.length > limit ? text.slice(text.length - limit) : text;
-}

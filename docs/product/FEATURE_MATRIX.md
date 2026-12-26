@@ -25,7 +25,7 @@ Columns **Architecture**, **Tasks** and **Tests** are filled in as later phases 
 | FR-15 | Crash recovery | §6 | v1 | M4 | FR-07 | TBD | TBD | TBD | **Not started** (no crash handlers yet, M4) |
 | FR-16 | API failure handling (retry with backoff) | §6 | v1 | M2 | FR-08 | TBD | TBD | TBD | **Partly:** the call-token request retries with backoff and a hard limit; other calls show a clear error without retry |
 | FR-20 | Real-time speech-to-text | F9 | v2 | M6 | FR-01, FR-05 | TBD | TBD | TBD | Deferred (v2, M6) |
-| FR-21 | In-app browser | F10 | v2 | M6 | FR-20 | TBD | TBD | TBD | Deferred (v2, M6) |
+| FR-21 | In-app browser | F10 | v2 | M6 | FR-20 | TBD | TBD | TBD | Built (ADR-0033): browser with home page, captions over the website, full window, zoom, and sending subtitles to ChatGPT only (sent once on the real page) |
 | FR-22 | Auto-update | F11 | v2 (but see M5) | M5 | Installer, Q-11 | ADR-0017 | `main/updater.ts` | `updater.test.ts` | **Built 2026-12-06** (unsigned, not tried on a real install) |
 
 ### Added after the original list (your decisions, all built, all tested unless noted)

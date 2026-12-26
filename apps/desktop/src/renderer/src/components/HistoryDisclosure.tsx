@@ -3,7 +3,7 @@ import { MeetingListSkeleton } from './skeletons/RoomSkeletons';
 
 const RoomHistory = lazy(() => import('./RoomHistory'));
 
-/** "History" button inside the owner controls; the list loads only after it is opened. */
+/** "History" button of a room in My rooms; the list loads only after it is opened. */
 export function HistoryDisclosure({ code }: { code: string }) {
   const [open, setOpen] = useState(false);
   return (
