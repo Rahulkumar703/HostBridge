@@ -2,14 +2,14 @@
 
 A lightweight Windows desktop app for voice calls, video calls and multi-person screen sharing, built for a small user base. It stays out of the way: it opens from the Start Menu, has no taskbar entry or tray icon, and can be hidden and restored with one key.
 
-> **Status:** the Windows app works, for a small group over a private network (Tailscale). It has accounts, rooms, voice and video calls, up to 3 screen shares at once, messages, subtitles, admin controls, an installer and updates. A built-in browser with ChatGPT is built and comes with the release after 1.7.2. An Android app is in a first version. Not done yet: a public internet server and signed installers. Details: [`docs/PROJECT_STATUS.md`](docs/PROJECT_STATUS.md).
+> **Status:** the Windows app works, for a small group over a private network (Tailscale). It has accounts, rooms, voice and video calls, up to 3 screen shares at once, messages, subtitles, admin controls, a built-in browser with ChatGPT (from 1.8.0), an installer and updates. An Android app is in a first version. Not done yet: a public internet server and signed installers. Details: [`docs/PROJECT_STATUS.md`](docs/PROJECT_STATUS.md).
 
 ## Use the app
 
 You only need the installer, not the setup guide below.
 
 1. Open the [latest release](https://github.com/Rahulkumar703/HostBridge/releases/latest) and download `HostBridge-Setup-<version>.exe`.
-2. Run it. It installs for your Windows user only and adds HostBridge to the Start Menu. Releases up to 1.7.2 are not signed, so Windows may warn you first.
+2. Run it. It installs for your Windows user only and adds HostBridge to the Start Menu. Releases up to 1.8.0 are not signed, so Windows may warn you first.
 3. The app needs a HostBridge server. Ask the person who runs yours how to reach it (for the test server: install [Tailscale](https://tailscale.com/download) and join their network).
 
 How everything works, with all the shortcuts: **[user guide](docs/USER_GUIDE.md)**.
@@ -237,7 +237,7 @@ Free code signing provided by [SignPath.io](https://about.signpath.io/), certifi
 
 - **What is signed:** the Windows installer (`HostBridge-Setup-<version>.exe`) and the program inside it (`HostBridge.exe`), from the GitHub releases of this repository. They are built from this repository's `main` branch by the [Desktop release (signed)](.github/workflows/desktop-release.yml) workflow on GitHub-hosted runners, and nothing built elsewhere is signed. Files from other projects (Electron, sherpa-onnx) are shipped as their authors publish them. How it works: [ADR-0032](docs/architecture/decisions/0032-free-code-signing-signpath.md).
 - **Team:** committers and reviewers: [Rahul Kumar](https://github.com/Rahulkumar703). Approvers (approve every signing request): [Rahul Kumar](https://github.com/Rahulkumar703).
-- **Updates:** the app installs only updates signed by SignPath Foundation (builds from 1.7.3 on; earlier builds were unsigned).
+- **Updates:** an app from a signed release installs only updates signed by SignPath Foundation. No signed release exists yet: releases up to 1.8.0 are unsigned.
 - **What the app does that you should know:** the app hides its own window from screen capture (on by default, switchable in Settings, Window & privacy). It can also stay on top of other windows, change its transparency and let clicks pass through it (low-profile window). It never hides other programs, and it never records anything without the indicator that shows when the microphone, camera or screen share is on.
 
 ## Privacy

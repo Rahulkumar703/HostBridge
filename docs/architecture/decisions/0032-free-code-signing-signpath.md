@@ -90,7 +90,7 @@ electron-builder settings, tests for the script, and updates to ADR-0017, `relea
 3. In GitHub repository settings: secret `SIGNPATH_API_TOKEN`; variables `SIGNPATH_ORGANIZATION_ID`,
    `PREPROD_API_URL` (`http://100.121.82.97:8787`), `PREPROD_LIVEKIT_URL` (`ws://100.121.82.97:7880`),
    and later `PROD_API_URL` / `PROD_LIVEKIT_URL`.
-4. Bump the version (1.7.3), push `main`, run the workflow, approve the two signing requests.
+4. Bump the version (the next after 1.8.0, which was released unsigned before this set up), push `main`, run the workflow, approve the two signing requests.
 
 ## Alternatives considered
 - **Stay unsigned:** free and nothing to build, but the update risk in ADR-0017 stays.
