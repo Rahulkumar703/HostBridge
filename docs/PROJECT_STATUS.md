@@ -2,9 +2,14 @@
 
 _Last updated: 2026-12-26_
 
+**Version 1.8.1 (2026-12-26, preprod; fix/chat-question-scroll merged into `main`): ChatGPT question kept at the top.** Unsigned, preprod address 100.121.82.97.
+- The test that failed about every second run was disturbed by the real mouse: a wheel turn over the test window counts as the person scrolling, and then the app stops on purpose. Shown by turning a real wheel over it (same failure). The test window now ignores the real mouse.
+- Found on the way and fixed: Ctrl, Alt, Shift or the Windows key alone (the start of every shortcut) also stopped it, so the question could move away while the answer grew. Now only a real key, click, touch or wheel does.
+- **Checked by running:** the test fails on the old code and passes 10 of 10 on the new one; typecheck, lint, format:check, desktop unit tests (1402); app E2E 31 of 33: the 2 others (window keys, click-through) need shortcuts that the installed HostBridge, open at the time, was holding. Close it before running these tests. **Not checked:** the real ChatGPT page. 1.8.0 has the shortcut fault; no server change is needed.
+
 **Version 1.8.0 (2026-12-26, preprod; feat/browser-mode merged into `main`):** browser with ChatGPT, film captions, chat Markdown and ticks, settings tiles, tables updated on API start (entries below). Unsigned: the SignPath setup is not done. Preprod address 100.121.82.97. **Published** as GitHub release `v1.8.0` (installer, blockmap, `preprod.yml`); the tag is on the merge commit `f8b6313`, and the files downloaded from GitHub are identical to the build.
 - **Checked by running:** typecheck, lint, format:check, build; unit tests shared 245, mobile 123, API 59, desktop 1402; API integration 145; app E2E 32 of 33; call tests 30 of 35 (12 more are skipped on purpose), and the 5 that failed passed when run again with the screen kept on (they fail when Windows turns the screen off, because the app then counts as hidden).
-- **Open:** the app E2E test "the question goes to the top while the answer grows" fails about every second run (the question ends above the visible part). Cause not found; it may be a real fault in how ChatGPT's page is scrolled. Testing was stopped here on your request.
+- **Known at release:** the app E2E test "the question goes to the top while the answer grows" fails about every second run (the question ends above the visible part). Explained and fixed after the release, see above.
 - **Not checked:** updating an installed 1.7.2 to 1.8.0, a call between two PCs. The shared server still runs the older API until `pnpm services:up:preprod`.
 
 **The API creates and updates its tables when it starts (2026-12-26, branch feat/browser-mode, ADR-0038):** no `db:migrate` step any more, on a new setup or an update; older entries below that ask for it are out of date. If it fails, the API does not start and the app shows Offline. The README setup is now 11 steps.

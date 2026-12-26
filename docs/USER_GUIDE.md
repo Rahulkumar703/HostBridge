@@ -1,6 +1,6 @@
 # HostBridge user guide
 
-_Written 2026-12-26. It describes version 1.8.0. In 1.7.2 the browser and ChatGPT are missing, and some settings have other names or places. Your version is under **Settings > About & updates**._
+_Written 2026-12-26. It describes version 1.8.1. In 1.7.2 the browser and ChatGPT are missing, and some settings have other names or places. Your version is under **Settings > About & updates**._
 
 HostBridge is a Windows app for voice calls, video calls, screen sharing and messages. This guide is for people who use it. To run the code or a server, see the [setup guide](development/SETUP.md).
 
@@ -9,7 +9,7 @@ HostBridge is a Windows app for voice calls, video calls, screen sharing and mes
 ## 1. Install
 
 1. Open the [latest release](https://github.com/Rahulkumar703/HostBridge/releases/latest) and download `HostBridge-Setup-<version>.exe`.
-2. Run it. HostBridge is added to the Start Menu. Releases up to 1.8.0 are not signed, so Windows may show a warning. Only continue with a file from the page above.
+2. Run it. HostBridge is added to the Start Menu. Releases up to 1.8.1 are not signed, so Windows may show a warning. Only continue with a file from the page above.
 3. Connect to your group's server. Ask the person who runs it what you need. For a server on Tailscale, install [Tailscale](https://tailscale.com/download) and join their network first.
 4. If they gave you an address, open **Settings > Server**, add it, choose it and restart the app.
 
