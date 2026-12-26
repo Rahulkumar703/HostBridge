@@ -186,11 +186,20 @@ To change the API itself, run it from the source instead of Docker: see [`docs/d
 | The shared server runs, but nobody can reach it    | Docker started before Tailscale. Start Tailscale, then run `pnpm services:stop:preprod` and `pnpm services:up:preprod` |
 | `docker compose` cannot connect                    | Start Docker Desktop and wait until it is running                                                                      |
 | The app shows the server as Offline                | Read why: `docker logs hostbridge-api-1 --tail 20`                                                                     |
+| The API log says `password authentication failed`  | The settings file was made again, but the database keeps its first password: see below the table                       |
 | `pnpm dev:api` says port 8787 is in use            | The API already runs in Docker (`pnpm services:up`); use that one                                                      |
 | Port 5432, 7880, 7881 or 7882 busy                 | Stop the other program or change the port in `infrastructure/docker-compose.yml`                                       |
 | Changes to the preload or main process do not show | Quit the app fully and start it again (hot reload does not reload them)                                                |
 | `ERR_PNPM_IGNORED_BUILDS`                          | Review the dependency, then set it in `allowBuilds` in `pnpm-workspace.yaml`                                           |
 | Build fails with `EPERM`                           | Do not run it from a shell whose folder is inside `apps/desktop/out`                                                   |
+
+**`password authentication failed`:** this gives the database the password that is in your settings file now. Accounts, rooms and messages stay.
+
+```powershell
+"ALTER ROLE hostbridge PASSWORD :'pw';" | docker exec -i hostbridge-postgres-1 sh -c 'psql -U hostbridge -d hostbridge -v pw=$POSTGRES_PASSWORD'
+```
+
+It answers `ALTER ROLE`. Then restart the API: `docker restart hostbridge-api-1`.
 
 More: [`docs/development/SETUP.md`](docs/development/SETUP.md).
 
