@@ -1,7 +1,5 @@
-import { fileURLToPath } from 'node:url';
-import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { Pool } from 'pg';
-import { createDatabase } from './db/client';
+import { applyMigrations } from './db/migrate';
 
 /** The name of the throwaway database used by integration tests. */
 export const TEST_DB_NAME = 'hostbridge_test';
@@ -29,12 +27,5 @@ export default async function setup(): Promise<void> {
   } finally {
     await pool.end();
   }
-  const { db, pool: testPool } = createDatabase(testDatabaseUrl(), { max: 1 });
-  try {
-    await migrate(db, {
-      migrationsFolder: fileURLToPath(new URL('../drizzle', import.meta.url)),
-    });
-  } finally {
-    await testPool.end();
-  }
+  await applyMigrations(testDatabaseUrl());
 }

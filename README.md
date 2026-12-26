@@ -20,18 +20,18 @@ Electron 45 + React 19 + TypeScript 6 (desktop), Hono (API), LiveKit (media, sel
 
 ## Setup guide for developers (Windows 10 2004+ or Windows 11)
 
-Follow the steps in order, in PowerShell. **Part A** (steps 1 to 7) runs everything on your PC. **Part B** (steps 8 to 12) lets other people call you, and needs part A first. From step 3 on, run every command in the `HostBridge` folder.
+Follow the steps in order, in PowerShell. **Part A** (steps 1 to 6) runs everything on your PC. **Part B** (steps 7 to 11) lets other people call you, and needs part A first. From step 3 on, run every command in the `HostBridge` folder.
 
 You do not have to write any settings file by hand. The commands create them:
 
-| File                           | Created by                           | What is in it                          |
-| ------------------------------ | ------------------------------------ | -------------------------------------- |
-| `infrastructure/.env`          | `pnpm setup:env` (step 4)            | Database password, LiveKit key         |
-| `apps/api/.env.local`          | `pnpm setup:env` (step 4)            | API secrets, database address          |
-| `infrastructure/.env.preprod`  | `pnpm host:set` (step 9)             | The address the services listen on     |
-| `apps/api/.env.preprod`        | `pnpm host:set` (step 9)             | The address for an API run from source |
-| `apps/desktop/.env.preprod`    | `pnpm host:set` (step 9)             | The server address built into the app  |
-| `apps/api/.env.preprod.docker` | `pnpm services:up:preprod` (step 10) | Separate secrets for the shared server |
+| File                           | Created by                          | What is in it                          |
+| ------------------------------ | ----------------------------------- | -------------------------------------- |
+| `infrastructure/.env`          | `pnpm setup:env` (step 4)           | Database password, LiveKit key         |
+| `apps/api/.env.local`          | `pnpm setup:env` (step 4)           | API secrets, database address          |
+| `infrastructure/.env.preprod`  | `pnpm host:set` (step 8)            | The address the services listen on     |
+| `apps/api/.env.preprod`        | `pnpm host:set` (step 8)            | The address for an API run from source |
+| `apps/desktop/.env.preprod`    | `pnpm host:set` (step 8)            | The server address built into the app  |
+| `apps/api/.env.preprod.docker` | `pnpm services:up:preprod` (step 9) | Separate secrets for the shared server |
 
 All of them are git-ignored. Never commit or share them.
 
@@ -83,21 +83,13 @@ Start Docker Desktop and wait until it is running. Then:
 pnpm services:up
 ```
 
-The first time takes a few minutes. It starts the database (Postgres), the call server (LiveKit) and the API. Check that all three are listed as running:
+The first time takes a few minutes. It starts the database (Postgres), the call server (LiveKit) and the API. The API creates the database tables by itself, and updates them each time it starts. Check that all three are listed as running:
 
 ```powershell
 pnpm services:status
 ```
 
-**Step 6. Create the database tables**
-
-```powershell
-pnpm --filter @hostbridge/api db:migrate
-```
-
-Without this step, accounts and rooms do not work.
-
-**Step 7. Start the app**
+**Step 6. Start the app**
 
 ```powershell
 pnpm dev:desktop
@@ -109,7 +101,7 @@ The first start also downloads Electron (about 360 MB). In the app, choose **Sig
 
 In part A only your own PC can reach the services. Here your PC becomes the server for your group, over the private network Tailscale. This setup is called "preprod". A server on the public internet is not set up yet.
 
-**Step 8. Install Tailscale**
+**Step 7. Install Tailscale**
 
 Install [Tailscale](https://tailscale.com/download) on your PC and sign in. This must show an address that starts with `100.`:
 
@@ -117,7 +109,7 @@ Install [Tailscale](https://tailscale.com/download) on your PC and sign in. This
 tailscale ip -4
 ```
 
-**Step 9. Set the host address**
+**Step 8. Set the host address**
 
 ```powershell
 pnpm host:set
@@ -125,15 +117,15 @@ pnpm host:set
 
 It finds your Tailscale address and writes it into the three `.env.preprod` files. To use another address, add it: `pnpm host:set 100.64.0.5`.
 
-**Step 10. Start the services for other people**
+**Step 9. Start the services for other people**
 
 ```powershell
 pnpm services:up:preprod
 ```
 
-This replaces the services of step 5 and uses the same database, so step 6 is still valid. Now open `http://<your address>:8787/health` in a browser, on your PC and on another PC in your Tailscale network. Both must get an answer. If only the other PC gets none, check Windows Firewall on your PC.
+This replaces the services of step 5 and uses the same database, so your accounts and rooms stay. Now open `http://<your address>:8787/health` in a browser, on your PC and on another PC in your Tailscale network. Both must get an answer. If only the other PC gets none, check Windows Firewall on your PC.
 
-**Step 11. Build the installer**
+**Step 10. Build the installer**
 
 ```powershell
 pnpm --filter @hostbridge/desktop pack:win:preprod
@@ -141,9 +133,9 @@ pnpm --filter @hostbridge/desktop pack:win:preprod
 
 The installer is `apps/desktop/release-preprod/HostBridge-Setup-<version>.exe`, with your address built in. Use this app on your own PC too: `pnpm dev:desktop` only works with the services of part A.
 
-**Step 12. Connect the others**
+**Step 11. Connect the others**
 
-Each person installs Tailscale, joins your Tailscale network, and installs the file from step 11. Create a room and send them the code. Your PC, Docker Desktop and Tailscale must be on during the call.
+Each person installs Tailscale, joins your Tailscale network, and installs the file from step 10. Create a room and send them the code. Your PC, Docker Desktop and Tailscale must be on during the call.
 
 If they already have HostBridge from the [releases](https://github.com/Rahulkumar703/HostBridge/releases), they can add your address under **Settings > Server** instead.
 
@@ -153,14 +145,13 @@ If they already have HostBridge from the [releases](https://github.com/Rahulkuma
 | ------------------------------------ | ------------------------------------------------------------------- |
 | Work on my PC only                   | Start Docker Desktop, `pnpm services:up`, `pnpm dev:desktop`        |
 | Run the server for others            | Start Tailscale and Docker Desktop, then `pnpm services:up:preprod` |
-| Use a new Tailscale address          | Steps 9 to 12 again                                                 |
+| Use a new Tailscale address          | Steps 8 to 11 again                                                 |
 | Stop the services (the data is kept) | `pnpm services:stop`                                                |
 
 **After you get new code** (`git pull`), with the services running:
 
 1. `pnpm install`
-2. `pnpm --filter @hostbridge/api db:migrate`
-3. `pnpm services:up`, or `pnpm services:up:preprod` if you run the server for others
+2. `pnpm services:up`, or `pnpm services:up:preprod` if you run the server for others
 
 ### Optional: try a call on one PC with two windows
 
@@ -189,12 +180,12 @@ To change the API itself, run it from the source instead of Docker: see [`docs/d
 | Problem                                            | Fix                                                                                                                    |
 | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `infrastructure/.env is missing`                   | Run `pnpm setup:env` (step 4)                                                                                          |
-| `infrastructure/.env.preprod is missing`           | Run `pnpm host:set` (step 9)                                                                                           |
-| `host:set` finds no address                        | Start Tailscale and sign in (step 8), or give the address yourself                                                     |
-| `services:up:preprod` cannot use the address       | Tailscale is off, or your address changed: start it, or repeat step 9                                                  |
+| `infrastructure/.env.preprod is missing`           | Run `pnpm host:set` (step 8)                                                                                           |
+| `host:set` finds no address                        | Start Tailscale and sign in (step 7), or give the address yourself                                                     |
+| `services:up:preprod` cannot use the address       | Tailscale is off, or your address changed: start it, or repeat step 8                                                  |
 | The shared server runs, but nobody can reach it    | Docker started before Tailscale. Start Tailscale, then run `pnpm services:stop:preprod` and `pnpm services:up:preprod` |
 | `docker compose` cannot connect                    | Start Docker Desktop and wait until it is running                                                                      |
-| Creating an account or a room fails                | Create the database tables (step 6)                                                                                    |
+| The app shows the server as Offline                | Read why: `docker logs hostbridge-api-1 --tail 20`                                                                     |
 | `pnpm dev:api` says port 8787 is in use            | The API already runs in Docker (`pnpm services:up`); use that one                                                      |
 | Port 5432, 7880, 7881 or 7882 busy                 | Stop the other program or change the port in `infrastructure/docker-compose.yml`                                       |
 | Changes to the preload or main process do not show | Quit the app fully and start it again (hot reload does not reload them)                                                |
@@ -209,7 +200,7 @@ More: [`docs/development/SETUP.md`](docs/development/SETUP.md).
 | -------------------------------------------------------------------------- | -------------------------------------------------------- |
 | `pnpm dev:desktop`                                                         | Run the Electron app in development                      |
 | `pnpm setup:env`                                                           | Create the settings files (step 4)                       |
-| `pnpm host:set [address]`                                                  | Write the server address into the preprod files (step 9) |
+| `pnpm host:set [address]`                                                  | Write the server address into the preprod files (step 8) |
 | `pnpm services:up:preprod`                                                 | The services for other people, over Tailscale            |
 | `pnpm --filter @hostbridge/desktop pack:win:preprod`                       | Build the installer                                      |
 | `pnpm dev:api`                                                             | Run the API from the source, not in Docker               |
@@ -219,7 +210,6 @@ More: [`docs/development/SETUP.md`](docs/development/SETUP.md).
 | `pnpm test:e2e:call`                                                       | Two or more real app windows on real LiveKit             |
 | `pnpm build`                                                               | Production build of every package                        |
 | `pnpm services:up` / `services:stop` / `services:status` / `services:logs` | Local Postgres, LiveKit and API in Docker                |
-| `pnpm --filter @hostbridge/api db:migrate`                                 | Create or update the database tables                     |
 | `pnpm audit:deps`                                                          | Dependency vulnerability audit                           |
 
 ## Repository layout

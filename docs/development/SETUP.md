@@ -48,11 +48,7 @@ pnpm services:up
 pnpm services:status
 ```
 
-4. Create the database tables. Do this on the first setup, and again whenever an update brings new files in `apps/api/drizzle/`. Starting the services never changes the database. Without this step, accounts and rooms do not work.
-
-```powershell
-pnpm --filter @hostbridge/api db:migrate
-```
+The API creates the database tables when it starts, and applies new files of `apps/api/drizzle/` on every later start (ADR-0038). `pnpm --filter @hostbridge/api db:migrate` does the same by hand and is normally not needed.
 
 | Service | Address | Note |
 |---|---|---|
@@ -67,8 +63,6 @@ Stop with `pnpm services:stop` (data is kept). Deleting the data volume (`docker
 One command writes the address into all three preprod env files (`apps/desktop/.env.preprod`, `apps/api/.env.preprod`, `infrastructure/.env.preprod`) and keeps their other lines: `pnpm host:set <ip>`. Without an address it uses `tailscale ip -4`; `--dry-run` shows what would change. Then run `pnpm services:up:preprod`. A desktop rebuild (`pack:win:preprod`) is only needed to change the default address baked into the app; anyone can instead add the host's address as a server tile in the app under Settings > Server. Test: `pnpm test:scripts`. Status: recommendation, implemented in `scripts/set-host.mjs`.
 
 ### Preprod (Tailscale test setup) secrets
-
-When an update has new files in `apps/api/drizzle/`, run `pnpm --filter @hostbridge/api db:migrate` first: starting the services never changes the database.
 
 `pnpm services:up:preprod` needs `infrastructure/.env.preprod` (created by `pnpm host:set`) and its own secrets file `apps/api/.env.preprod.docker` (git-ignored; example: `apps/api/.env.preprod.docker.example`). If that file is missing, the script creates it with random `JWT_SECRET`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` and `ALLOWED_ORIGINS=app://hostbridge`. It refuses to start if a secret is short or equals the dev value (`apps/api/.env.local`, `infrastructure/.env`). The preprod API container loads only this file, and the LiveKit container gets the same key and secret from it, so preprod never shares dev secrets. The database password still comes from `infrastructure/.env` (shared Postgres). Outside dev (preprod and prod) the API requires `ALLOWED_ORIGINS`; it has no default there. Preprod apps must be built with the preprod key (`pack:win:preprod`); a dev-built app cannot get tokens from preprod. Decision record: recommendation, implemented in code; not yet run against a real preprod stack unless noted in `docs/PROJECT_STATUS.md`.
 
@@ -151,7 +145,7 @@ Do not run the build or tests from a shell whose current folder is inside `apps/
 | `pnpm audit:deps` reports moderate findings | Known and recorded in section 7; CI fails only on high or critical |
 | `ERR_PNPM_IGNORED_BUILDS` | A dependency wants an install script not listed in `allowBuilds`. Review it, then set it to `true` or `false` in `pnpm-workspace.yaml` |
 | `docker compose` cannot connect | Docker Desktop is not running |
-| Creating an account or a room fails on a new setup | The database tables are missing. Run `pnpm --filter @hostbridge/api db:migrate` |
+| The app shows the server as Offline, or the API keeps restarting | Read why: `docker logs hostbridge-api-1 --tail 20`. If the tables could not be updated, the API does not start |
 | `pnpm dev:api` says port 8787 is in use | The API already runs in Docker. Use that one, or stop it first (section 6) |
 | Port 5432, 7880, 7881 or 7882 already in use | Another program uses it; stop that program or change the port in `docker-compose.yml` |
 | The app window is not in the taskbar | By design (`skipTaskbar`). Press `Ctrl+\` to hide or show it (changeable in Settings > Keyboard shortcuts) |
