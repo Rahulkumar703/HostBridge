@@ -33,6 +33,7 @@ function setup() {
     url: 'app://hostbridge/captions.html',
     focusSite: vi.fn(),
     sendDrag: vi.fn(),
+    detach: vi.fn(),
     log: vi.fn(),
   };
   const captions = createCaptions(deps);
@@ -136,6 +137,15 @@ describe('captions view', () => {
     t.mouse('mouseMove', 300);
     vi.runAllTimers();
     expect(t.deps.sendDrag).toHaveBeenCalledTimes(3);
+  });
+
+  it('moves to its own window by its button only', () => {
+    const t = setup();
+    t.set('one');
+    t.emit('did-navigate-in-page', 'app://hostbridge/captions.html#other');
+    expect(t.deps.detach).not.toHaveBeenCalled();
+    t.emit('did-navigate-in-page', 'app://hostbridge/captions.html#move-1');
+    expect(t.deps.detach).toHaveBeenCalledTimes(1);
   });
 
   it('is made again at the next rows after its process died, and never logs text', () => {

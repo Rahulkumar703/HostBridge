@@ -43,16 +43,16 @@ const NOT_SAVED = ' Others in the call saw it, but it was not saved.';
 function failureText(status: number): string {
   switch (status) {
     case 401:
-      return 'Your sign-in ended. Sign in again to send subtitles.';
+      return 'Your sign-in ended. Sign in again to send captions.';
     case 403:
       return 'You cannot send here: the owner closed the chat, or you are no longer in this room.';
     case 404:
     case 410:
-      return 'This room has closed, so subtitles cannot be sent to it.';
+      return 'This room has closed, so captions cannot be sent to it.';
     case 409:
-      return 'These subtitles could not be sent as they are. Select them again and try once more.';
+      return 'These captions could not be sent as they are. Select them again and try once more.';
     case 413:
-      return 'These subtitles are too long. Choose fewer lines.';
+      return 'These captions are too long. Choose fewer lines.';
     case 429:
       return 'You are sending too fast. Wait a minute and try again.';
     default:

@@ -7,6 +7,7 @@ export * from './chat';
 export * from './subtitleNotice';
 export * from './constants';
 export * from './environments';
+export * from './floats';
 export * from './history';
 export * from './ipc';
 export * from './keymap';

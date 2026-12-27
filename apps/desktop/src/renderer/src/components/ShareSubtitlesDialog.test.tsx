@@ -140,9 +140,9 @@ describe('Share in an opened saved meeting', () => {
       </ShareStoreProvider>,
     );
     const list = await screen.findByLabelText('Saved meetings');
-    expect(within(list).queryByRole('button', { name: 'Share saved subtitles' })).toBeNull();
+    expect(within(list).queryByRole('button', { name: 'Share saved captions' })).toBeNull();
     const meeting = await openMeeting();
-    const share = await within(meeting).findByRole('button', { name: 'Share saved subtitles' });
+    const share = await within(meeting).findByRole('button', { name: 'Share saved captions' });
     await vi.waitFor(() => expect((share as HTMLButtonElement).disabled).toBe(false));
     expect(share.textContent).toBe('');
     const copy = within(meeting).getByRole('button', { name: 'Copy all' });
@@ -150,7 +150,7 @@ describe('Share in an opened saved meeting', () => {
     expect(copy.parentElement).toBe(share.parentElement);
     expect(download.nextElementSibling).toBe(share);
     fireEvent.click(share);
-    expect(await screen.findByRole('dialog', { name: 'Share subtitles' })).toBeTruthy();
+    expect(await screen.findByRole('dialog', { name: 'Share captions' })).toBeTruthy();
   });
 
   it('closes the popup after sending and shows the result in the meeting', async () => {
@@ -168,14 +168,14 @@ describe('Share in an opened saved meeting', () => {
       </ShareStoreProvider>,
     );
     const meeting = await openMeeting();
-    const share = await within(meeting).findByRole('button', { name: 'Share saved subtitles' });
+    const share = await within(meeting).findByRole('button', { name: 'Share saved captions' });
     await vi.waitFor(() => expect((share as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(share);
-    const dialog = await screen.findByRole('dialog', { name: 'Share subtitles' });
+    const dialog = await screen.findByRole('dialog', { name: 'Share captions' });
     fireEvent.click(await within(dialog).findByRole('checkbox', { name: 'Ana' }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Send to 1 chat' }));
     await vi.waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: 'Share subtitles' })).toBeNull(),
+      expect(screen.queryByRole('dialog', { name: 'Share captions' })).toBeNull(),
     );
     expect(within(meeting).getByRole('status').textContent).toBe('Sent to Ana.');
   });
@@ -184,6 +184,6 @@ describe('Share in an opened saved meeting', () => {
     render(<RoomHistory code="ABCDEFGHJK" api={api} />);
     const meeting = await openMeeting();
     await within(meeting).findByRole('button', { name: 'Copy all' });
-    expect(within(meeting).queryByRole('button', { name: 'Share saved subtitles' })).toBeNull();
+    expect(within(meeting).queryByRole('button', { name: 'Share saved captions' })).toBeNull();
   });
 });

@@ -12,6 +12,7 @@ import {
   loadAlwaysOnTop,
   loadBrowserPrefs,
   loadCaptureHidden,
+  loadFloatPrefs,
   loadKeyEnabled,
   saveCaptureHidden,
   saveKeyEnabled,
@@ -109,6 +110,19 @@ describe('window settings store', () => {
     expect(loaded.toggleCaptureVisibility).toBe(false);
   });
 
+  it('keeps the separate-window settings when an older version saved one more', async () => {
+    await writeFile(
+      file,
+      '{"floatPrefs":{"browser":true,"browserOpacity":0.85,"browserInShare":true}}',
+      'utf8',
+    );
+    expect(await loadFloatPrefs(file)).toEqual({
+      browser: true,
+      captions: false,
+      plainPanels: true,
+    });
+  });
+
   it('keeps valid keyEnabled entries and defaults the missing or invalid ones', async () => {
     await writeFile(
       file,
@@ -165,7 +179,12 @@ describe('browser mode settings', () => {
       pasteNoticeAccepted: true,
     };
     await writeFile(file, JSON.stringify({ browserPrefs: saved }), 'utf8');
-    expect(await loadBrowserPrefs(file)).toEqual({ ...saved, pasteMode: 'off' });
+    // `pasteMyVoice` was removed too: it is dropped, and nothing else is lost.
+    expect(await loadBrowserPrefs(file)).toEqual({
+      keepLoaded: true,
+      pasteMode: 'off',
+      pasteNoticeAccepted: true,
+    });
   });
 
   it('loses nothing when several settings are saved at the same moment', async () => {

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChatPasteMode } from '@hostbridge/shared';
 import {
+  BOX_GRACE_MS,
   BUSY_RETRY_MS,
   CALL_TIMEOUT_MS,
   chatOriginOf,
@@ -107,39 +108,21 @@ describe('words held back', () => {
     ['https://chatgpt.com/', null],
     ['https://chatgpt.com/c/abc-1?model=x', 'abc-1'],
     ['https://chatgpt.com/g/g-1/c/abc-2#end', 'abc-2'],
+    ['https://chatgpt.com/uc/signed-out-3', 'signed-out-3'],
   ])('knows the conversation of %s', (url, id) => {
     expect(conversationOf(url)).toBe(id);
   });
 });
 
 describe('which lines', () => {
-  it('takes computer sound and others, never the own voice unless asked', async () => {
+  it('takes everything that gets captions, and nothing else', async () => {
     const t = setup();
-    t.say('unknown own', 'mic:me');
     t.say('other source', 'x:1');
-    t.paster.setOwnVoice('mic:me');
     t.say('mine', 'mic:me');
     t.say('theirs', 'mic:you');
-    await t.tick(QUIET_MS);
     t.say('computer', 'share:computer');
     await t.tick(QUIET_MS);
-    expect(t.texts()).toEqual(['theirs', 'computer']);
-    t.paster.setMyVoice(true);
-    t.say('mine now', 'mic:me');
-    await t.tick(QUIET_MS);
-    t.paster.setOwnVoice(null);
-    t.say('still mine', 'mic:me');
-    await t.tick(QUIET_MS);
-    expect(t.texts().slice(2)).toEqual(['mine now', 'still mine']);
-  });
-
-  it('drops the waiting text when the own voice is switched off again', async () => {
-    const t = setup();
-    t.paster.setMyVoice(true);
-    t.say('mine', 'mic:me');
-    t.paster.setMyVoice(false);
-    await t.tick(MAX_WAIT_MS);
-    expect(t.run).not.toHaveBeenCalled();
+    expect(t.texts()).toEqual(['mine theirs computer']);
   });
 
   it('makes one line of plain text and ignores empty lines', async () => {
@@ -157,12 +140,11 @@ describe('send mode', () => {
     t.say('one');
     await t.tick(UNFINISHED_MS - 1);
     t.say('two', 'mic:other');
-    t.paster.setOwnVoice('mic:me');
     t.say('three', 'mic:you');
     await t.tick(UNFINISHED_MS - 1);
     expect(t.run).not.toHaveBeenCalled();
     await t.tick(1);
-    expect(t.run.mock.calls).toEqual([['one three']]);
+    expect(t.run.mock.calls).toEqual([['one two three']]);
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -196,12 +178,6 @@ describe('send mode', () => {
     expect(t.run).toHaveBeenCalledTimes(1);
     await t.tick(1);
     expect(t.run).toHaveBeenCalledTimes(2);
-    // The own voice, which is not sent, delays nothing.
-    t.paster.setOwnVoice('mic:me');
-    t.say('Last one.');
-    t.paster.setSpeaking('mic:me', true);
-    await t.tick(DONE_MS);
-    expect(t.run).toHaveBeenCalledTimes(3);
   });
 
   it('sends at the latest 20 s after the first line', async () => {
@@ -288,21 +264,40 @@ describe('send mode', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('keeps the text while paused and retries only on a line or a page load', async () => {
+  it('keeps looking for a missing message box, and says so only after a while', async () => {
     const t = setup();
     t.page.answer = 'no-composer';
     t.say('one');
     await t.tick(QUIET_MS);
+    expect(t.paster.status()).toBe('ready'); // the page may still be drawing
+    await t.tick(BOX_GRACE_MS + DRAFT_RETRY_MS);
+    expect(t.paster.status()).toBe('paused');
+    t.say('two');
+    t.page.answer = 'ok';
+    await t.tick(DRAFT_RETRY_MS);
+    expect(t.texts().at(-1)).toBe('one two');
+    expect(t.paster.status()).toBe('ready');
+  });
+
+  it('says when the website asks if the person is human, and goes on afterwards', async () => {
+    const t = setup();
+    t.page.answer = 'human-check';
+    t.say('one');
+    await t.tick(QUIET_MS);
+    expect(t.paster.status()).toBe('check');
+    t.page.answer = 'ok';
+    await t.tick(DRAFT_RETRY_MS);
+    expect(t.paster.status()).toBe('ready');
+    expect(t.texts().at(-1)).toBe('one');
+  });
+
+  it('stops looking when the words are too old', async () => {
+    const t = setup();
+    t.page.answer = 'no-composer';
+    t.say('one');
+    await t.tick(HELD_MAX_MS + 3 * DRAFT_RETRY_MS);
     expect(t.paster.status()).toBe('paused');
     expect(vi.getTimerCount()).toBe(0);
-    t.say('two');
-    await t.tick(QUIET_MS);
-    expect(t.texts()).toEqual(['one', 'one two']);
-    t.page.answer = 'ok';
-    t.paster.pageLoaded();
-    await t.tick(QUIET_MS);
-    expect(t.texts()[2]).toBe('one two');
-    expect(t.paster.status()).toBe('ready');
   });
 
   it('drops lines elsewhere and never sends them later', async () => {

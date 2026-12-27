@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { HistoryApi, SubtitlePrefs } from '@hostbridge/shared';
 import { SUBTITLE_PREFS_CHANGED } from '../hooks/useSubtitlePrefs';
+import { MicIcon, ScreenIcon } from './Icons';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { Toggle } from './ui/Toggle';
 
@@ -49,32 +50,71 @@ function Failure({ message }: { message: string | null }) {
   ) : null;
 }
 
-/** Whose voice gets subtitles (Settings > Subtitles and the call options). */
-export function SubtitleSourceToggles({ api }: { api: PrefsApi }) {
+type SourceKey = 'subtitleMyVoice' | 'subtitleMySound' | 'subtitleOthers' | 'subtitleOthersScreen';
+
+const SOURCES: readonly {
+  who: string;
+  about: string;
+  voice: SourceKey;
+  screen: SourceKey;
+}[] = [
+  {
+    who: 'Me',
+    about: 'Screen is the sound this PC plays.',
+    voice: 'subtitleMyVoice',
+    screen: 'subtitleMySound',
+  },
+  {
+    who: 'Others',
+    about: 'Screen is the sound of a screen they share.',
+    voice: 'subtitleOthers',
+    screen: 'subtitleOthersScreen',
+  },
+];
+
+/** What gets captions (Settings > Captions and the call options): microphone, screen or both. */
+export function CaptionSources({ api }: { api: PrefsApi }) {
   const { prefs, error, update } = usePrefsForm(api);
+  const chip = (who: string, key: SourceKey, name: string, icon: ReactNode) => {
+    const on = prefs?.[key] === true;
+    return (
+      <button
+        type="button"
+        aria-pressed={on}
+        aria-label={`${who}: ${name}`}
+        onClick={() => void update({ [key]: !on })}
+        className={`btn ${on ? 'btn-primary' : 'btn-secondary-glass'} btn-sm [&_svg]:size-4`}
+      >
+        {icon}
+        {name}
+      </button>
+    );
+  };
   return (
     <>
       <Failure message={error} />
-      {prefs && (
-        <>
-          <Toggle
-            label="Other people"
-            description="Their voices, and the sound of a screen they share."
-            checked={prefs.subtitleOthers}
-            onChange={(subtitleOthers) => void update({ subtitleOthers })}
-          />
-          <Toggle
-            label="My own voice"
-            checked={prefs.subtitleMyVoice}
-            onChange={(subtitleMyVoice) => void update({ subtitleMyVoice })}
-          />
-          <Toggle
-            label="My computer sound"
-            description="What this PC plays, like a video or a meeting. You do not have to share your screen."
-            checked={prefs.subtitleMySound}
-            onChange={(subtitleMySound) => void update({ subtitleMySound })}
-          />
-        </>
+      {prefs &&
+        SOURCES.map(({ who, about, voice, screen }) => (
+          <div
+            key={who}
+            role="group"
+            aria-label={who}
+            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 short:py-2"
+          >
+            <div className="min-w-0">
+              <div className="font-medium">{who}</div>
+              <div className="text-sm text-muted">{about}</div>
+            </div>
+            <div className="flex gap-2">
+              {chip(who, voice, 'Microphone', <MicIcon />)}
+              {chip(who, screen, 'Screen', <ScreenIcon />)}
+            </div>
+          </div>
+        ))}
+      {prefs && !SOURCES.some((s) => prefs[s.voice] || prefs[s.screen]) && (
+        <p role="status" className="py-3 text-sm text-warn short:py-2">
+          Nothing is chosen, so no captions will show.
+        </p>
       )}
     </>
   );
@@ -102,8 +142,8 @@ export function SubtitleHistorySettings({
             onChange={(autoCopyLines) => void update({ autoCopyLines })}
           />
           <Toggle
-            label="Save subtitles on this PC"
-            description="For rooms you own and direct calls. Kept encrypted for up to 24 hours."
+            label="Save captions on this PC"
+            description="What everyone says, in rooms you own and direct calls. Kept encrypted for up to 24 hours."
             checked={prefs.saveHistory}
             onChange={(on) => {
               if (!on) setOffering(true);

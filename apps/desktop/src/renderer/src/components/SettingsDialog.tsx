@@ -8,6 +8,7 @@ import type {
 } from '@hostbridge/shared';
 import type { RoomsApi } from '../api/roomsClient';
 import { bridgeBrowser } from '../hooks/useBrowser';
+import type { FloatsController } from '../hooks/useFloats';
 import type { DmStoreApi } from '../messaging/dmStore';
 import type { CallState } from '../realtime/types';
 import { BackIcon } from './Icons';
@@ -67,6 +68,8 @@ interface SettingsDialogProps {
   initialPage?: SettingsTarget;
   /** Subtitles are on in the call: the model cannot be removed now. */
   subtitlesRunning?: boolean;
+  /** The browser and the captions in windows of their own (ADR-0039). */
+  floats: Pick<FloatsController, 'prefs' | 'set'>;
   /** Everything the Window & privacy page changes. */
   windowOptions: Omit<ComponentProps<typeof WindowPage>, 'info'>;
   onSignOut(): void;
@@ -86,6 +89,7 @@ export function SettingsDialog({
   devices,
   initialPage = 'home',
   subtitlesRunning = false,
+  floats,
   windowOptions,
   onSignOut,
   onClose,
@@ -170,7 +174,9 @@ export function SettingsDialog({
           {page === 'server' && <ServerSettings api={window.hostbridge} />}
           {page === 'about' && <AboutPage info={info} inCall={inCall} />}
           <Suspense fallback={<SettingsPageSkeleton label="Loading" />}>
-            {page === 'subtitles' && <SubtitlesPage subtitlesRunning={subtitlesRunning} />}
+            {page === 'subtitles' && (
+              <SubtitlesPage subtitlesRunning={subtitlesRunning} floats={floats} />
+            )}
             {page === 'keys' && (
               <KeyMapping
                 keymap={keymap.value}

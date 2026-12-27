@@ -117,7 +117,7 @@ test('the message box formats while writing, and the cursor and keys behave', as
     // An emoji goes where the cursor was.
     await page.keyboard.type('ab');
     await box.press('ArrowLeft');
-    await page.getByRole('button', { name: 'Add emoji' }).click();
+    await page.getByRole('button', { name: 'Attach' }).click();
     await page.getByRole('button', { name: 'thumbs up' }).click();
     await expect.poll(raw).toBe('a👍b');
 

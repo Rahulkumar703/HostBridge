@@ -28,8 +28,6 @@ export interface BrowserController {
   setBounds(bounds: BrowserBounds): void;
   setCaptions(captions: CaptionView): void;
   onCaptionDrag(listener: (drag: CaptionDrag) => void): () => void;
-  /** The subtitle source of your own microphone, or null outside a call. */
-  setOwnVoice(sourceId: string | null): void;
   onShortcut(listener: (action: InAppKeymapAction) => void): () => void;
 }
 
@@ -114,10 +112,6 @@ export function useBrowser(): BrowserController {
     (listener: (drag: CaptionDrag) => void) => bridge?.onCaptionDrag?.(listener) ?? ignore,
     [bridge],
   );
-  const setOwnVoice = useCallback(
-    (sourceId: string | null) => void bridge?.setOwnVoice(sourceId).catch(ignore),
-    [bridge],
-  );
   const onShortcut = useCallback(
     (listener: (action: InAppKeymapAction) => void) => bridge?.onShortcut(listener) ?? ignore,
     [bridge],
@@ -135,7 +129,6 @@ export function useBrowser(): BrowserController {
       setBounds,
       setCaptions,
       onCaptionDrag,
-      setOwnVoice,
       onShortcut,
     }),
     [
@@ -149,7 +142,6 @@ export function useBrowser(): BrowserController {
       setBounds,
       setCaptions,
       onCaptionDrag,
-      setOwnVoice,
       onShortcut,
     ],
   );

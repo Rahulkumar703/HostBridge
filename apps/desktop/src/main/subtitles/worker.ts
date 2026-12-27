@@ -90,7 +90,7 @@ function createLocal(init: NonNullable<Init['local']>, port: MessagePortMain) {
     onDiag: (kind, count, detail) =>
       parentPort.postMessage({
         type: 'log',
-        message: `subtitles ${kind} x${count}${detail ? ` (${detail})` : ''}`,
+        message: `captions ${kind} x${count}${detail ? ` (${detail})` : ''}`,
       }),
   };
   return new SubtitleEngine(options);

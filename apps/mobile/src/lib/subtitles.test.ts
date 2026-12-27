@@ -28,10 +28,10 @@ describe('subtitle formatting', () => {
   });
 
   it('builds header, copy text and preview', () => {
-    expect(subtitleHeader(card, '10:00')).toBe('Subtitles · 2 lines · 10:00');
+    expect(subtitleHeader(card, '10:00')).toBe('Captions · 2 lines · 10:00');
     expect(subtitleCopyText(card)).toBe('[0:00] Asha: Hello\n[1:05] Ben: Hi there');
-    expect(subtitlePreviewText(null, card)).toBe('Subtitles (2 lines)');
-    expect(subtitlePreviewText('Subtitles (2 lines)', null)).toBe('Subtitles (2 lines)');
+    expect(subtitlePreviewText(null, card)).toBe('Captions (2 lines)');
+    expect(subtitlePreviewText('Captions (2 lines)', null)).toBe('Captions (2 lines)');
   });
 });
 
@@ -75,7 +75,7 @@ describe('live and stored subtitle copies', () => {
         id: '5',
         kind: 'subtitle',
         senderId: 'u1',
-        text: 'Subtitles (2 lines)',
+        text: 'Captions (2 lines)',
         createdAt: '2026-12-19T10:00:01.000Z',
         clientId: CID,
         subtitle: card,

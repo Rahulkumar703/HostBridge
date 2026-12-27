@@ -16,6 +16,8 @@ export interface CaptionsProps {
   position: number | null;
   /** The person moved them: save the new place. */
   onMove(position: number): void;
+  /** Move them to a window of their own; brings the button for it. */
+  onDetach?(): void;
   /** Keep the default place above ChatGPT's message box. */
   raised?: boolean;
   /** Cover the window below the title bar (a full-window tile) instead of the parent. */
@@ -32,6 +34,7 @@ export function Captions({
   compact,
   position,
   onMove,
+  onDetach,
   raised = false,
   full = false,
   mirror = false,
@@ -63,7 +66,12 @@ export function Captions({
     el.style.setProperty('translate', `-50% -${down}%`);
   }, [current, raised]);
 
-  const schedule = useCaptionMirror(area, block, { rows, compact, on: mirror }, setCaptions);
+  const schedule = useCaptionMirror(
+    area,
+    block,
+    { rows, compact, on: mirror, canDetach: onDetach !== undefined },
+    setCaptions,
+  );
   useLayoutEffect(schedule, [schedule, current]);
 
   function moveBy(dy: number) {
@@ -117,7 +125,7 @@ export function Captions({
   return (
     <div
       ref={area}
-      className={`pointer-events-none z-[35] ${full ? 'fixed inset-x-0 top-9 bottom-0' : 'absolute inset-0'}`}
+      className={`pointer-events-none z-[35] ${full ? 'fixed inset-x-0 top-(--title-bar) bottom-0' : 'absolute inset-0'}`}
     >
       <div ref={place} className="absolute left-1/2 w-[min(90%,48rem)]">
         <div
@@ -135,7 +143,11 @@ export function Captions({
           onKeyDown={onKeyDown}
           className="pointer-events-auto mx-auto w-fit max-w-full cursor-ns-resize touch-none rounded-lg"
         >
-          <CaptionRows rows={rows} compact={compact} />
+          <CaptionRows
+            rows={rows}
+            compact={compact}
+            {...(onDetach ? { button: 'detach', onButton: onDetach, buttonFocus: !mirror } : {})}
+          />
         </div>
       </div>
     </div>

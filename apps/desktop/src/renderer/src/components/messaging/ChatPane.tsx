@@ -7,8 +7,10 @@ import {
   type DirectConversation,
   type DmCallMedia,
   type LocalMessage,
+  type SubtitleCard,
 } from '@hostbridge/shared';
 import { senderName } from '../../messaging/conversations';
+import { directCallCodes } from '../../messaging/directCall';
 import { useEffect, useMemo, useState } from 'react';
 import { useWindowShown } from '../../hooks/useWindowShown';
 import type { DmState, DmStoreApi } from '../../messaging/dmStore';
@@ -100,6 +102,18 @@ export function ChatPane({ store, state, conversation, myId, myName, ...rest }: 
     void store.loadMessages(id);
     return () => store.setActive(null);
   }, [store, id]);
+
+  // The clip: saved captions of this room, or of the calls with this person.
+  const captions = {
+    codes: room
+      ? [plainRoomCode(room.code)]
+      : directCallCodes({ conversations: [conversation], messages: state.messages }),
+    api: window.hostbridge?.history,
+    send: async (text: string) => {
+      if (!(await store.sendText(conversation, text))) throw new Error('Not sent');
+    },
+    ...(direct ? { sendCard: (card: SubtitleCard) => store.sendCard(direct, card) } : {}),
+  };
 
   // Reading: the newest message from the other person is marked read while this chat is on screen
   // (they see golden ticks, so a hidden window must not count).
@@ -218,6 +232,7 @@ export function ChatPane({ store, state, conversation, myId, myName, ...rest }: 
       <Composer
         name={peer}
         {...(room ? { max: CHAT_MAX_TEXT } : {})}
+        captions={captions}
         onSend={(text) => store.send(conversation, text)}
       />
       {forwarding && (

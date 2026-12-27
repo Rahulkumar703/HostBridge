@@ -16,6 +16,7 @@ it('turns the switch off when the engine stopped by itself, but not while it sta
       return () => undefined;
     },
     onText: () => () => undefined,
+    onListening: () => () => undefined,
     pushPcm: () => undefined,
   } as unknown as SubtitlesAdapter;
   const { result } = renderHook(() =>

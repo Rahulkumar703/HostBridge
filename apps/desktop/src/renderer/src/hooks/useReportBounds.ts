@@ -9,7 +9,10 @@ export function useReportBounds(
   box: RefObject<HTMLElement | null>,
   hidden: boolean,
   send: (bounds: BrowserBounds) => void,
+  bare = false,
 ): void {
+  const bareRef = useRef(bare);
+  bareRef.current = bare;
   const hiddenRef = useRef(hidden);
   hiddenRef.current = hidden;
   const sendRef = useRef(send);
@@ -36,6 +39,7 @@ export function useReportBounds(
         y: pixel(rect.top),
         width: pixel(rect.width),
         height: pixel(rect.height),
+        ...(bareRef.current ? { bare: true } : {}),
       });
     });
   }, [box, report]);

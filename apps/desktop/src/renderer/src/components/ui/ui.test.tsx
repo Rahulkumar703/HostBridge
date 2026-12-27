@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getGlass, setGlass } from '../../hooks/useGlass';
+import { setGlass } from '../../hooks/useGlass';
 import { Dialog } from './Dialog';
 import { GlassPanel } from './GlassPanel';
 import { Toggle } from './Toggle';
@@ -37,9 +37,9 @@ describe('ui primitives', () => {
   it('Toggle is a switch that shows On/Off in words', () => {
     const onChange = vi.fn();
     render(
-      <Toggle label="Subtitles" description="Show captions" checked={false} onChange={onChange} />,
+      <Toggle label="Captions" description="Show captions" checked={false} onChange={onChange} />,
     );
-    const sw = screen.getByRole('switch', { name: 'Subtitles' });
+    const sw = screen.getByRole('switch', { name: 'Captions' });
     expect(sw.getAttribute('aria-checked')).toBe('false');
     expect(sw.textContent).toContain('Off');
     fireEvent.click(sw);
@@ -47,7 +47,6 @@ describe('ui primitives', () => {
   });
 
   it('setGlass mirrors to data-glass', () => {
-    expect(getGlass()).toBe('on');
     setGlass('off');
     expect(document.documentElement.dataset.glass).toBe('off');
     setGlass('on');

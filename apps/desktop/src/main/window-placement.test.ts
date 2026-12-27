@@ -6,6 +6,8 @@ import {
   nextCorner,
   nextSize,
   nudge,
+  placeExactly,
+  REACHABLE,
   type Rect,
 } from './window-placement';
 
@@ -30,11 +32,31 @@ describe('window placement', () => {
     expect(moved.y).toBe(CORNER_MARGIN);
   });
 
-  it('nudges by one step and never leaves the screen', () => {
+  it('nudges past the edges without resizing, and leaves a strip to find it by', () => {
     expect(nudge(win(100, 100), area, 1, 0)).toEqual(win(100 + NUDGE_STEP, 100));
     expect(nudge(win(100, 100), area, 0, -1)).toEqual(win(100, 100 - NUDGE_STEP));
-    expect(nudge(win(10, 10), area, -1, -1)).toEqual(win(0, 0));
-    expect(nudge(win(1280, 620), area, 1, 1)).toEqual(win(1280, 620));
+    expect(nudge(win(10, 10), area, -1, -1)).toEqual(win(-30, -30));
+    expect(nudge(win(1280, 620), area, 1, 1)).toEqual(win(1320, 660));
+    // Bigger than the screen: still only moved.
+    expect(nudge(win(0, 0, 3000, 2000), area, 1, 0)).toEqual(win(40, 0, 3000, 2000));
+    let far = win(100, 100);
+    for (let i = 0; i < 100; i += 1) far = nudge(far, area, -1, -1);
+    expect(far).toEqual(win(REACHABLE - 640, REACHABLE - 420));
+    for (let i = 0; i < 100; i += 1) far = nudge(far, area, 1, 1);
+    expect(far).toEqual(win(1920 - REACHABLE, 1040 - REACHABLE));
+  });
+
+  it('does not grow while it is moved on a scaled screen', () => {
+    let bounds = win(100, 100, 962, 677);
+    // What Windows does at 125%: the size asked for comes back a little bigger.
+    const scaled = {
+      getBounds: () => bounds,
+      setBounds: (b: Rect) => {
+        bounds = { ...b, width: b.width + 2, height: b.height + 1 };
+      },
+    };
+    for (let i = 0; i < 20; i += 1) placeExactly(scaled, nudge(bounds, area, 1, 0));
+    expect(bounds).toEqual(win(900, 100, 962, 677));
   });
 
   it('cycles the preset sizes and wraps to the smallest', () => {

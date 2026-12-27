@@ -24,15 +24,11 @@ interface ComposerPopupProps {
   triggerIcon: ReactNode;
   tabs: readonly PopupTab[];
   disabled?: boolean;
-  /**
-   * `wide`: the popup spans the nearest positioned ancestor (the composer block) and sits above
-   * it. Otherwise it hangs above its own button.
-   */
-  wide?: boolean;
 }
 
 /**
- * The one popover of every composer: a round button that opens a glass popup with a row of icon
+ * The one popover of every composer: a round button that opens a glass popup above the nearest
+ * positioned ancestor (the composer block), with a row of icon
  * tabs (hidden when there is only one tab). Escape or a click outside closes it and Escape
  * returns focus to the button. Tab content decides for itself whether to call `close`.
  */
@@ -41,7 +37,6 @@ export function ComposerPopup({
   triggerIcon,
   tabs,
   disabled = false,
-  wide = false,
 }: ComposerPopupProps) {
   const [open, setOpen] = useState(false);
   const [activeId, setActiveId] = useState(tabs[0]?.id ?? '');
@@ -63,17 +58,21 @@ export function ComposerPopup({
       const target = event.target as Node;
       if (!box.current?.contains(target) && !button.current?.contains(target)) setOpen(false);
     };
+    // On the document: after a button inside was used and switched off, nothing in here has the focus.
+    const onEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation(); // Escape closes only the popup (not a maximized tile)
+      setOpen(false);
+      button.current?.focus();
+    };
     document.addEventListener('pointerdown', onDown);
-    return () => document.removeEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onEscape, true);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onEscape, true);
+    };
     // Focus moves only when the popup opens, not on every tab change.
   }, [open]);
-
-  function onKeyDown(event: KeyboardEvent) {
-    if (event.key !== 'Escape' || !open) return;
-    event.stopPropagation(); // Escape closes only the popup (not a maximized tile)
-    setOpen(false);
-    button.current?.focus();
-  }
 
   function onTabKeyDown(event: KeyboardEvent, index: number) {
     const last = tabs.length - 1;
@@ -98,7 +97,7 @@ export function ComposerPopup({
   const panelId = `${baseId}-panel`;
 
   return (
-    <div className={wide ? '' : 'relative'} onKeyDown={onKeyDown}>
+    <div>
       <button
         ref={button}
         type="button"
@@ -119,9 +118,7 @@ export function ComposerPopup({
           id={panelId}
           role="dialog"
           aria-label={triggerLabel}
-          className={`glass-popover emoji-blur absolute bottom-full z-50 mb-2 flex flex-col gap-2 p-2 ${
-            wide ? 'inset-x-0 max-w-[22rem]' : 'right-0 w-max max-w-[calc(100vw-1rem)]'
-          }`}
+          className="glass-popover emoji-blur absolute inset-x-0 bottom-full z-50 mb-2 flex max-w-[22rem] flex-col gap-2 p-2"
         >
           {showTabs && (
             <div role="tablist" aria-label={triggerLabel} className="flex gap-1">

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { AppInfo } from '@hostbridge/shared';
-import { getGlass, setGlass } from '../../hooks/useGlass';
 import { Toggle } from '../ui/Toggle';
+import { OpacitySlider } from './OpacitySlider';
 import { SettingsGroup } from './SettingsGroup';
 
 /** Settings > Window & privacy. */
@@ -12,6 +12,9 @@ export function WindowPage({
   onToggleClickThrough,
   clickThroughRefused,
   clickThroughKey,
+  both = false,
+  plainPanels,
+  onPlainPanels,
 }: {
   info: AppInfo | null;
   onToggleContentProtection(): void;
@@ -23,6 +26,11 @@ export function WindowPage({
   clickThroughRefused: boolean;
   /** Display text of the key that turns click-through off, for example "Ctrl + Alt + T". */
   clickThroughKey: string;
+  /** The browser is in its own window: these act on both. */
+  both?: boolean;
+  /** Solid panels in every window; main keeps it. */
+  plainPanels: boolean;
+  onPlainPanels(on: boolean): void;
 }) {
   // Always on top lives in the main process (saved there); this page only shows and changes it.
   const [alwaysOnTop, setAlwaysOnTop] = useState<boolean | null>(null);
@@ -36,15 +44,13 @@ export function WindowPage({
       current = false;
     };
   }, []);
-  const [plain, setPlain] = useState(getGlass() === 'off');
-  const solid = Math.round((info?.opacity ?? 1) * 100);
 
   return (
     <>
       <SettingsGroup title="Privacy">
         <Toggle
           label="Hide from screen share"
-          description="Other people cannot see this window in a screen share or recording."
+          description="Others cannot see any HostBridge window in a screen share or recording."
           checked={info?.contentProtection ?? true}
           onChange={onToggleContentProtection}
         />
@@ -61,39 +67,24 @@ export function WindowPage({
               .catch(() => undefined)
           }
         />
-        <div className="grid gap-2 py-3 short:py-2">
-          <div className="flex items-center justify-between gap-4">
-            <label htmlFor="window-opacity" className="font-medium">
-              See through the window
-            </label>
-            <span className="text-sm text-muted tabular-nums">{solid}% solid</span>
-          </div>
-          <input
-            id="window-opacity"
-            type="range"
-            min={30}
-            max={100}
-            step={5}
-            value={solid}
-            disabled={!info}
-            onChange={(event) => onChangeOpacity(Number(event.target.value) / 100)}
-            className="w-full accent-accent"
-          />
-        </div>
+        <OpacitySlider
+          id="window-opacity"
+          label={both ? 'See through both windows' : 'See through the window'}
+          value={info?.opacity ?? 1}
+          disabled={!info}
+          onChange={onChangeOpacity}
+        />
         <Toggle
-          label="Click through the window"
-          description={`The mouse uses the window behind, and Settings closes. Turn it off with ${clickThroughKey}, or start HostBridge again.`}
+          label={both ? 'Click through both windows' : 'Click through the window'}
+          description={`Clicks go to ${both ? 'what is' : 'the window'} behind. Turn it off with ${clickThroughKey}.`}
           checked={info?.clickThrough ?? false}
           onChange={onToggleClickThrough}
         />
         <Toggle
           label="Plain panels"
-          description="Solid panels instead of frosted glass. Easier to read."
-          checked={plain}
-          onChange={(on) => {
-            setGlass(on ? 'off' : 'on');
-            setPlain(on);
-          }}
+          description="Solid instead of frosted glass. Easier to read."
+          checked={plainPanels}
+          onChange={onPlainPanels}
         />
       </SettingsGroup>
       {clickThroughRefused && (

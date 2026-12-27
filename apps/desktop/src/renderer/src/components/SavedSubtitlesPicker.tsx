@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import type { HistoryApi, HistoryEntry, HistorySessionSummary } from '@hostbridge/shared';
+import type {
+  HistoryApi,
+  HistoryEntry,
+  HistorySessionSummary,
+  SubtitleCard,
+} from '@hostbridge/shared';
 import {
   buildChatMessages,
   HISTORY_CHAT_MAX_MESSAGES,
@@ -13,32 +18,41 @@ import { MeetingPreview } from './MeetingPreview';
 
 export type SavedSubtitlesApi = Pick<HistoryApi, 'sessions' | 'get'>;
 
-function Empty({ children }: { children: string }) {
+type Meeting = HistorySessionSummary & { code: string };
+
+function Empty() {
   return (
     <div className="flex flex-col items-center gap-2 px-2 py-3 text-center text-muted">
       <EmptySubtitlesArt />
-      <p className="text-sm">{children}</p>
+      <p className="text-sm">
+        Nothing saved yet. Captions of rooms you own and direct calls show here when &quot;Save
+        captions on this PC&quot; is on in Settings &gt; Captions.
+      </p>
     </div>
   );
 }
 
 /**
- * The "Subtitles" tab of the composer popup. Saved meetings of this room show as tiles; picking
+ * The "Subtitles" tab of the composer popup. Saved meetings show as tiles; picking
  * one shows what will be sent, and "Send subtitles" posts the subtitle lines (only what was said)
  * within the chat limits. Without a room code or history API it only explains where subtitles are
  * saved.
  */
 export function SavedSubtitlesPicker({
-  code,
+  codes,
   api,
   send,
+  sendCard,
 }: {
-  code?: string;
-  api?: SavedSubtitlesApi;
+  /** The rooms whose saved captions can go to this chat. */
+  codes: readonly string[];
+  api: SavedSubtitlesApi | undefined;
   send(text: string): Promise<void>;
+  /** Sends to a chat that is not the room itself (a person); without it the room gets the card. */
+  sendCard?(card: SubtitleCard): Promise<boolean>;
 }) {
-  const [meetings, setMeetings] = useState<HistorySessionSummary[] | null>(null);
-  const [picked, setPicked] = useState<string | null>(null);
+  const [meetings, setMeetings] = useState<Meeting[] | null>(null);
+  const [picked, setPicked] = useState<Meeting | null>(null);
   const [entries, setEntries] = useState<HistoryEntry[] | null>(null);
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
@@ -46,35 +60,32 @@ export function SavedSubtitlesPicker({
   const alive = useRef(true);
   const sender = useSubtitleSender();
 
+  const wanted = codes.join(',');
   useEffect(() => {
     alive.current = true;
-    if (code && api) {
-      api
-        .sessions(code)
-        .then((list) => alive.current && setMeetings(list))
-        .catch(() => alive.current && setProblem('Could not load the saved subtitles. Try again.'));
+    if (wanted && api) {
+      Promise.all(
+        wanted
+          .split(',')
+          .map(async (code) => (await api.sessions(code)).map((m) => ({ ...m, code }))),
+      )
+        .then((all) => alive.current && setMeetings(all.flat().sort((a, b) => b.start - a.start)))
+        .catch(() => alive.current && setProblem('Could not load the saved captions. Try again.'));
     }
     return () => {
       alive.current = false;
     };
-  }, [api, code]);
+  }, [api, wanted]);
 
-  if (!code || !api) {
-    return (
-      <Empty>
-        Nothing saved here. History is saved for rooms you own, or direct calls, when &quot;Save
-        history&quot; is on in Settings &gt; Subtitles.
-      </Empty>
-    );
-  }
+  if (!wanted || !api) return <Empty />;
 
-  const choose = (session: string) => {
-    setPicked(session);
+  const choose = (meeting: Meeting) => {
+    setPicked(meeting);
     setEntries(null);
     setProblem('');
     setDone(false);
     api
-      .get(code, session)
+      .get(meeting.code, meeting.session)
       .then((list) => alive.current && setEntries(list))
       .catch(() => alive.current && setProblem('Could not load this meeting. Try again.'));
   };
@@ -87,8 +98,10 @@ export function SavedSubtitlesPicker({
     if (!built || built.messages.length === 0 || busy) return;
     setBusy(true);
     try {
-      if (sender && card && code) {
-        const result = await sender.send(code, card);
+      if (sendCard && card) {
+        if (!(await sendCard(card))) throw new Error('Not sent');
+      } else if (sender && card && picked) {
+        const result = await sender.send(picked.code, card);
         if (!result.ok) throw new Error(result.message);
       } else {
         await sendMeetingMessages(built.messages, send);
@@ -104,30 +117,25 @@ export function SavedSubtitlesPicker({
   return (
     <>
       {meetings === null && !problem && <p className="text-sm text-muted">Loading…</p>}
-      {meetings?.length === 0 && (
-        <Empty>
-          Nothing saved yet. History is saved for rooms you own, or direct calls, when &quot;Save
-          history&quot; is on in Settings &gt; Subtitles.
-        </Empty>
-      )}
+      {meetings?.length === 0 && <Empty />}
       {meetings && meetings.length > 0 && (
         <>
           <p className="text-xs text-muted">
-            Choose a meeting. Everyone in the chat sees it as a subtitle card.
+            Choose a meeting. Everyone in the chat sees it as a caption card.
           </p>
           <ul
             aria-label="Saved meetings"
             className="sub-scroll grid max-h-[min(11rem,30vh)] grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-1.5 overflow-x-hidden overflow-y-auto"
           >
             {meetings.map((m) => (
-              <li key={m.session} className="min-w-0">
+              <li key={`${m.code} ${m.session}`} className="min-w-0">
                 <button
                   type="button"
-                  aria-pressed={picked === m.session}
-                  onClick={() => choose(m.session)}
-                  className={`block h-full w-full rounded-field px-3 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-accent ${picked === m.session ? 'gold-glass text-accent-ink' : 'row-glass hover:bg-white/10'}`}
+                  aria-pressed={picked === m}
+                  onClick={() => choose(m)}
+                  className={`block h-full w-full rounded-field px-3 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-accent ${picked === m ? 'gold-glass text-accent-ink [&_.text-muted]:text-accent-ink/80' : 'row-glass hover:bg-white/10'}`}
                 >
-                  <MeetingPreview code={code} meeting={m} api={api} />
+                  <MeetingPreview code={m.code} meeting={m} api={api} />
                 </button>
               </li>
             ))}
@@ -161,7 +169,7 @@ export function SavedSubtitlesPicker({
           className="btn btn-primary w-full disabled:opacity-40"
         >
           <SendIcon />
-          {busy ? 'Sending…' : 'Send subtitles'}
+          {busy ? 'Sending…' : 'Send captions'}
         </button>
       )}
     </>

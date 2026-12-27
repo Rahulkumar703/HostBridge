@@ -115,26 +115,30 @@ function ModelCard({
           </p>
           <p className="text-xs text-muted">{entry.description}</p>
         </div>
-        <span
-          className={`pill-glass shrink-0 whitespace-nowrap ${ready ? 'text-accent' : failed ? 'border-warn text-warn' : 'text-muted'}`}
-        >
-          <span aria-hidden className="dot bg-current" />
-          {BADGE[entry.state]}
-        </span>
+        {entry.state !== 'missing' && (
+          <span
+            className={`pill-glass shrink-0 whitespace-nowrap ${ready ? 'text-accent' : failed ? 'border-warn text-warn' : 'text-muted'}`}
+          >
+            <span aria-hidden className="dot bg-current" />
+            {BADGE[entry.state]}
+          </span>
+        )}
         <div className="flex shrink-0 items-center gap-1.5">
           {downloading ? (
             <IconButton label="Cancel" onClick={onCancel}>
               <CloseIcon />
             </IconButton>
           ) : !ready ? (
-            <IconButton
-              label={`${failed ? 'Retry' : 'Download'} ${title}`}
-              tone="primary"
+            <button
+              type="button"
+              aria-label={`${failed ? 'Retry' : 'Download'} ${title}`}
               disabled={anyDownloading}
               onClick={onDownload}
+              className="btn btn-primary btn-sm [&_svg]:size-4"
             >
               <DownloadIcon />
-            </IconButton>
+              {failed ? 'Retry' : 'Download'}
+            </button>
           ) : null}
           {entry.installed && (
             <IconButton
@@ -158,7 +162,7 @@ function ModelCard({
       )}
 
       <p className="text-xs text-muted">
-        About +{entry.approxExtraMemoryMb} MB of memory while subtitles are on.
+        About +{entry.approxExtraMemoryMb} MB of memory while captions are on.
         {entry.installed && !canRemove && (
           <> {downloading || anyDownloading ? 'Wait for the download to end.' : 'In use now.'}</>
         )}
@@ -201,7 +205,7 @@ export function SubtitleModelSettings({
     api
       .listModels()
       .then((first) => current && setState((prev) => prev ?? first))
-      .catch(() => current && setFailed('Could not read the subtitle models. Try again.'));
+      .catch(() => current && setFailed('Could not read the speech models. Try again.'));
     return () => {
       current = false;
       off();

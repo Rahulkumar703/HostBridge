@@ -1,6 +1,14 @@
 import type { Keymap } from '@hostbridge/shared';
 import { stepOpacity } from './window-opacity';
-import { nextCorner, nextSize, nudge, type Rect } from './window-placement';
+import {
+  keepInside,
+  nextCorner,
+  nextSize,
+  nudge,
+  placeExactly,
+  sameSize,
+  type Rect,
+} from './window-placement';
 
 /** The window actions that have a global key (the hide/show toggle has its own module). */
 export const WINDOW_KEY_ACTIONS = [
@@ -76,6 +84,9 @@ export function registerWindowKeys(
     onBrowserScroll?: (direction: 'up' | 'down') => void;
     /** Sends a picture of the screen to ChatGPT in the browser. */
     onBrowserSendScreen?: () => void;
+    /** The browser's own window while it is shown: it moves and fades with the main one. */
+    other?: () => MovableWindow | null;
+    onOtherMoved?: () => void;
     /** Mappings that start switched off; a missing entry means on. */
     enabled?: Partial<Record<WindowKeyAction, boolean>>;
   } = {},
@@ -83,14 +94,49 @@ export function registerWindowKeys(
   const disabled = new Set<WindowKeyAction>(
     WINDOW_KEY_ACTIONS.filter((action) => extra.enabled?.[action] === false),
   );
-  const apply = (move: (bounds: Rect, area: Rect) => Rect) => (): void => {
-    // A website's full screen keeps the whole screen: moving or resizing waits.
-    if (!win.isVisible() || win.isMinimized() || win.isFullScreen?.()) return;
-    const bounds = win.getBounds();
-    win.setBounds(move(bounds, workAreaOf(bounds)));
+  /** The size the last key press gave; rounding must not add up over many presses. */
+  const given = new WeakMap<MovableWindow, Rect>();
+  // A website's full screen keeps the whole screen: moving or resizing waits.
+  const canMove = (one: MovableWindow): boolean =>
+    one.isVisible() && !one.isMinimized() && !one.isFullScreen?.();
+  const place = (one: MovableWindow, move: (bounds: Rect, area: Rect) => Rect): void => {
+    const bounds = one.getBounds();
+    const last = given.get(one);
+    const size = last && sameSize(last, bounds) ? last : bounds;
+    const next = move({ ...bounds, width: size.width, height: size.height }, workAreaOf(bounds));
+    given.set(one, next);
+    placeExactly(one, next);
+  };
+  const movableOther = (): MovableWindow | null => {
+    const other = extra.other?.() ?? null;
+    return other && canMove(other) ? other : null;
+  };
+  /** Both windows go one step the same way. */
+  const step = (dx: -1 | 0 | 1, dy: -1 | 0 | 1) => (): void => {
+    if (canMove(win)) place(win, (b, a) => nudge(b, a, dx, dy));
+    const other = movableOther();
+    if (!other) return;
+    place(other, (b, a) => nudge(b, a, dx, dy));
+    extra.onOtherMoved?.();
+  };
+  /** The browser window keeps its place beside the main one, as far as the screen allows. */
+  const corner = (): void => {
+    const other = movableOther();
+    if (!canMove(win)) {
+      if (other) place(other, nextCorner);
+    } else {
+      const from = win.getBounds();
+      place(win, nextCorner);
+      const to = given.get(win) ?? from;
+      if (other)
+        place(other, (b, a) =>
+          keepInside({ ...b, x: b.x + to.x - from.x, y: b.y + to.y - from.y }, a),
+        );
+    }
+    if (other) extra.onOtherMoved?.();
   };
   const changeOpacity = (direction: 1 | -1) => (): void => {
-    if (!win.isVisible() || win.isMinimized()) return;
+    if ((!win.isVisible() || win.isMinimized()) && !extra.other?.()) return;
     const next = stepOpacity(win.getOpacity(), direction);
     win.setOpacity(next);
     onOpacityChange(next);
@@ -107,12 +153,14 @@ export function registerWindowKeys(
     browserSendScreen: () => extra.onBrowserSendScreen?.(),
     opacityUp: changeOpacity(1),
     opacityDown: changeOpacity(-1),
-    moveToCorner: apply(nextCorner),
-    cycleSize: apply(nextSize),
-    nudgeLeft: apply((b, a) => nudge(b, a, -1, 0)),
-    nudgeRight: apply((b, a) => nudge(b, a, 1, 0)),
-    nudgeUp: apply((b, a) => nudge(b, a, 0, -1)),
-    nudgeDown: apply((b, a) => nudge(b, a, 0, 1)),
+    moveToCorner: corner,
+    cycleSize: () => {
+      if (canMove(win)) place(win, nextSize);
+    },
+    nudgeLeft: step(-1, 0),
+    nudgeRight: step(1, 0),
+    nudgeUp: step(0, -1),
+    nudgeDown: step(0, 1),
   };
   const bound = new Map<WindowKeyAction, string>();
   /** The key each action should have, even if registering it failed (another app may free it). */

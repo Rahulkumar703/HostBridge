@@ -57,7 +57,7 @@ describe('subtitle card', () => {
     );
   });
   it('previews', () => {
-    expect(subtitlePreview(3)).toBe('Subtitles (3 lines)');
+    expect(subtitlePreview(3)).toBe('Captions (3 lines)');
   });
 });
 

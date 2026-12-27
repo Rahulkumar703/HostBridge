@@ -54,7 +54,7 @@ function SubtitleCardViewImpl({
 
   return (
     <article
-      aria-label={`Subtitles, ${count} ${count === 1 ? 'line' : 'lines'}`}
+      aria-label={`Captions, ${count} ${count === 1 ? 'line' : 'lines'}`}
       className={`w-full min-w-0 rounded-card px-3 py-2 ${mine ? 'row-glass border border-accent/40' : 'row-glass'}`}
     >
       <header className="flex items-center gap-1.5 text-xs font-semibold">
@@ -62,14 +62,14 @@ function SubtitleCardViewImpl({
           <CaptionsIcon />
         </span>
         <span className="min-w-0 flex-1 truncate">
-          {card.title ? `${card.title} · ` : ''}Subtitles · {count} {count === 1 ? 'line' : 'lines'}{' '}
+          {card.title ? `${card.title} · ` : ''}Captions · {count} {count === 1 ? 'line' : 'lines'}{' '}
           · {time}
         </span>
         {mark}
         <button
           type="button"
           onClick={copy}
-          aria-label="Copy subtitles"
+          aria-label="Copy captions"
           className="btn-secondary-glass btn-sm focus-visible:outline-2 focus-visible:outline-accent [&_svg]:size-3.5"
         >
           {note === 'Copied' ? <CheckIcon /> : <CopyIcon />}
@@ -78,7 +78,7 @@ function SubtitleCardViewImpl({
       </header>
       <ul
         id={listId}
-        aria-label="Subtitle lines"
+        aria-label="Caption lines"
         tabIndex={0}
         className={`sub-scroll mt-1 overflow-x-hidden overflow-y-auto ${
           expanded ? 'max-h-[28rem]' : collapsible ? 'max-h-36' : ''

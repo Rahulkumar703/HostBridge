@@ -1,18 +1,13 @@
 import { app, session, WebContentsView, type BrowserWindow, type WebContents } from 'electron';
-import {
-  APP_HOST,
-  APP_SCHEME,
-  type BrowserPrefs,
-  type KeyEnabled,
-  type Keymap,
-} from '@hostbridge/shared';
+import type { BrowserPrefs, KeyEnabled, Keymap } from '@hostbridge/shared';
 import type { CaptureVisibility } from '../capture-visibility';
+import type { Floats } from '../floats/floats';
+import { appPageUrl } from '../floats/windows';
 import type { Logger } from '../logger';
-import { getDevUrl } from '../trust';
 import { resolveHomeUrl } from './address';
 import { createBrowserController, type BrowserController, type PastingPort } from './controller';
 import { browserWebPreferences, guardBrowserContents } from './guards';
-import { registerBrowserIpc } from './ipc';
+import { registerBrowserIpc, registerFloatBrowserIpc } from './ipc';
 import { createOnceLog } from './log';
 import { testChatOrigin } from './paste';
 import { allowPermission } from './permissions';
@@ -27,6 +22,7 @@ export interface BrowserMode {
   attach(options: {
     win: BrowserWindow;
     captureVisibility: CaptureVisibility;
+    floats: Floats;
     prefs: BrowserPrefs;
     savePrefs(prefs: BrowserPrefs): void;
     getKeymap(): Keymap;
@@ -34,15 +30,12 @@ export interface BrowserMode {
   }): void;
   /** Call once subtitles exist (after `attach`): their final lines can then be pasted. */
   connect(subtitles: PastingPort): void;
+  /** A setting of the detached windows changed. `on`: the browser goes in its own. */
+  setDetached(on: boolean): void;
   /** The scroll keys. */
   scroll(direction: 'up' | 'down'): void;
   /** The screenshot key: a picture of the screen goes to ChatGPT. */
   sendScreen(): void;
-}
-
-/** The app's captions page, from the dev server or the app's own protocol. */
-export function captionsPageUrl(devUrl: string | undefined): string {
-  return new URL('captions.html', devUrl ?? `${APP_SCHEME}://${APP_HOST}/`).toString();
 }
 
 /** Connects browser mode to Electron. Creating it makes no session, view or window. */
@@ -86,9 +79,11 @@ export function createBrowserMode(log: Logger): BrowserMode {
           log: event,
         }),
     },
-    attach({ win, captureVisibility, prefs, savePrefs, getKeymap, getKeyEnabled }) {
+    attach({ win, captureVisibility, floats, prefs, savePrefs, getKeymap, getKeyEnabled }) {
+      let float: BrowserWindow | null = null;
       const created = createBrowserPopups({
         win,
+        parent: () => float ?? win,
         contentProtected: captureVisibility.get,
         subscribeContentProtection: captureVisibility.subscribe,
         isPackaged: app.isPackaged,
@@ -111,12 +106,32 @@ export function createBrowserMode(log: Logger): BrowserMode {
         // No preload and the app's own session: the app-wide navigation lock covers it.
         createCaptionsView: () =>
           new WebContentsView({ webPreferences: browserWebPreferences(app.isPackaged) }),
-        captionsUrl: captionsPageUrl(getDevUrl(app.isPackaged)),
+        captionsUrl: appPageUrl('captions.html'),
+        detachCaptions: () => void floats.setPrefs({ captions: true }),
         testChatOrigin: testChatOrigin(app.isPackaged, testHome),
         getKeymap,
         getKeyEnabled,
         closePopups: created.closeAll,
-        takePicture: () => takeScreenPicture(win, captureVisibility, created.protect),
+        takePicture: () =>
+          takeScreenPicture(win, captureVisibility, (hidden) => {
+            created.protect(hidden || captureVisibility.get());
+            floats.hideFromCapture(hidden);
+          }),
+        detached: floats.getPrefs().browser,
+        openFloat: (onClose) => (float = floats.openBrowser(onClose)),
+        loadFloat: (opened) => {
+          registerFloatBrowserIpc(
+            opened,
+            browser,
+            () => floats.setPrefs({ browser: false }),
+            floats.getIndicators,
+          );
+          void opened.loadURL(appPageUrl('float.html')).catch(() => undefined);
+        },
+        closeFloat: () => {
+          float = null;
+          floats.closeBrowser();
+        },
         prefs,
         savePrefs,
         log: event,
@@ -126,6 +141,9 @@ export function createBrowserMode(log: Logger): BrowserMode {
       registerBrowserIpc(win, browser);
     },
     connect: (subtitles) => controller?.connectPasting(subtitles),
+    setDetached(on) {
+      controller?.setDetached(on);
+    },
     scroll: (direction) => controller?.scroll(direction),
     sendScreen: () => void controller?.sendScreen(),
   };

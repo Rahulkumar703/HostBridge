@@ -17,7 +17,6 @@ export const BROWSER_IPC = {
   getPrefs: 'browser:getPrefs',
   setPrefs: 'browser:setPrefs',
   clearData: 'browser:clearData',
-  setOwnVoice: 'browser:setOwnVoice',
   setCaptions: 'browser:setCaptions',
   captionDrag: 'browser:captionDrag',
 } as const;
@@ -30,7 +29,14 @@ const pixel = z.number().int().min(0).max(MAX_PIXELS);
  * website is always drawn above the app page, so it is hidden while a dialog or menu is open.
  */
 export const browserBoundsSchema = z
-  .strictObject({ x: pixel, y: pixel, width: pixel, height: pixel })
+  .strictObject({
+    x: pixel,
+    y: pixel,
+    width: pixel,
+    height: pixel,
+    /** Nothing but the website is on screen (full window and locked): Escape must reach the app. */
+    bare: z.boolean().optional(),
+  })
   .nullable();
 export type BrowserBounds = z.infer<typeof browserBoundsSchema>;
 
@@ -66,6 +72,8 @@ export const chatPasteStatusSchema = z.enum([
   'busy',
   'draft',
   'paused',
+  /** The website asks if you are human (Cloudflare). */
+  'check',
 ]);
 export type ChatPasteStatus = z.infer<typeof chatPasteStatusSchema>;
 
@@ -79,6 +87,8 @@ export const screenshotStatusSchema = z.enum(['sending', 'sent', 'added', 'no-ch
 export const browserStateSchema = z.strictObject({
   /** True between open and close (also while hidden by a dialog). */
   open: z.boolean(),
+  /** The website is in a window of its own (ADR-0039), not in the app window. */
+  detached: z.boolean(),
   url: z.string().max(2048),
   title: z.string().max(300),
   /**
@@ -99,7 +109,7 @@ export const browserStateSchema = z.strictObject({
    * Where the mouse last was over the website: at its `top` edge (the hidden address bar may come
    * back) or `inside`. The app page cannot see the mouse there. Null: not over the website yet.
    */
-  pointer: z.enum(['top', 'inside']).nullable(),
+  pointer: z.enum(['top', 'bottom', 'inside']).nullable(),
   pasteMode: chatPasteModeSchema,
   pasteStatus: chatPasteStatusSchema,
   /** How sending a screenshot to ChatGPT goes; null shortly after it ended. */
@@ -110,6 +120,7 @@ export type BrowserState = z.infer<typeof browserStateSchema>;
 
 export const CLOSED_BROWSER_STATE: Readonly<BrowserState> = {
   open: false,
+  detached: false,
   url: '',
   title: '',
   site: '',
@@ -146,8 +157,6 @@ export const browserPrefsSchema = z.strictObject({
   /** Keep the website loaded after leaving browser mode (faster to reopen, uses memory). */
   keepLoaded: z.boolean(),
   pasteMode: chatPasteModeSchema,
-  /** Also paste the person's own voice, not only other people and computer sound. */
-  pasteMyVoice: z.boolean(),
   /** They read that subtitles go to ChatGPT. Main refuses any mode but `off` without it. */
   pasteNoticeAccepted: z.boolean(),
 });
@@ -155,34 +164,40 @@ export type BrowserPrefs = z.infer<typeof browserPrefsSchema>;
 export const DEFAULT_BROWSER_PREFS: Readonly<BrowserPrefs> = {
   keepLoaded: false,
   pasteMode: 'off',
-  pasteMyVoice: false,
   pasteNoticeAccepted: false,
 };
 /** Only what changes: the other settings stay as they are. */
 export const browserPrefsUpdateSchema = browserPrefsSchema.partial();
 export type BrowserPrefsUpdate = z.infer<typeof browserPrefsUpdateSchema>;
 
-/** The subtitle source of the person's own microphone (`mic:<id>`), or null when not in a call. */
-export const ownVoiceSourceSchema = z.string().regex(/^mic:/).max(64).nullable();
-
 /**
  * Captions drawn over the website. The website is above the app page, so main shows them in a small
  * view of its own, exactly at `rect`: the app page draws (and measures) the same captions behind it.
  */
-export const captionRowSchema = z.strictObject({
-  /** Empty when the speaker is not shown. */
-  name: z.string().max(100),
-  /** Speaker colour (palette 0 to 7). */
-  tone: z.number().int().min(0).max(7),
-  text: z.string().min(1).max(1000),
-});
+/** Where the sound comes from. */
+export const captionInputSchema = z.enum(['mic', 'screen']);
+export type CaptionInput = z.infer<typeof captionInputSchema>;
+export const captionRowSchema = z
+  .strictObject({
+    /** Empty when the speaker is not shown. */
+    name: z.string().max(100),
+    /** Speaker colour (palette 0 to 7). */
+    tone: z.number().int().min(0).max(7),
+    /** Empty only while listening. */
+    text: z.string().max(1000),
+    /** Someone speaks and the words are not there yet: only these icons show. */
+    listening: z.array(captionInputSchema).min(1).max(2).optional(),
+  })
+  .refine((row) => row.text !== '' || row.listening !== undefined);
 export type CaptionRow = z.infer<typeof captionRowSchema>;
 export const captionViewSchema = z
   .strictObject({
-    rect: browserBoundsSchema.unwrap(),
+    rect: browserBoundsSchema.unwrap().omit({ bare: true }),
     /** The smaller text for a small window (the view cannot ask its own size). */
     compact: z.boolean(),
     rows: z.array(captionRowSchema).min(1).max(3),
+    /** With the button that moves them to a window of their own. */
+    canDetach: z.boolean().optional(),
   })
   .nullable();
 export type CaptionView = z.infer<typeof captionViewSchema>;
@@ -207,8 +222,6 @@ export interface BrowserApi {
   getPrefs(): Promise<BrowserPrefs>;
   /** Changes only the given settings. Rejects a paste mode before the notice was accepted. */
   setPrefs(prefs: BrowserPrefsUpdate): Promise<BrowserPrefs>;
-  /** Which subtitle source is the person's own voice. Until known, no microphone line is pasted. */
-  setOwnVoice(sourceId: string | null): Promise<void>;
   /** Captions over the website, or null for none. Hidden whenever the website is hidden. */
   setCaptions(captions: CaptionView): Promise<void>;
   onCaptionDrag(listener: (drag: CaptionDrag) => void): () => void;

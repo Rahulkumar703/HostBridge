@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { applyText, EMPTY_TEXT, isSourceIdle } from '../subtitles/subtitleText';
+import type { CaptionInput } from '@hostbridge/shared';
+import { useListening } from './useListening';
 import type {
   SubtitleLine,
   SubtitleStatus,
@@ -22,6 +24,8 @@ export interface SubtitlesApi {
   enabled: boolean;
   status: SubtitleStatus;
   lines: readonly SubtitleLine[];
+  /** Inputs being heard whose words are not there yet. */
+  listening: readonly CaptionInput[];
   setEnabled(on: boolean): void;
   /** True when the source has no unfinished line. Stable identity; reads the latest lines. */
   isIdle(sourceId: string): boolean;
@@ -47,6 +51,7 @@ export function useSubtitles({
       action === 'clear' ? EMPTY_TEXT : applyText(state, action),
     EMPTY_TEXT,
   );
+  const listening = useListening(adapter, enabled);
   const autoDone = useRef(new Set<number>());
   const linesRef = useRef(text.lines);
   linesRef.current = text.lines;
@@ -73,7 +78,7 @@ export function useSubtitles({
       })
       .catch(() => undefined);
     adapter.start().catch(() => {
-      if (!cancelled) setStatus({ state: 'error', message: 'Subtitles could not start.' });
+      if (!cancelled) setStatus({ state: 'error', message: 'Captions could not start.' });
     });
     return () => {
       cancelled = true;
@@ -117,11 +122,12 @@ export function useSubtitles({
       enabled,
       status,
       lines: text.lines,
+      listening,
       setEnabled,
       isIdle,
       pushPcm,
     }),
-    [adapter, enabled, status, text.lines, setEnabled, isIdle, pushPcm],
+    [adapter, enabled, status, text.lines, listening, setEnabled, isIdle, pushPcm],
   );
 }
 

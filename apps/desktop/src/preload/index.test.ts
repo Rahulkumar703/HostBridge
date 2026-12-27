@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { BROWSER_IPC, HISTORY_IPC, IPC } from '@hostbridge/shared';
+import { BROWSER_IPC, FLOAT_IPC, HISTORY_IPC, IPC } from '@hostbridge/shared';
 
 const h = vi.hoisted(() => ({
   invoked: [] as string[],
@@ -31,7 +31,7 @@ await import('./index');
 
 const api = h.exposed[0]?.[1] ?? {};
 
-const GROUPS = ['subtitles', 'updates', 'history', 'browser'];
+const GROUPS = ['subtitles', 'updates', 'history', 'browser', 'floats'];
 
 describe('preload bridge', () => {
   it('exposes exactly one object, named hostbridge', () => {
@@ -104,6 +104,7 @@ describe('preload bridge', () => {
           autoCopyLines: false,
           captionPosition: null,
           subtitleOthers: true,
+          subtitleOthersScreen: true,
           subtitleMyVoice: false,
           subtitleMySound: false,
           saveHistory: false,
@@ -116,13 +117,16 @@ describe('preload bridge', () => {
       'browser.navigate': ['example.com'],
       'browser.command': ['back'],
       'browser.setPrefs': [{ keepLoaded: true }],
-      'browser.setOwnVoice': ['mic:me'],
       'browser.setCaptions': [null],
+      'floats.setPrefs': [{ captions: true }],
+      'floats.setCaptions': [[]],
+      'floats.setLive': [{ mic: true, camera: false, sharing: false }],
     });
     const subscribers = [
       'browser.onState',
       'browser.onShortcut',
       'browser.onCaptionDrag',
+      'floats.onPrefs',
       'onWindowState',
       'onClickThroughChange',
       'onOpacityChange',
@@ -152,7 +156,9 @@ describe('preload bridge', () => {
       }
     }
     expect(new Set([...h.invoked, ...h.listened])).toEqual(
-      new Set([IPC, HISTORY_IPC, BROWSER_IPC].flatMap((channels) => Object.values(channels))),
+      new Set(
+        [IPC, HISTORY_IPC, BROWSER_IPC, FLOAT_IPC].flatMap((channels) => Object.values(channels)),
+      ),
     );
     expect(h.removed.sort()).toEqual([...h.listened].sort());
   });

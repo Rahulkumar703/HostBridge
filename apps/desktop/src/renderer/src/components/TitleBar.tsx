@@ -1,10 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { WindowControl } from '@hostbridge/shared';
 import appIcon from '../assets/app-icon.png';
+import { ClickThroughPill } from './ClickThroughPill';
 import { MaximizeIcon, MinimizeIcon, RestoreIcon, SendIcon, TitleCloseIcon } from './Icons';
-
-const button =
-  'titlebar-nodrag grid h-full w-12 place-items-center text-muted transition-colors hover:bg-fg/10 hover:text-fg';
+import { WindowButton } from './WindowButton';
 
 /**
  * The window's own title bar (the system frame is off, D-24): app icon and name on the left, which
@@ -65,8 +64,8 @@ export function TitleBar({
             {sendingToChat && (
               <span
                 role="img"
-                aria-label="Subtitles are sent to ChatGPT"
-                title="Subtitles are sent to ChatGPT"
+                aria-label="Captions are sent to ChatGPT"
+                title="Captions are sent to ChatGPT"
                 className="text-accent"
               >
                 <SendIcon />
@@ -78,46 +77,25 @@ export function TitleBar({
             </span>
           </span>
         )}
-        {clickThroughKey && (
-          <span
-            aria-live="polite"
-            className="pill-glass ml-2 min-w-0 gap-1.5 px-2.5 py-0 text-xs text-accent"
-          >
-            <span className="truncate">Clicks pass through · {clickThroughKey} to turn off</span>
-          </span>
-        )}
+        {clickThroughKey && <ClickThroughPill keyName={clickThroughKey} />}
       </div>
       {children && (
         <div className="titlebar-nodrag flex shrink-0 items-center gap-1 px-1">{children}</div>
       )}
       <div className="flex items-stretch">
-        <button
-          type="button"
-          onClick={control('minimize')}
-          aria-label="Minimize window"
-          title="Minimize"
-          className={button}
-        >
+        <WindowButton label="Minimize window" title="Minimize" onClick={control('minimize')}>
           <MinimizeIcon />
-        </button>
-        <button
-          type="button"
-          onClick={control('toggleMaximize')}
-          aria-label={maximized ? 'Restore window' : 'Maximize window'}
+        </WindowButton>
+        <WindowButton
+          label={maximized ? 'Restore window' : 'Maximize window'}
           title={maximized ? 'Restore' : 'Maximize'}
-          className={button}
+          onClick={control('toggleMaximize')}
         >
           {maximized ? <RestoreIcon /> : <MaximizeIcon />}
-        </button>
-        <button
-          type="button"
-          onClick={control('close')}
-          aria-label="Close window"
-          title="Close"
-          className={`${button} hover:!bg-danger hover:!text-bg`}
-        >
+        </WindowButton>
+        <WindowButton label="Close window" title="Close" danger onClick={control('close')}>
           <TitleCloseIcon />
-        </button>
+        </WindowButton>
       </div>
     </div>
   );

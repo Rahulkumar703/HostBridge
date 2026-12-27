@@ -33,24 +33,25 @@ function setup(state: SubtitleCloudState) {
       return () => undefined;
     }),
   };
-  render(<SubtitleEngineSettings api={api} subtitlesRunning={false} />);
-  /** The keys are folded away until cloud is used. */
-  const openKeys = async () =>
-    fireEvent.click(
-      await screen.findByRole('button', { name: /^(AssemblyAI keys|Add a key to use it)/ }),
-    );
-  return { api, openKeys, send: (s: SubtitleCloudState) => act(async () => push(s)) };
+  render(
+    <SubtitleEngineSettings api={api} subtitlesRunning={false} localPanel={<p>local model</p>} />,
+  );
+  return { api, send: (s: SubtitleCloudState) => act(async () => push(s)) };
 }
 
 const base: SubtitleCloudState = { engine: 'local', encryptionAvailable: true, keys: [] };
+const cloud: SubtitleCloudState = { ...base, engine: 'cloud' };
+const cloudTile = () => screen.findByLabelText(/Cloud \(AssemblyAI\)/);
 
 describe('cloud subtitle settings', () => {
-  it('starts on the local engine, and cloud is not selectable without a key', async () => {
-    setup(base);
+  it('shows only what belongs to the chosen way', async () => {
+    const { send } = setup({ ...base, keys: [key('id-000001', 'A')] });
     expect(((await screen.findByLabelText(/On this PC/)) as HTMLInputElement).checked).toBe(true);
-    expect((screen.getByLabelText(/Cloud \(AssemblyAI\)/) as HTMLInputElement).disabled).toBe(true);
-    expect(screen.getByText(/never leaves this PC/)).toBeTruthy();
-    expect(screen.getByText(/Sends call sound/)).toBeTruthy();
+    expect(screen.getByText('local model')).toBeTruthy();
+    expect(screen.queryByRole('list', { name: 'Saved keys' })).toBeNull();
+    await send({ ...cloud, keys: [key('id-000001', 'A')] });
+    expect(screen.queryByText('local model')).toBeNull();
+    expect(screen.getByRole('list', { name: 'Saved keys' })).toBeTruthy();
   });
 
   it('asks before cloud and sends the confirmation only after the click', async () => {
@@ -72,30 +73,44 @@ describe('cloud subtitle settings', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
-  it('adds a key with a name, then clears the fields (the page keeps no key)', async () => {
-    const { api, openKeys } = setup(base);
-    await openKeys();
-    expect(screen.queryByLabelText('API key')).toBeNull(); // no always-visible inputs
-    fireEvent.click(screen.getByRole('button', { name: 'Add a key' }));
+  it('choosing cloud first asks for a key, then clears the fields (the page keeps no key)', async () => {
+    const { api } = setup(base);
+    // Choosing cloud without a key asks for one: that is the next step.
+    fireEvent.click(await cloudTile());
+    expect(api.setEngine).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog', { name: 'Add an AssemblyAI key' })).toBeTruthy();
-    const add = screen.getByRole('button', { name: 'Add key' }) as HTMLButtonElement;
+    const add = screen.getByRole('button', { name: 'Add and use cloud' }) as HTMLButtonElement;
     expect(add.disabled).toBe(true);
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Test key' } });
     const secret = screen.getByLabelText('API key') as HTMLInputElement;
     expect(secret.type).toBe('password');
     fireEvent.change(secret, { target: { value: 'k'.repeat(32) } });
+    const notice = screen.getByRole('dialog').textContent;
     await act(async () => fireEvent.click(add));
     expect(api.addKey).toHaveBeenCalledWith('Test key', 'k'.repeat(32));
+    // The first key is there to be used; the dialog said where the sound goes.
+    expect(notice).toContain('sent to AssemblyAI');
+    expect(api.setEngine).toHaveBeenCalledWith('cloud', true);
     // The dialog closes and takes the typed key with it: the page keeps nothing.
     expect(screen.queryByRole('dialog', { name: 'Add an AssemblyAI key' })).toBeNull();
     expect(screen.queryByLabelText('API key')).toBeNull();
   });
 
+  it('a further key does not switch the engine', async () => {
+    const { api } = setup({ ...cloud, keys: [key('id-000001', 'A')] });
+    fireEvent.click(await screen.findByRole('button', { name: 'Add another key' }));
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'B' } });
+    fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'k'.repeat(32) } });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Add key' })));
+    expect(api.addKey).toHaveBeenCalled();
+    expect(api.setEngine).not.toHaveBeenCalled();
+  });
+
   it('shows only the label, the last four characters, state and local usage', async () => {
-    const { send } = setup(base);
-    await screen.findByLabelText(/On this PC/);
+    const { send } = setup(cloud);
+    await cloudTile();
     await send({
-      ...base,
+      ...cloud,
       keys: [
         key('id-000001', 'Main'),
         key('id-000002', 'Spare', {
@@ -108,23 +123,19 @@ describe('cloud subtitle settings', () => {
     const main = screen.getByLabelText('Key Main');
     expect(main.textContent).toContain('abcd');
     expect(main.textContent).toContain('In use now');
-    expect(main.textContent).toContain('1 h 0 min');
+    expect(main.textContent).toContain('10 min');
     expect(main.textContent).toContain('≈ $0.45');
-    expect(main.textContent).toContain('Speech');
-    expect(main.textContent).toContain('Billed');
-    expect(main.textContent).toContain('Cost');
     const spare = screen.getByLabelText('Key Spare');
     expect(spare.textContent).toContain('Used up');
     expect(spare.textContent).toContain('No credit left');
-    expect(screen.getByText(/the cost is an estimate/)).toBeTruthy();
+    expect(screen.getByText(/Costs are estimates/)).toBeTruthy();
   });
 
   it('renames a key', async () => {
-    const { api, openKeys } = setup({
-      ...base,
+    const { api } = setup({
+      ...cloud,
       keys: [key('id-000001', 'First'), key('id-000002', 'Second')],
     });
-    await openKeys();
     await screen.findByLabelText('Key First');
     expect(screen.queryByRole('button', { name: /Move .* (up|down)/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Rename Second' }));
@@ -134,8 +145,7 @@ describe('cloud subtitle settings', () => {
   });
 
   it('removes a key only after a confirmation, and "Keep it" cancels', async () => {
-    const { api, openKeys } = setup({ ...base, keys: [key('id-000001', 'First')] });
-    await openKeys();
+    const { api } = setup({ ...cloud, keys: [key('id-000001', 'First')] });
     await screen.findByLabelText('Key First');
     fireEvent.click(screen.getByRole('button', { name: 'Remove First' }));
     expect(screen.getByRole('alertdialog', { name: 'Remove First?' })).toBeTruthy();
@@ -149,7 +159,7 @@ describe('cloud subtitle settings', () => {
   });
 
   it('shows the credit meter with the used share', async () => {
-    await setup({ ...base, keys: [key('id-000001', 'Main')] }).openKeys();
+    setup({ ...cloud, keys: [key('id-000001', 'Main')] });
     const meter = await screen.findByRole('meter');
     const expected = Math.round((0.45 / SUBTITLE_CLOUD_FREE_CREDIT_USD) * 100);
     expect(meter.getAttribute('aria-valuenow')).toBe(String(expected));
@@ -157,29 +167,27 @@ describe('cloud subtitle settings', () => {
     expect(meter.getAttribute('aria-valuemax')).toBe('100');
   });
 
-  it('says "No use yet this month." and hides the stats when usage is zero', async () => {
-    await setup({
-      ...base,
+  it('says "No use yet this month." when usage is zero', async () => {
+    setup({
+      ...cloud,
       keys: [
         key('id-000001', 'New', {
           usage: { month: '2026-12', audioSeconds: 0, billedSeconds: 0, estimatedUsd: 0 },
         }),
       ],
-    }).openKeys();
+    });
     const row = await screen.findByLabelText('Key New');
     expect(row.textContent).toContain('No use yet this month.');
-    expect(row.textContent).not.toContain('Billed');
-    expect(screen.getByRole('meter').getAttribute('aria-valuenow')).toBe('0');
+    expect(row.textContent).not.toContain('free credit');
+    expect(screen.queryByRole('meter')).toBeNull();
   });
 
   it('offers "Try used-up keys again" only when a key is not ready', async () => {
-    const ready = setup({ ...base, keys: [key('id-000001', 'A')] });
-    await ready.openKeys();
+    const ready = setup({ ...cloud, keys: [key('id-000001', 'A')] });
     await screen.findByLabelText('Key A');
     expect(screen.queryByRole('button', { name: 'Try used-up keys again' })).toBeNull();
     cleanup();
-    const t = setup({ ...base, keys: [key('id-000001', 'A', { state: 'exhausted' })] });
-    await t.openKeys();
+    const t = setup({ ...cloud, keys: [key('id-000001', 'A', { state: 'exhausted' })] });
     const retry = await screen.findByRole('button', { name: 'Try used-up keys again' });
     await act(async () => fireEvent.click(retry));
     expect(t.api.recheckKeys).toHaveBeenCalled();
@@ -188,35 +196,22 @@ describe('cloud subtitle settings', () => {
 
   it('blocks adding when the PC cannot encrypt, and shows an error when saving fails', async () => {
     const t = setup({ ...base, encryptionAvailable: false });
-    await t.openKeys();
-    expect((screen.getByRole('button', { name: 'Add a key' }) as HTMLButtonElement).disabled).toBe(
-      true,
-    );
+    expect(((await cloudTile()) as HTMLInputElement).disabled).toBe(true);
     expect(screen.getByText(/cannot store secrets safely/)).toBeTruthy();
     expect(t.api.addKey).not.toHaveBeenCalled();
     cleanup();
     const ok = setup(base);
     ok.api.addKey.mockRejectedValueOnce(new Error('boom: SECRET'));
-    await ok.openKeys();
-    fireEvent.click(screen.getByRole('button', { name: 'Add a key' }));
+    fireEvent.click(await cloudTile());
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'x' } });
     fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'k'.repeat(32) } });
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Add key' })));
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Add and use cloud' })),
+    );
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('Could not save the key');
+    expect(ok.api.setEngine).not.toHaveBeenCalled();
     expect(alert.textContent).not.toContain('SECRET');
-  });
-
-  it('folds away the keys of the engine that is not in use, one click opens them', async () => {
-    setup({ ...base, keys: [key('id-000001', 'A')] });
-    const fold = await screen.findByRole('button', { name: 'AssemblyAI keys (1)' });
-    expect(fold.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByRole('list', { name: 'Saved keys' })).toBeNull();
-    fireEvent.click(fold);
-    expect(screen.getByRole('list', { name: 'Saved keys' })).toBeTruthy();
-    cleanup();
-    setup({ ...base, engine: 'cloud', keys: [key('id-000001', 'A')] });
-    expect(await screen.findByRole('list', { name: 'Saved keys' })).toBeTruthy();
   });
 
   it('formats durations', () => {

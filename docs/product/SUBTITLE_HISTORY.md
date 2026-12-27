@@ -13,7 +13,7 @@ Two things now share one list in the subtitle panel:
 - **Subtitle lines**: what other people say (and shared-screen sound), one line per finished phrase.
 - **Answers**: short AI suggestions for a question (see `REALTIME_ANSWERS.md`). They are shown as full-width rows in that same list.
 
-A **history** can keep those lines and answers on your PC, so a room owner can search them, copy them or export them later. History is **off by default** and only exists for rooms **you own** (and direct-call rooms, see 2.8). Nothing is sent to the server for it.
+A **history** can keep those lines and answers on your PC, so a room owner can search them, copy them or export them later. History is **on by default** (since 2026-12-27, before that off) and only exists for rooms **you own** (and direct-call rooms, see 2.8). Nothing is sent to the server for it.
 
 ## 2. Requirements
 
@@ -66,13 +66,13 @@ A **history** can keep those lines and answers on your PC, so a room owner can s
 | SH-41 | **Export .txt is not encrypted.** The file is plain text on disk, and the app shows a warning before the export is written. | [decision] 2026-12-07 (export allowed, with warning) |
 | SH-42 | Export and copy happen in the main process. The page sees only the result (count, file name), not the stored batches. | [recommendation], built |
 
-### 2.6 Switches (all default OFF)
+### 2.6 Switches
 
 | ID | Switch | Default | Note | Source |
 |---|---|---|---|---|
-| SH-50 | Auto copy finished lines | off | Each finished subtitle line goes to the clipboard. | [decision] 2026-12-07 |
+| SH-50 | Auto copy finished lines | on (since 2026-12-27) | Each finished subtitle line goes to the clipboard. | [decision] 2026-12-07 |
 | SH-52 | Answer automatically | off | One switch for answers (Settings > AI, `enabled`): on = answers enabled and automatic; the manual "Answer this line" also works while it is on. Off = no answers. See RA-11 in `REALTIME_ANSWERS.md`. | [decision] 2026-12-07 |
-| SH-53 | Save history | off | Saves lines and answers together (no separate answers switch; an old `saveAnswers` key is ignored). The first time you turn it on, a **privacy notice** must be confirmed. Without that, the switch cannot be on. | [decision] 2026-12-07 |
+| SH-53 | Save history ("Save captions on this PC") | on (since 2026-12-27, ADR-0021 amendment; the notice below is asked only of people whose older settings have it off and never confirmed) | Saves lines and answers together (no separate answers switch; an old `saveAnswers` key is ignored). The first time you turn it on, a **privacy notice** must be confirmed. Without that, the switch cannot be on. | [decision] 2026-12-07 |
 
 Settings are stored per PC. **[known gap]** The call's copy of these preferences refreshes when Settings closes, not at once.
 

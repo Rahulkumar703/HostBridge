@@ -21,6 +21,13 @@ import {
   type SubtitleModelId,
 } from '@hostbridge/shared';
 
+import {
+  DEFAULT_FLOAT_PREFS,
+  floatPrefsSchema,
+  floatPlacesSchema,
+  type FloatPlaces,
+  type FloatPrefs,
+} from '@hostbridge/shared';
 import { parseAlertPrefs, type AlertPrefs } from './alert-prefs';
 
 /** What the IPC layer needs from the window settings file. */
@@ -35,6 +42,9 @@ export interface WindowSettingsSink {
   saveAlertPrefs(prefs: AlertPrefs): void;
   /** Remembers the browser mode settings (ADR-0033). */
   saveBrowserPrefs(prefs: BrowserPrefs): void;
+  /** Remembers the detached windows: the settings, and where they were (ADR-0039). */
+  saveFloatPrefs(prefs: FloatPrefs): void;
+  saveFloatPlaces(places: FloatPlaces): void;
 }
 
 async function readAll(file: string): Promise<Record<string, unknown>> {
@@ -79,7 +89,7 @@ export async function saveSubtitleEngine(file: string, engine: SubtitleEngine): 
   await saveKey(file, 'subtitleEngine', subtitleEngineSchema.parse(engine));
 }
 
-/** Subtitle preferences (auto copy, history); every missing or invalid value is off. Never throws. */
+/** Subtitle preferences (auto copy, history); the defaults if none are saved. Never throws. */
 export async function loadSubtitlePrefs(file: string): Promise<SubtitlePrefs> {
   const parsed = subtitlePrefsSchema.safeParse((await readAll(file))['subtitlePrefs'] ?? {});
   return parsed.success ? parsed.data : { ...DEFAULT_SUBTITLE_PREFS };
@@ -134,6 +144,7 @@ export async function loadBrowserPrefs(file: string): Promise<BrowserPrefs> {
   };
   // "Paste only" was removed: it becomes off, and the other settings stay.
   if (merged['pasteMode'] === 'paste') merged['pasteMode'] = 'off';
+  delete merged['pasteMyVoice']; // removed: all captions are sent
   const parsed = browserPrefsSchema.safeParse(merged);
   if (!parsed.success) return { ...DEFAULT_BROWSER_PREFS };
   const prefs = parsed.data;
@@ -143,6 +154,23 @@ export async function loadBrowserPrefs(file: string): Promise<BrowserPrefs> {
 
 export const saveBrowserPrefs = (file: string, prefs: BrowserPrefs): Promise<void> =>
   saveKey(file, 'browserPrefs', browserPrefsSchema.parse(prefs));
+
+/** Detached windows; the defaults (all off, hidden from capture) if missing or not valid. */
+export async function loadFloatPrefs(file: string): Promise<FloatPrefs> {
+  const saved = (await readAll(file))['floatPrefs'];
+  // A setting of an earlier version is dropped, not a reason to forget the others.
+  const parsed = floatPrefsSchema.strip().safeParse({
+    ...DEFAULT_FLOAT_PREFS,
+    ...(typeof saved === 'object' ? saved : {}),
+  });
+  return parsed.success ? parsed.data : { ...DEFAULT_FLOAT_PREFS };
+}
+
+/** Where the detached windows were last; null for the first place. Never throws. */
+export async function loadFloatPlaces(file: string): Promise<FloatPlaces> {
+  const parsed = floatPlacesSchema.safeParse((await readAll(file))['floatPlaces']);
+  return parsed.success ? parsed.data : { browser: null, captions: null };
+}
 
 /** Writes to one file run one after another, whoever asks, so none loses another's key. */
 const writes = new Map<string, Promise<void>>();
@@ -199,6 +227,12 @@ export function createWindowSettingsSink(file: string, delayMs = 400): WindowSet
     },
     saveBrowserPrefs(prefs) {
       queue(() => saveBrowserPrefs(file, prefs));
+    },
+    saveFloatPrefs(prefs) {
+      queue(() => saveKey(file, 'floatPrefs', floatPrefsSchema.parse(prefs)));
+    },
+    saveFloatPlaces(places) {
+      queue(() => saveKey(file, 'floatPlaces', places));
     },
   };
 }

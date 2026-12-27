@@ -117,7 +117,7 @@ export function ShareSubtitlesDialog({
 
   return (
     <Dialog
-      title="Share subtitles"
+      title="Share captions"
       onClose={onClose}
       footer={
         <>

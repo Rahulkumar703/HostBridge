@@ -13,7 +13,7 @@ describe('describeFailure', () => {
 
   it('words subtitle problems and says where to fix them', () => {
     const key = describeFailure({ kind: 'subtitle-key-invalid' });
-    expect(key.message).toBe('Your AssemblyAI key was rejected. Check it in Settings > Subtitles.');
+    expect(key.message).toBe('Your AssemblyAI key was rejected. Check it in Settings > Captions.');
     expect(key.action).toBe('settings');
     expect(describeFailure({ kind: 'subtitle-quota' }).message).toContain('credit');
     expect(describeFailure({ kind: 'mic-missing' }).message).toContain('microphone');

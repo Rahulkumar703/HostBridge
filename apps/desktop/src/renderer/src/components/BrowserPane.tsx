@@ -13,20 +13,30 @@ import { useOverlayOpen } from '../hooks/useOverlayOpen';
 import { useReportBounds } from '../hooks/useReportBounds';
 import { useChatPasteBar } from './ChatPaste';
 import { BrowserHome } from './BrowserHome';
-import { BackIcon, CloseIcon, ExpandIcon, ForwardIcon, HomeIcon, ReloadIcon } from './Icons';
+import {
+  BackIcon,
+  CloseIcon,
+  ExpandIcon,
+  ExternalLinkIcon,
+  ForwardIcon,
+  HomeIcon,
+  ReloadIcon,
+} from './Icons';
 
 export interface BrowserPaneProps {
   state: BrowserState;
   navigate(address: string): Promise<boolean>;
   command(command: BrowserCommand): void;
   setBounds(bounds: BrowserBounds): void;
-  /** "Back to call view". */
-  onClose(): void;
+  /** "Back to call view". Not in the browser's own window: its title bar has the ways out. */
+  onClose?(): void;
+  /** Moves the browser into a window of its own. */
+  onDetach?(): void;
   setCaptions?(captions: CaptionView): void;
   onCaptionDrag?(listener: (drag: CaptionDrag) => void): () => void;
 }
 
-const NAV = 'ctl-glass !h-9 !w-9 shrink-0 short:!h-8 short:!w-8 disabled:opacity-40 [&_svg]:size-4';
+const NAV = 'bar-btn w-9 short:w-8';
 
 /** The website's address. What is being typed is never overwritten by a page change. */
 function AddressField({
@@ -91,7 +101,7 @@ function AddressField({
           clear();
         }}
         onKeyDown={onKeyDown}
-        className="field-glass !h-9 w-full min-w-0 !rounded-full !px-3 !py-0 text-sm short:!h-8"
+        className="bar-field h-9 min-w-0 px-3 text-sm short:h-8"
       />
       {/* In the bar itself: anything below it would be under the website. */}
       {refused && (
@@ -124,6 +134,7 @@ export function BrowserPane({
   command,
   setBounds,
   onClose,
+  onDetach,
   hidden = false,
   locked = false,
   full = false,
@@ -137,7 +148,7 @@ export function BrowserPane({
   hidden?: boolean;
   /** Locked view: no address bar, and nothing brings it back. */
   locked?: boolean;
-  /** Fills everything below the title bar. */
+  /** The call view fills the window with it (the call view does the layout). */
   full?: boolean;
   onToggleFull?(): void;
   /** Call messages that must not be under the website: a row between the bar and the box. */
@@ -152,7 +163,7 @@ export function BrowserPane({
   const covered = useOverlayOpen();
   const chatPaste = useChatPasteBar(state, subtitlesOn);
   const websiteHidden = hidden || covered || !state.open || state.home || state.error !== null;
-  useReportBounds(box, websiteHidden, setBounds);
+  useReportBounds(box, websiteHidden, setBounds, full && locked);
 
   const [hovering, setHovering] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -165,7 +176,7 @@ export function BrowserPane({
   // The mouse is on the website again (the bar may not have seen it leave). For every report, not
   // only a changed value: two quick reports can arrive as one, "inside" both before and after.
   useEffect(() => {
-    if (state.pointer === 'inside') setHovering(false);
+    if (state.pointer === 'inside' || state.pointer === 'bottom') setHovering(false);
   }, [state]);
   useEffect(() => {
     if (!noBar) return;
@@ -179,7 +190,7 @@ export function BrowserPane({
   return (
     <section
       aria-label="Browser"
-      className={`@container flex min-h-0 min-w-0 flex-1 flex-col gap-1 ${full ? 'fixed inset-x-0 top-9 bottom-0 z-30 bg-bg' : ''} ${className}`}
+      className={`@container flex min-h-0 min-w-0 flex-1 flex-col gap-1 ${className}`}
     >
       {!state.fullScreen && (
         <div
@@ -258,16 +269,29 @@ export function BrowserPane({
                 <ExpandIcon shrink={full} />
               </button>
             )}
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Back to call view"
-              title="Back to call view"
-              className="btn-secondary-glass flex h-9 shrink-0 items-center gap-1.5 !rounded-full !px-2.5 !py-0 text-sm short:h-8 [&_svg]:size-4"
-            >
-              <CloseIcon />
-              <span className="@max-2xl:sr-only">Back to call view</span>
-            </button>
+            {onDetach && (
+              <button
+                type="button"
+                onClick={onDetach}
+                aria-label="Open in its own window"
+                title="Open in its own window"
+                className={NAV}
+              >
+                <ExternalLinkIcon />
+              </button>
+            )}
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Back to call view"
+                title="Back to call view"
+                className="bar-btn gap-1.5 px-2.5 text-sm"
+              >
+                <CloseIcon />
+                <span className="@max-2xl:sr-only">Back to call view</span>
+              </button>
+            )}
           </div>
         </div>
       )}

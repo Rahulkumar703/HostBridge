@@ -128,8 +128,11 @@ describe('add a server', () => {
     expect(api.checkServerAddress).toHaveBeenCalledWith('100.64.0.5');
     expect(api.addServer).toHaveBeenCalledWith('100.64.0.5', false);
     expect(screen.queryByRole('dialog', { name: 'Add a server' })).toBeNull();
-    expect(await tile(/100\.64\.0\.5/)).toBeTruthy();
-    expect(screen.queryByRole('dialog', { name: 'Restart to apply' })).toBeNull();
+    // It is selected at once, and only the restart is left to ask.
+    expect(api.setEnvironmentSelection).toHaveBeenCalledWith({ serverId: saved('100.64.0.5').id });
+    const added = screen.getByRole('radio', { name: /100\.64\.0\.5/, hidden: true });
+    expect(added.getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('dialog', { name: 'Restart to apply' })).toBeTruthy();
   });
 
   it('shows a plain error for a silent address and adds it only with Add anyway', async () => {
@@ -141,7 +144,8 @@ describe('add a server', () => {
     expect(api.addServer).not.toHaveBeenCalled();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Add anyway' })));
     expect(api.addServer).toHaveBeenCalledWith('100.64.0.5', true);
-    expect(await tile(/100\.64\.0\.5/)).toBeTruthy();
+    expect(screen.getByRole('radio', { name: /100\.64\.0\.5/, hidden: true })).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Restart to apply' })).toBeTruthy();
   });
 
   it('refuses a malformed address and a duplicate without calling main', async () => {

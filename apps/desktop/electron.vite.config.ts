@@ -53,6 +53,13 @@ const config = {
       externalizeDeps: false,
       isolatedEntries: true,
       minify: true, // read again at every page load
+      // `float`: the small preload of the browser's own window (ADR-0039).
+      rollupOptions: {
+        input: {
+          index: resolve(__dirname, 'src/preload/index.ts'),
+          float: resolve(__dirname, 'src/preload/float.ts'),
+        },
+      },
     },
   },
   renderer: {
@@ -65,6 +72,7 @@ const config = {
         input: {
           index: resolve(__dirname, 'src/renderer/index.html'),
           captions: resolve(__dirname, 'src/renderer/captions.html'),
+          float: resolve(__dirname, 'src/renderer/float.html'),
         },
       },
       // Never inline the PCM worklet as a data: URL: the CSP (script-src 'self') would block it.

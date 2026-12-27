@@ -18,7 +18,7 @@ export function formatAtMs(atMs: number): string {
 /** Header text of a card: "Subtitles · N lines · 14:05" (the title leads when there is one). */
 export function subtitleHeader(card: SubtitleCard, time: string): string {
   const n = card.lines.length;
-  return `${card.title ?? 'Subtitles'} · ${n} ${n === 1 ? 'line' : 'lines'} · ${time}`;
+  return `${card.title ?? 'Captions'} · ${n} ${n === 1 ? 'line' : 'lines'} · ${time}`;
 }
 
 /** All text of a card for the clipboard, one line per row: "[m:ss] Speaker: text". */
@@ -34,7 +34,7 @@ export function sourceLabel(source: SubtitleLine['source']): string {
 export function subtitlePreviewText(text: string | null, card: SubtitleCard | null | undefined) {
   if (text) return text;
   const n = card?.lines.length ?? 0;
-  return `Subtitles (${n} ${n === 1 ? 'line' : 'lines'})`;
+  return `Captions (${n} ${n === 1 ? 'line' : 'lines'})`;
 }
 
 const WINDOW_MS = 5000;
@@ -69,7 +69,7 @@ export class SubtitleInbox {
       id: `sub-${now}-${this.counter}`,
       identity: sender.identity,
       name: sender.name || 'Guest',
-      text: `Subtitles (${packet.card.lines.length} lines)`,
+      text: `Captions (${packet.card.lines.length} lines)`,
       at: now,
       mine: false,
       kind: 'subtitle',

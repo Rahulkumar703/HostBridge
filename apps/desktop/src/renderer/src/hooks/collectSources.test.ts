@@ -30,7 +30,7 @@ describe('collectSources', () => {
   });
   const people = [person('me', true), person('you', false)];
   const ids = (
-    scope?: { others?: boolean; myVoice?: boolean; mySound?: boolean },
+    scope?: { others?: boolean; othersScreen?: boolean; myVoice?: boolean; mySound?: boolean },
     computer: MediaStreamTrack | null = null,
   ) =>
     collectSources(people, scope, computer)
@@ -47,14 +47,23 @@ describe('collectSources', () => {
     expect(ids({ mySound: true })).toEqual(['mic:you', 'share:me', 'share:you']);
   });
   it('can use only your own sound and voice', () => {
-    expect(ids({ others: false, myVoice: true, mySound: true })).toEqual(['mic:me', 'share:me']);
+    expect(ids({ others: false, othersScreen: false, myVoice: true, mySound: true })).toEqual([
+      'mic:me',
+      'share:me',
+    ]);
+  });
+  it('can use only the voices of others, or only what they share', () => {
+    expect(ids({ othersScreen: false })).not.toContain('share:you');
+    expect(ids({ others: false })).toEqual(['share:you']);
   });
   it('uses nothing when everything is off', () => {
-    expect(ids({ others: false })).toEqual([]);
+    expect(ids({ others: false, othersScreen: false })).toEqual([]);
   });
   it('adds the computer sound only with mySound on', () => {
     const track = new FakeTrack() as unknown as MediaStreamTrack;
-    expect(ids({ others: false, mySound: true }, track)).toContain('share:computer');
-    expect(ids({ others: false }, track)).toEqual([]);
+    expect(ids({ others: false, othersScreen: false, mySound: true }, track)).toContain(
+      'share:computer',
+    );
+    expect(ids({ others: false, othersScreen: false }, track)).toEqual([]);
   });
 });

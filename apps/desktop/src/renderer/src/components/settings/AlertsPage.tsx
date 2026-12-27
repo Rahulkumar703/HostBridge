@@ -3,8 +3,6 @@ import { playRinging } from '../../realtime/appSounds';
 import { Toggle } from '../ui/Toggle';
 import { SettingsGroup } from './SettingsGroup';
 
-const NEEDS_POPUP = 'Turn on Incoming call popup first.';
-
 /** Settings > Call alerts (ADR-0029). */
 export function AlertsPage() {
   const alerts = useAlerts();
@@ -17,31 +15,20 @@ export function AlertsPage() {
           checked={alerts.popup}
           onChange={(popup) => setAlerts({ popup })}
         />
-        <Toggle
-          label="Desktop notifications"
-          description={
-            alerts.popup
-              ? 'A Windows notice with the caller name while the window is hidden. No sound.'
-              : NEEDS_POPUP
-          }
-          checked={alerts.notifications}
-          disabled={!alerts.popup}
-          onChange={(notifications) => {
-            setAlerts({ notifications });
-            if (notifications && typeof Notification !== 'undefined') {
-              void Promise.resolve(Notification.requestPermission()).catch(() => undefined);
-            }
-          }}
-        />
-        <Toggle
-          label="Check for calls while hidden"
-          description={
-            alerts.popup ? 'Uses a little network and CPU while the window is hidden.' : NEEDS_POPUP
-          }
-          checked={alerts.hiddenCheck}
-          disabled={!alerts.popup}
-          onChange={(hiddenCheck) => setAlerts({ hiddenCheck })}
-        />
+        {/* One choice: the notice and the check that finds the call work only together. */}
+        {alerts.popup && (
+          <Toggle
+            label="Also when HostBridge is hidden"
+            description="A Windows notice with the caller's name. Uses a little network and CPU."
+            checked={alerts.hiddenCheck}
+            onChange={(on) => {
+              setAlerts({ hiddenCheck: on, notifications: on });
+              if (on && typeof Notification !== 'undefined') {
+                void Promise.resolve(Notification.requestPermission()).catch(() => undefined);
+              }
+            }}
+          />
+        )}
       </SettingsGroup>
       <SettingsGroup title="Sounds">
         <Toggle

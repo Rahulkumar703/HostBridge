@@ -102,7 +102,7 @@ export function registerSubtitleIpc(
     },
     fork: () =>
       utilityProcess.fork(join(__dirname, 'subtitle-worker.js'), [], {
-        serviceName: 'HostBridge subtitles',
+        serviceName: 'HostBridge captions',
         stdio: 'ignore',
         // Minimal environment: the worker needs only what Windows and the native loader need.
         env: workerEnv(),

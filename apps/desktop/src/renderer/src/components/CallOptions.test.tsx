@@ -79,7 +79,7 @@ describe('CallOptions', () => {
     expect(onOpenSettings).toHaveBeenCalled();
   });
 
-  it('changes whose voice gets subtitles, and tells the running call at once', async () => {
+  it('changes what gets captions, and tells the running call at once', async () => {
     let saved: SubtitlePrefs = { ...DEFAULT_SUBTITLE_PREFS };
     vi.stubGlobal('hostbridge', {
       history: {
@@ -90,7 +90,7 @@ describe('CallOptions', () => {
     const told = vi.fn();
     window.addEventListener(SUBTITLE_PREFS_CHANGED, told);
     open(fakeQuality().quality);
-    const mine = await screen.findByRole('switch', { name: 'My own voice' });
+    const mine = await screen.findByRole('button', { name: 'Me: Microphone' });
     // Something else was saved meanwhile: this change must not undo it.
     saved = { ...saved, autoCopyLines: true };
     await act(async () => fireEvent.click(mine));

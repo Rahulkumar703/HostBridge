@@ -88,7 +88,7 @@ describe('direct-call history (ADR-0021 amendment)', () => {
       </HistoryCodeContext.Provider>,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Attach' }));
-    fireEvent.click(screen.getByRole('tab', { name: 'Subtitles' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Captions' }));
     await screen.findByText(/Nothing saved yet/);
     expect(history.sessions).toHaveBeenCalledWith('RERWSNVQ5B');
   });
@@ -96,7 +96,7 @@ describe('direct-call history (ADR-0021 amendment)', () => {
   it('keeps the Attach button without a history code and explains there is nothing to share', () => {
     render(<ChatPanel chat={chat} />);
     fireEvent.click(screen.getByRole('button', { name: 'Attach' }));
-    fireEvent.click(screen.getByRole('tab', { name: 'Subtitles' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Captions' }));
     expect(screen.getByText(/Nothing saved/)).toBeTruthy();
   });
 });

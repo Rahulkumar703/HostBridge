@@ -9,6 +9,7 @@ import type {
   SetEnvironmentSelectionResult,
 } from './environments';
 import type { BrowserApi } from './browser';
+import type { FloatsApi } from './floats';
 import type { HistoryApi } from './history';
 import type { SubtitlesApi } from './subtitles';
 import type { UpdatesApi } from './update';
@@ -286,6 +287,8 @@ export interface HostBridgeApi {
   updates: UpdatesApi;
   /** Browser mode: a website inside the app window (ADR-0033). */
   browser: BrowserApi;
+  /** The browser and the subtitles in windows of their own (ADR-0039). */
+  floats: FloatsApi;
   getAppInfo(): Promise<AppInfo>;
   /** Adds one line to the app's log file. Never rejects the caller's flow; failures are ignored. */
   log(entry: LogEntry): Promise<void>;

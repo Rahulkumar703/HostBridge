@@ -20,7 +20,7 @@ afterEach(cleanup);
 describe('VideoTile subtitles indicator', () => {
   it('names the person whose subtitles are on', () => {
     render(<VideoTile participant={bob} subtitlesOn />);
-    expect(screen.getByRole('img', { name: 'Bob has subtitles on' })).toBeTruthy();
+    expect(screen.getByRole('img', { name: 'Bob has captions on' })).toBeTruthy();
   });
 
   it('shows nothing when subtitles are off', () => {

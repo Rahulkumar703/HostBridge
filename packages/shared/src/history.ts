@@ -112,29 +112,41 @@ export const historyBatchSchema = z.object({
 export type HistoryBatch = z.infer<typeof historyBatchSchema>;
 
 /** Subtitle preferences (plain values in the window settings file). */
-export const subtitlePrefsSchema = z.object({
-  autoCopyLines: z.boolean().default(false),
-  /** Height of the captions: 0 is the bottom, 1 the top. Null until the person drags them. */
-  captionPosition: z.number().min(0).max(1).nullable().default(null),
-  /** Subtitle what the other people say and share. */
-  subtitleOthers: z.boolean().default(true),
-  /** Subtitle your own microphone. Off by default. */
-  subtitleMyVoice: z.boolean().default(false),
-  /** Subtitle this PC's own sound (what you hear), with or without sharing. Off by default. */
-  subtitleMySound: z.boolean().default(false),
-  saveHistory: z.boolean().default(false),
-  /** The user confirmed the privacy notice for saving history. Needed before saveHistory can be on. */
-  historyNoticeAccepted: z.boolean().default(false),
-});
+export const subtitlePrefsSchema = z
+  .object({
+    autoCopyLines: z.boolean().default(true),
+    /** Height of the captions: 0 is the bottom, 1 the top. Null until the person drags them. */
+    captionPosition: z.number().min(0).max(1).nullable().default(null),
+    /** Caption what the other people say. */
+    subtitleOthers: z.boolean().default(true),
+    /** Caption the sound of a screen they share. Older files have one switch for both. */
+    subtitleOthersScreen: z.boolean().optional(),
+    /** Subtitle your own microphone. Off by default. */
+    subtitleMyVoice: z.boolean().default(false),
+    /** Subtitle this PC's own sound (what you hear), with or without sharing. Off by default. */
+    subtitleMySound: z.boolean().default(false),
+    /** On by default (ADR-0021, amendment 2026-12-27): encrypted, this PC only, up to 24 hours. */
+    saveHistory: z.boolean().default(true),
+    /**
+     * No question before saving. True for a new person, as saving starts on; false in files of older
+     * versions, where turning it on still asks.
+     */
+    historyNoticeAccepted: z.boolean().default(true),
+  })
+  .transform((prefs) => ({
+    ...prefs,
+    subtitleOthersScreen: prefs.subtitleOthersScreen ?? prefs.subtitleOthers,
+  }));
 export type SubtitlePrefs = z.infer<typeof subtitlePrefsSchema>;
 export const DEFAULT_SUBTITLE_PREFS: SubtitlePrefs = {
-  autoCopyLines: false,
+  autoCopyLines: true,
   captionPosition: null,
   subtitleOthers: true,
+  subtitleOthersScreen: true,
   subtitleMyVoice: false,
   subtitleMySound: false,
-  saveHistory: false,
-  historyNoticeAccepted: false,
+  saveHistory: true,
+  historyNoticeAccepted: true,
 };
 
 export const HISTORY_IPC = {

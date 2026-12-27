@@ -27,6 +27,8 @@ const MARKDOWN = [
   'See [docs](https://a.example/x).',
 ].join('\n\n');
 
+const NO_CAPTIONS = { codes: [], api: undefined, send: async () => undefined };
+
 describe('htmlToMarkdown', () => {
   it('keeps the formatting of a ChatGPT answer', () => {
     expect(htmlToMarkdown(ANSWER)).toBe(MARKDOWN);
@@ -69,7 +71,7 @@ describe('pasting into the message box', () => {
 
   it('inserts Markdown at the cursor and sends it with its line breaks', () => {
     const onSend = vi.fn();
-    render(<Composer name="Bobby" onSend={onSend} />);
+    render(<Composer captions={NO_CAPTIONS} name="Bobby" onSend={onSend} />);
     const { box } = paste(ANSWER, 'Plan Use DNS');
     expect(box.textContent).toBe(MARKDOWN);
     fireEvent.keyDown(box, { key: 'Enter' });
@@ -77,14 +79,14 @@ describe('pasting into the message box', () => {
   });
 
   it('says so when the text does not fit', () => {
-    render(<Composer name="Bobby" onSend={vi.fn()} max={300} />);
+    render(<Composer captions={NO_CAPTIONS} name="Bobby" onSend={vi.fn()} max={300} />);
     const { box } = paste(`<p><b>${'word '.repeat(100)}</b></p>`, 'word');
     expect(box.textContent.length).toBe(300);
     expect(screen.getByRole('status').textContent).toContain('did not fit');
   });
 
   it('pastes plain text as it is', () => {
-    render(<Composer name="Bobby" onSend={vi.fn()} />);
+    render(<Composer captions={NO_CAPTIONS} name="Bobby" onSend={vi.fn()} />);
     expect(paste('', 'hello\r\nyou').box.textContent).toBe('hello\nyou');
   });
 });

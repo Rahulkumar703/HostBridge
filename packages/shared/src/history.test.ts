@@ -11,13 +11,23 @@ import {
 const entry = { t: 1, kind: 'line', who: 'A', src: 'mic', text: 'hi' } as const;
 
 describe('history schemas', () => {
-  it('defaults every switch to off except subtitling other people, also from an empty or old object', () => {
+  it('starts with captions of others only, copied and saved, also from an empty or old object', () => {
     expect(subtitlePrefsSchema.parse({})).toEqual(DEFAULT_SUBTITLE_PREFS);
-    expect(subtitlePrefsSchema.parse({ autoCopyLines: true }).saveHistory).toBe(false);
-    const { subtitleOthers, captionPosition, ...switches } = DEFAULT_SUBTITLE_PREFS;
-    expect(Object.values(switches).every((v) => v === false)).toBe(true);
-    expect(captionPosition).toBeNull();
-    expect(subtitleOthers).toBe(true);
+    expect(DEFAULT_SUBTITLE_PREFS).toEqual({
+      autoCopyLines: true,
+      captionPosition: null,
+      subtitleOthers: true,
+      subtitleOthersScreen: true,
+      subtitleMyVoice: false,
+      subtitleMySound: false,
+      saveHistory: true,
+      historyNoticeAccepted: true,
+    });
+    // What a person of an older version chose stays.
+    const saved = { autoCopyLines: false, saveHistory: false, historyNoticeAccepted: false };
+    expect(subtitlePrefsSchema.parse(saved)).toMatchObject(saved);
+    // An older file has one switch for what others say and share.
+    expect(subtitlePrefsSchema.parse({ subtitleOthers: false }).subtitleOthersScreen).toBe(false);
   });
 
   it('limits an append to 50 entries, 4000 characters and a valid room code', () => {

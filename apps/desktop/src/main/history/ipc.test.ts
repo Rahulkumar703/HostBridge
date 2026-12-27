@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { APP_HOST, APP_SCHEME, HISTORY_IPC } from '@hostbridge/shared';
+import { APP_HOST, APP_SCHEME, DEFAULT_SUBTITLE_PREFS, HISTORY_IPC } from '@hostbridge/shared';
 
 type Handler = (event: unknown, payload?: unknown) => Promise<unknown>;
 const h = vi.hoisted(() => ({
@@ -43,6 +43,7 @@ const entry = { t: Date.now(), kind: 'line', who: 'A', src: 'mic', text: 'hi' };
 const prefsOn = {
   autoCopyLines: false,
   subtitleOthers: true,
+  subtitleOthersScreen: true,
   subtitleMyVoice: false,
   subtitleMySound: false,
   saveHistory: true,
@@ -98,9 +99,13 @@ describe('history IPC', () => {
     await expect(call(HISTORY_IPC.get, good, { code: CODE, account: 'x' })).resolves.toBeDefined();
   });
 
-  it('saves nothing while history is off, or without notice, or signed out', async () => {
+  it('saves from the start, and nothing once it is off, or without notice, or signed out', async () => {
     const payload = { code: CODE, session: 's', entries: [entry] };
     service.setAccount('acc');
+    await call(HISTORY_IPC.append, good, payload);
+    expect(await call(HISTORY_IPC.get, good, { code: CODE })).toEqual([entry]);
+    await call(HISTORY_IPC.delete, good, { code: CODE });
+    await call(HISTORY_IPC.setSubtitlePrefs, good, { ...prefsOn, saveHistory: false });
     await call(HISTORY_IPC.append, good, payload);
     expect(await call(HISTORY_IPC.get, good, { code: CODE })).toEqual([]);
     await expect(
@@ -183,15 +188,7 @@ describe('history IPC', () => {
     await expect(call(HISTORY_IPC.sessions, good, { code: 'bad' })).rejects.toThrow();
   });
 
-  it('prefs read as all off by default', async () => {
-    expect(await call(HISTORY_IPC.getSubtitlePrefs, good)).toEqual({
-      autoCopyLines: false,
-      captionPosition: null,
-      subtitleOthers: true,
-      subtitleMyVoice: false,
-      subtitleMySound: false,
-      saveHistory: false,
-      historyNoticeAccepted: false,
-    });
+  it('prefs read as the defaults when none are saved', async () => {
+    expect(await call(HISTORY_IPC.getSubtitlePrefs, good)).toEqual(DEFAULT_SUBTITLE_PREFS);
   });
 });

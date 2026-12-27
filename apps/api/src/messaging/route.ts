@@ -220,7 +220,7 @@ export function messagingRoute(
       const conversation = await member(c);
       if (!conversation) return c.json(notFound(), 404);
       if (conversation.kind !== 'direct') {
-        return c.json(errorBody('forbidden', 'Send room subtitles from the room.'), 403);
+        return c.json(errorBody('forbidden', 'Send room captions from the room.'), 403);
       }
       const request = sendRoomSubtitlesRequestSchema.safeParse(await readJson(c));
       if (!request.success) return c.json(invalid(), 400);
@@ -497,7 +497,7 @@ export function messagingRoute(
             ? 'The owner closed the chat.'
             : result.reason === 'removed'
               ? 'You were removed from this room.'
-              : 'Only people who took part in the call can send its subtitles.';
+              : 'Only people who took part in the call can send its captions.';
         return c.json(errorBody('forbidden', text), 403);
       }
       return c.json(

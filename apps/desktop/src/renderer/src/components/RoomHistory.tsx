@@ -64,7 +64,7 @@ export default function RoomHistory({ code, api }: { code: string; api: RoomHist
         <p className="text-sm text-muted">
           {savingOn
             ? 'Nothing saved yet'
-            : 'Nothing saved yet. Turn on saving in Settings > Subtitles.'}
+            : 'Nothing saved yet. Turn on saving in Settings > Captions.'}
         </p>
       )}
       {meetings && meetings.length > 0 && (

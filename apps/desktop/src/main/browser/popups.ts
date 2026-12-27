@@ -38,6 +38,8 @@ export function createBrowserPopups(deps: {
   win: BrowserWindow;
   contentProtected(): boolean;
   subscribeContentProtection(listener: (hidden: boolean) => void): unknown;
+  /** The window the website is in (its own, when detached): pop-ups belong to that one. */
+  parent?(): BrowserWindow;
   isPackaged: boolean;
   isBrowserContents(contents: BrowserWindow['webContents']): boolean;
   log(event: string): void;
@@ -58,7 +60,7 @@ export function createBrowserPopups(deps: {
   };
 
   const protect = (hidden: boolean): void => each((popup) => popup.setContentProtection(hidden));
-  deps.subscribeContentProtection(protect);
+  deps.subscribeContentProtection(() => protect(deps.contentProtected()));
   win.on('hide', () => each((popup) => popup.hide()));
   win.on('show', () =>
     each((popup) => {
@@ -78,7 +80,7 @@ export function createBrowserPopups(deps: {
     count: () => open.size,
     // These override whatever the website asked for in window.open (size, full screen, frame, ...).
     options: () => ({
-      parent: win,
+      parent: deps.parent?.() ?? win,
       show: false,
       width: 520,
       height: 680,
@@ -120,7 +122,7 @@ export function createBrowserPopups(deps: {
       popup.on('closed', () => open.delete(popup));
       popup.removeMenu();
       applyState(popup);
-      if (win.isVisible()) popup.show();
+      if ((deps.parent?.() ?? win).isVisible()) popup.show();
     },
     closeAll,
     protect,

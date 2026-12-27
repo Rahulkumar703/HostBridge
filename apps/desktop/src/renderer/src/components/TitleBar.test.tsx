@@ -82,8 +82,8 @@ describe('title bar', () => {
     expect(screen.queryByTestId('website-host')).toBeNull();
     rerender(<TitleBar site="chatgpt.com" sendingToChat />);
     expect(screen.getByTestId('website-host').textContent).toBe('chatgpt.com');
-    expect(screen.getByRole('img', { name: 'Subtitles are sent to ChatGPT' })).toBeTruthy();
+    expect(screen.getByRole('img', { name: 'Captions are sent to ChatGPT' })).toBeTruthy();
     rerender(<TitleBar site="a.example" />);
-    expect(screen.queryByRole('img', { name: 'Subtitles are sent to ChatGPT' })).toBeNull();
+    expect(screen.queryByRole('img', { name: 'Captions are sent to ChatGPT' })).toBeNull();
   });
 });

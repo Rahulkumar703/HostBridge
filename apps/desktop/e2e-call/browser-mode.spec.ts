@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { joinCall, launchClient, registerAccount, type Client } from './helpers';
+import { joinCall, launchClient, registerAccount, writeTestSettings, type Client } from './helpers';
 import { cleanLocalDatabase } from './global-setup';
 
 // Browser mode (ADR-0033) in a real room: the website is a native view above the page, so this
@@ -81,7 +81,7 @@ const say = (client: Client, text: string, final = true) =>
 const settings =
   () =>
   (dir: string): void =>
-    writeFileSync(join(dir, 'window-settings.json'), JSON.stringify({ captureHidden: false }));
+    writeTestSettings(dir, { captureHidden: false });
 
 const resize = async (client: Client, width: number, height: number): Promise<void> => {
   await client.app.evaluate(
@@ -106,11 +106,20 @@ const moveOverSite = (client: Client, y: number) =>
       .find((c) => c.session === browser)
       ?.sendInputEvent({ type: 'mouseMove', x: 100, y: at });
   }, y);
+/** A key while the website has the keyboard. */
+const pressInSite = (client: Client, keyCode: string) =>
+  client.app.evaluate(({ session, webContents }, key) => {
+    const browser = session.fromPartition('persist:hb-browser');
+    const site = webContents.getAllWebContents().find((c) => c.session === browser);
+    site?.focus();
+    site?.sendInputEvent({ type: 'keyDown', keyCode: key });
+    site?.sendInputEvent({ type: 'keyUp', keyCode: key });
+  }, keyCode);
 /** A new room with the camera off, subtitles on and the browser open. */
 async function openBrowserCall(page: Client['page']): Promise<void> {
   await page.getByRole('button', { name: 'Create room' }).click();
   await page.getByRole('button', { name: 'Turn camera off' }).click({ timeout: 20_000 });
-  await page.getByRole('button', { name: 'Turn subtitles on' }).click();
+  await page.getByRole('button', { name: 'Turn captions on' }).click();
   await page.getByRole('button', { name: 'Browser', exact: true }).click();
 }
 
@@ -232,6 +241,8 @@ async function checkLayout(client: Client, label: string, minHeight: number): Pr
       .map((el) => ({ name: el.getAttribute('aria-label') ?? el.textContent ?? '', el }))
       // The hidden address bar is there for the keyboard only.
       .filter(({ el }) => !el.closest('.sr-only'))
+      // The captions and their button are drawn again above the website.
+      .filter(({ el }) => !el.closest('[data-testid="captions"]'))
       .filter(({ el }) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
       .map(({ name, el }) => {
         const r = el.getBoundingClientRect();
@@ -407,10 +418,30 @@ test('captions, the hiding address bar and full window at every size', async () 
       await checkFills(a, `${name}-full-window`);
       // Its address bar is hidden, so the title bar says which website this is.
       await expect(page.getByTestId('website-host')).toHaveText(/^Not secure - 127\.0\.0\.1:\d+$/);
-      await page
-        .locator('.titlebar-nodrag')
-        .getByRole('button', { name: 'Exit full window' })
-        .click();
+      // The call buttons come from the bottom edge, and go again.
+      const leave = page.getByRole('button', { name: 'Leave' });
+      await expect(leave).toBeHidden();
+      await moveOverSite(a, (await siteRect()).height - 2);
+      await expect(leave).toBeVisible();
+      await picture(a, `${name}-full-window-buttons`);
+      await moveOverSite(a, 120);
+      await expect(leave).toBeHidden({ timeout: 5000 });
+      // Locked in full window: only the website. No bar comes back, and Escape is the way out,
+      // also while the website has the keyboard.
+      const titleBar = page.locator('.titlebar-nodrag');
+      await titleBar.getByRole('button', { name: 'Lock view' }).click();
+      await moveOverSite(a, 80);
+      await moveOverSite(a, 1);
+      await page.waitForTimeout(400);
+      await expect(bar).toBeHidden();
+      await expect(leave).toBeHidden();
+      await expect(page.getByRole('button', { name: 'Close window' })).toHaveCount(0);
+      await expect(page.getByTestId('bare-status')).not.toContainText('unlock', { timeout: 8000 });
+      await checkFills(a, `${name}-full-window-locked`);
+      expect((await siteRect()).y, 'only the thin live row is above it').toBeLessThanOrEqual(26);
+      await pressInSite(a, 'Escape');
+      await expect(titleBar.getByRole('button', { name: 'Lock view' })).toBeVisible();
+      await titleBar.getByRole('button', { name: 'Exit full window' }).click();
       await expect(page.getByRole('button', { name: 'Leave' })).toBeVisible();
 
       // Locked: the bar never comes back, and the way out is in the title bar.
@@ -489,14 +520,14 @@ test('the ChatGPT button asks first and says what it is doing', async () => {
     await openBrowserCall(page);
     await expect(page.getByTestId('browser-box')).toBeVisible({ timeout: 20_000 });
     await resize(a, 640, 420);
-    const control = page.getByRole('button', { name: 'Subtitles to ChatGPT', exact: true });
+    const control = page.getByRole('button', { name: 'Captions to ChatGPT', exact: true });
     const mode = () =>
       page.evaluate(async () => (await window.hostbridge.browser.getState()).pasteMode);
 
     // The notice comes first: cancel changes nothing.
     await showBar(a);
     await control.click();
-    const notice = page.getByRole('alertdialog', { name: 'Send subtitles to ChatGPT?' });
+    const notice = page.getByRole('alertdialog', { name: 'Send captions to ChatGPT?' });
     await expect(notice).toBeVisible();
     await picture(a, 'paste-640-notice');
     await notice.getByRole('button', { name: 'Cancel' }).click();
@@ -516,16 +547,17 @@ test('the ChatGPT button asks first and says what it is doing', async () => {
     await checkLayout(a, 'paste-640-elsewhere', 130);
     other.close();
 
-    // The same choice in Settings, already on.
+    // Settings has no second switch for it: only what gets captions.
     await page
       .getByRole('button', { name: /^Settings/ })
       .first()
       .click();
-    await page.getByRole('button', { name: /^ChatGPT & browser/ }).click();
-    const setting = page.getByRole('switch', { name: /^Send subtitles to ChatGPT/ });
-    await setting.scrollIntoViewIfNeeded();
-    await expect(setting).toBeChecked();
-    await expect(page.getByRole('switch', { name: 'Send my own voice too' })).toBeVisible();
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: /^Captions/ })
+      .click();
+    await expect(page.getByRole('button', { name: 'Others: Microphone' })).toBeVisible();
+    await expect(page.getByRole('switch', { name: /ChatGPT/ })).toHaveCount(0);
     await picture(a, 'paste-640-settings');
   } finally {
     await a.app.close();
@@ -589,7 +621,7 @@ test('the home page and the captions of a normal call', async () => {
     await expect(page.locator('figure video').first()).toBeVisible();
     await say(a, 'captions over the picture in a normal call');
     await expect(page.getByTestId('captions')).toContainText('in a normal call');
-    await expect(page.getByRole('region', { name: 'Subtitles' })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Captions' })).toHaveCount(0);
     await picture(a, 'call-captions');
 
     const tile = page.locator('figure').first();
@@ -617,6 +649,100 @@ test('the home page and the captions of a normal call', async () => {
     await say(a, 'full window video');
     await expect(page.getByTestId('captions')).toContainText('full window video');
     await picture(a, 'call-full-window');
+  } finally {
+    await a.app.close();
+  }
+});
+
+test('the browser and the subtitles in windows of their own, each by its own button', async () => {
+  test.setTimeout(120_000);
+  mkdirSync(outDir, { recursive: true });
+  await cleanLocalDatabase();
+  const a = await launchClient({ prepareUserData: settings() });
+  const { page } = a;
+  /** One of the two extra windows, by its page. */
+  const float = (part: string) =>
+    a.app.evaluate(async ({ BrowserWindow, WebContentsView }, name) => {
+      const win = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes(name));
+      if (!win) return null;
+      const child = win.contentView.children.find(
+        (view) => view instanceof WebContentsView && view.webContents !== win.webContents,
+      );
+      return {
+        visible: win.isVisible(),
+        hidden: win.isContentProtected(),
+        website: child?.getVisible() ?? false,
+        text: (await win.webContents.executeJavaScript('document.body.innerText')) as string,
+      };
+    }, part);
+  try {
+    await fakeEngine(a);
+    await registerAccount(page, 'Alice');
+    await openBrowserCall(page);
+    await expect(page.getByTestId('browser-box')).toBeVisible({ timeout: 20_000 });
+    await resize(a, 640, 420);
+
+    // The button on the captions over the website, and the one in their window back.
+    const press = (part: string) =>
+      a.app.evaluate(
+        ({ webContents }, end) =>
+          webContents
+            .getAllWebContents()
+            .find(
+              (c) => c.getURL().includes('captions.html') && c.getURL().includes('?window') === end,
+            )
+            ?.executeJavaScript(
+              "(() => { const b = document.querySelector('button'); b?.click(); return !!b; })()",
+            ) as Promise<boolean> | undefined,
+        part === 'own',
+      );
+    await say(a, 'over the website');
+    await expect(page.getByTestId('captions')).toContainText('over the website');
+    await expect.poll(() => press('over')).toBe(true);
+    await expect.poll(async () => (await float('captions.html?window'))?.visible).toBe(true);
+    await expect.poll(() => press('own')).toBe(true);
+    await expect.poll(() => float('captions.html?window')).toBeNull();
+
+    // The button in the bar: the website leaves, the call comes back in this window.
+    await showBar(a);
+    await page.getByRole('button', { name: 'Open in its own window' }).click();
+    await expect(page.getByTestId('browser-box')).toHaveCount(0);
+    await expect(page.getByLabel('Your video, Alice')).toBeVisible();
+    await expect.poll(async () => (await float('float.html'))?.website).toBe(true);
+    // As the main window, which these tests start visible in screen share.
+    expect(await float('float.html')).toMatchObject({ visible: true, hidden: false });
+    await say(a, 'still in the main window');
+    await expect(page.getByTestId('captions')).toContainText('still in the main window');
+
+    // The button on the captions themselves.
+    await page.getByRole('button', { name: 'Captions in their own window' }).click();
+    await say(a, 'now on the desktop');
+    await expect
+      .poll(async () => (await float('captions.html?window'))?.text)
+      .toContain('now on the desktop');
+    expect(await float('captions.html?window')).toMatchObject({ visible: true, hidden: false });
+    await page.evaluate(() => window.hostbridge.setContentProtection(true));
+    for (const part of ['float.html', 'captions.html?window'])
+      expect(await float(part)).toMatchObject({ visible: true, hidden: true });
+    await expect(page.getByTestId('caption-row')).toHaveCount(0);
+    await page.screenshot({ path: join(outDir, 'separate-windows-call-640.png') });
+
+    // Settings > Captions has what belongs to that window, only now.
+    await page.getByRole('button', { name: /^Settings/ }).click();
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: /^Captions/ })
+      .click();
+    await page.getByRole('button', { name: 'Put back' }).scrollIntoViewIfNeeded();
+    await page.screenshot({ path: join(outDir, 'separate-windows-settings-640.png') });
+    await page.keyboard.press('Escape');
+
+    // Leaving the call takes both away.
+    await page.getByRole('button', { name: 'Leave' }).click();
+    await expect.poll(() => float('float.html')).toBeNull();
+    await expect
+      .poll(async () => (await float('captions.html?window'))?.visible ?? false)
+      .toBe(false);
   } finally {
     await a.app.close();
   }
