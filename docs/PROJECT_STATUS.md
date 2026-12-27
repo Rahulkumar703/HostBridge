@@ -2,6 +2,11 @@
 
 _Last updated: 2026-12-27_
 
+**Version 1.9.0 (2026-12-27, preprod; feat/browser-lock-detach merged into `main`):** separate windows for the browser and the captions, lock and full window apart, one choice for captions, simpler settings, new defaults, the clip in Messages (entries below). Unsigned: the SignPath setup is not done. Preprod address 100.121.82.97. **Published** as GitHub release `v1.9.0` (installer, blockmap, `preprod.yml`); the tag is on the merge commit `905724e`, and the files downloaded from GitHub are identical to the build.
+- **Checked by running, before the merge:** typecheck, lint, format:check, build; unit tests shared 245, mobile 123, API 59, desktop 1441; API integration 145; app E2E 37 of 37; call tests 37 of 38, the last one passed when repeated (entry below).
+- **Server:** no change is needed. The API only has new wording ("captions" in place of "subtitles", in two error messages and in the short text of a caption card); an older server keeps working and shows the old words.
+- **Not checked:** the installed 1.9.0 itself (its package contents were), updating an installed 1.8.1 to it, a call between two PCs.
+
 **New default settings; the clip in Messages (2026-12-27, branch feat/browser-lock-detach, ADR-0021 amendment, ADR-0039 addendum 5):** part of 1.9.0. No server change.
 - **On for a new person:** auto copy, save captions (without the question first), captions of others (microphone and screen), Plain panels. Already so before: captions of me off, hide from screen share on, always on top on, only the incoming-call popup on. Whoever changed a captions setting in an older version keeps those choices.
 - **Messages** has the same paper clip as the chat in a call (one component, `AttachPopup`): emoji, and saved captions sent as a card. With a person it offers the captions of calls with them, in a room's chat those of that room.
