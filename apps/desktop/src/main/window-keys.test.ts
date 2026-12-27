@@ -220,4 +220,49 @@ describe('window keys', () => {
     t.keys.unregister();
     expect(t.callbacks.size).toBe(0);
   });
+
+  it('moves and fades the browser window together with the main one', () => {
+    const area = { x: 0, y: 0, width: 1920, height: 1040 };
+    const fake = (at: Rect) => {
+      const one = {
+        at,
+        minimized: false,
+        isVisible: () => true,
+        isMinimized: () => one.minimized,
+        getBounds: () => one.at,
+        setBounds: (b: Rect) => void (one.at = b),
+        getOpacity: () => 1,
+        setOpacity: vi.fn(),
+      };
+      return one;
+    };
+    const main = fake({ x: 100, y: 100, width: 640, height: 420 });
+    const other = fake({ x: 800, y: 100, width: 520, height: 640 });
+    const callbacks = new Map<string, () => void>();
+    const onOtherMoved = vi.fn();
+    registerWindowKeys(
+      main,
+      { register: (key, run) => Boolean(callbacks.set(key, run)), unregister: vi.fn() },
+      () => area,
+      DEFAULT_KEYMAP,
+      undefined,
+      undefined,
+      { other: () => other, onOtherMoved },
+    );
+    const press = (action: 'nudgeRight' | 'moveToCorner' | 'cycleSize') =>
+      callbacks.get(DEFAULT_KEYMAP[action])?.();
+    press('nudgeRight');
+    expect([main.at.x, other.at.x]).toEqual([140, 840]);
+    expect(onOtherMoved).toHaveBeenCalledTimes(1);
+    press('cycleSize'); // only the main window has preset sizes
+    expect([main.at.width, other.at.width]).toEqual([960, 520]);
+    press('moveToCorner'); // the other keeps its place beside it, inside the screen
+    expect(main.at.x).toBe(1920 - 960 - 16);
+    expect(other.at.x).toBe(1920 - 520);
+    main.minimized = true;
+    const still = main.at;
+    press('nudgeRight');
+    expect(main.at).toBe(still);
+    expect(other.at.x).toBe(1920 - 520 + 40);
+  });
 });

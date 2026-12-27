@@ -11,7 +11,7 @@ import { SCREEN_CHOICES, SCREEN_CHOICE_LABEL } from '../realtime/videoQuality';
 import { GearIcon } from './Icons';
 import { SettingsGroup } from './settings/SettingsGroup';
 import { DeviceRows, type DevicesApi } from './settings/SoundPage';
-import { SubtitleSourceToggles } from './SubtitlePrefToggles';
+import { CaptionSources } from './SubtitlePrefToggles';
 import { Dialog } from './ui/Dialog';
 
 /** One choice group: a radio group of round buttons, the chosen one filled (never color alone). */
@@ -151,8 +151,8 @@ export function CallOptions({
           <DeviceRows devices={devices} selected={selected} />
         </SettingsGroup>
         {history && (
-          <SettingsGroup title="Show subtitles for">
-            <SubtitleSourceToggles api={history} />
+          <SettingsGroup title="Show captions for">
+            <CaptionSources api={history} />
           </SettingsGroup>
         )}
         {quality && <QualityRows quality={quality} sharing={sharing} cameraOn={cameraOn} />}

@@ -16,6 +16,7 @@ function fakeAdapter() {
       onStatus = cb;
       return () => undefined;
     },
+    onListening: () => () => undefined,
     onText: (cb: (e: SubtitleTextEvent) => void) => {
       onText = cb;
       return () => undefined;
@@ -50,7 +51,7 @@ function Harness({
 }
 
 const turnOn = () =>
-  act(async () => fireEvent.click(screen.getByRole('button', { name: 'Turn subtitles on' })));
+  act(async () => fireEvent.click(screen.getByRole('button', { name: 'Turn captions on' })));
 
 afterEach(cleanup);
 

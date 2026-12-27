@@ -24,15 +24,19 @@ const HEAD = `(data) => {
     '#prompt-textarea',
     'div[contenteditable="true"][data-virtualkeyboard]',
     'textarea[name="prompt-textarea"]',
+    // The page for people who are not signed in (seen 2026-12-27).
+    '#mobile-composer-prompt',
+    'form[data-mobile-composer] textarea',
   ];
   const STOP = 'button[data-testid="stop-button"]';
-  const STOP_IN_FORM = 'button[aria-label*="Stop"]';
+  const STOP_IN_FORM = 'button[aria-label*="Stop"], button[data-stop-generating]';
   const SEND = 'button[data-testid="send-button"]';
   // Only a button that says Send: other buttons share this place (voice mode, for example).
-  const SEND_IN_FORM = 'button[aria-label*="Send"]';
+  const SEND_IN_FORM =
+    'button[aria-label*="Send"], button[data-composer-submit]:not([data-stop-generating])';
   const SEND_WAIT_MS = 1500;
   const POLL_MS = 30;
-  const QUESTION = '[data-message-author-role="user"]';
+  const QUESTION = '[data-message-author-role="user"], [data-message-role="user"]';
   const FOLLOW_MS = 200;
   const FOLLOW_MAX_MS = 180000;
   const ANSWER_START_MS = 10000;
@@ -40,7 +44,21 @@ const HEAD = `(data) => {
 
   if (location.origin !== data.origin) return 'wrong-page';
   if (Date.now() > data.deadline) return 'expired';
-  const box = COMPOSER.map((s) => document.querySelector(s)).find(Boolean);
+  const visible = (e) => e.checkVisibility?.({ visibilityProperty: true }) ?? true;
+  /** If the page changes again: a text box with a Send button that is no search, dialog or old message. */
+  const unknownBox = () =>
+    [...document.querySelectorAll('form textarea, form [contenteditable="true"]')]
+      .filter((e) => visible(e) && e.closest('form').querySelector(SEND + ',' + SEND_IN_FORM))
+      .filter((e) => !e.closest('[role="dialog"], [role="search"], article, ' + QUESTION))
+      .at(-1);
+  const findBox = () => {
+    const known = COMPOSER.flatMap((s) => [...document.querySelectorAll(s)]);
+    return known.find(visible) ?? unknownBox() ?? known[0];
+  };
+  const box = findBox();
+  // Cloudflare's page before ChatGPT: only the person can answer it.
+  if (!box && (/^Just a moment/.test(document.title) || document.querySelector('[src*="/cdn-cgi/challenge-platform/"]')))
+    return 'human-check';
   if (!box) return 'no-composer';
   const form = box.closest('form');
   const field = box instanceof HTMLTextAreaElement;
@@ -50,7 +68,7 @@ const HEAD = `(data) => {
     [document.querySelector(SEND), form?.querySelector(SEND_IN_FORM)].find(usable);
   const answering = () =>
     document.querySelector(STOP) ||
-    document.querySelector(COMPOSER.join())?.closest('form')?.querySelector(STOP_IN_FORM);
+    findBox()?.closest('form')?.querySelector(STOP_IN_FORM);
   const question = () => [...document.querySelectorAll(QUESTION)].at(-1);
   /** The question goes to the top of the scrolling area; true when it is there. */
   const toTop = (message) => {

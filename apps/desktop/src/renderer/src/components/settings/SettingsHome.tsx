@@ -27,8 +27,8 @@ export type SettingsPage =
 export const SETTINGS_TITLES: Record<SettingsPage, string> = {
   account: 'Your account',
   sound: 'Sound & video',
-  subtitles: 'Subtitles',
-  browser: 'ChatGPT & browser',
+  subtitles: 'Captions',
+  browser: 'Browser',
   window: 'Window & privacy',
   alerts: 'Alerts & sounds',
   rooms: 'My rooms',
@@ -39,10 +39,10 @@ export const SETTINGS_TITLES: Record<SettingsPage, string> = {
 
 const TILES: ReadonlyArray<{ id: SettingsPage; hint: string; icon: ReactNode }> = [
   { id: 'sound', hint: 'Microphone, speaker, camera', icon: <MicIcon /> },
-  { id: 'subtitles', hint: 'Whose voice, speech engine', icon: <CaptionsIcon /> },
-  { id: 'browser', hint: 'Send subtitles, clear data', icon: <GlobeIcon /> },
+  { id: 'subtitles', hint: 'Whose voice, how, copy and save', icon: <CaptionsIcon /> },
+  { id: 'browser', hint: 'Keep loaded, clear data', icon: <GlobeIcon /> },
   { id: 'window', hint: 'Hide from sharing, stay on top', icon: <WindowIcon /> },
-  { id: 'alerts', hint: 'Call popup, ringing, beeps', icon: <BellIcon /> },
+  { id: 'alerts', hint: 'Incoming calls, sounds', icon: <BellIcon /> },
   { id: 'rooms', hint: 'Rooms you made', icon: <UsersIcon /> },
   { id: 'keys', hint: 'See and change the keys', icon: <KeyboardIcon /> },
   { id: 'server', hint: 'Where calls connect', icon: <CloudIcon /> },

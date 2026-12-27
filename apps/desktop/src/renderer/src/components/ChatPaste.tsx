@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import type {
   BrowserApi,
-  BrowserPrefs,
   BrowserPrefsUpdate,
   BrowserState,
   ChatPasteMode,
@@ -10,17 +9,16 @@ import type {
 import { bridgeBrowser } from '../hooks/useBrowser';
 import { MoreIcon, SendIcon } from './Icons';
 import { ConfirmDialog } from './ui/ConfirmDialog';
-import { Toggle } from './ui/Toggle';
 
 /**
- * "Subtitles to ChatGPT" (browser mode, ADR-0033): one switch, shown in the browser bar and in
- * Settings, with the same notice the first time it is turned on.
+ * "Subtitles to ChatGPT" (browser mode, ADR-0033): one switch, in the browser bar, with a
+ * notice the first time. It sends whatever gets captions.
  */
 
 const SAVE_FAILED = 'Could not save the setting. Try again.';
 
 /** Saves choices. A mode other than off asks first, until the notice has been accepted. */
-function useChatPaste(bridge: BrowserApi | null, onSaved?: (prefs: BrowserPrefs) => void) {
+function useChatPaste(bridge: BrowserApi | null) {
   const [asking, setAsking] = useState<ChatPasteMode | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -29,13 +27,12 @@ function useChatPaste(bridge: BrowserApi | null, onSaved?: (prefs: BrowserPrefs)
       setError(null);
       if (!bridge) return;
       try {
-        const saved = await bridge.setPrefs(update);
-        onSaved?.(saved);
+        await bridge.setPrefs(update);
       } catch {
         setError(SAVE_FAILED);
       }
     },
-    [bridge, onSaved],
+    [bridge],
   );
 
   async function choose(pasteMode: ChatPasteMode) {
@@ -53,7 +50,7 @@ function useChatPaste(bridge: BrowserApi | null, onSaved?: (prefs: BrowserPrefs)
 
   const notice = asking && (
     <ConfirmDialog
-      title="Send subtitles to ChatGPT?"
+      title="Send captions to ChatGPT?"
       confirmLabel="Turn on"
       onCancel={() => setAsking(null)}
       onConfirm={() => {
@@ -61,29 +58,30 @@ function useChatPaste(bridge: BrowserApi | null, onSaved?: (prefs: BrowserPrefs)
         void save({ pasteMode: asking, pasteNoticeAccepted: true });
       }}
     >
-      Your subtitles, including other people&apos;s words and this PC&apos;s sound if you subtitle
-      it, go to ChatGPT (OpenAI) on your signed-in account. OpenAI limits automated use of its
-      website, so automatic sending could put your account at risk, and ChatGPT may act on anything
-      someone says in the call.
+      Everything that gets captions, including other people&apos;s words, goes to ChatGPT (OpenAI)
+      on your signed-in account. Settings &gt; Captions says whose sound that is. OpenAI limits
+      automated use of its website, so automatic sending could put your account at risk, and ChatGPT
+      may act on anything someone says in the call.
     </ConfirmDialog>
   );
 
-  return { choose, save, error, notice };
+  return { choose, error, notice };
 }
 
-const LABEL = 'Subtitles to ChatGPT';
+const LABEL = 'Captions to ChatGPT';
 
 function barTitle(on: boolean, status: ChatPasteStatus): string {
   if (!on) return `${LABEL}: off`;
-  return status === 'busy' ? 'Waiting for ChatGPT to finish' : 'Subtitles are sent to ChatGPT';
+  return status === 'busy' ? 'Waiting for ChatGPT to finish' : 'Captions are sent to ChatGPT';
 }
 
 /** What needs saying in words. `ready` and `busy` show on the button only, so nothing jumps. */
 function statusText(status: ChatPasteStatus, subtitlesOn: boolean): string {
   if (status === 'elsewhere') return 'Works only on chatgpt.com';
-  if (!subtitlesOn) return 'Turn on subtitles to send them';
+  if (!subtitlesOn) return 'Turn on captions to send them';
   if (status === 'draft') return 'Text is waiting in the message box. Send or clear it.';
-  if (status === 'paused') return 'Message box not found. Sending is paused.';
+  if (status === 'check') return 'ChatGPT asks if you are human. Answer it on the page.';
+  if (status === 'paused') return 'The message box of ChatGPT is not ready. Trying again.';
   return '';
 }
 
@@ -110,7 +108,7 @@ export function useChatPasteBar(
         aria-pressed={on}
         aria-label={LABEL}
         title={barTitle(on, status)}
-        className={`${on ? 'ctl-glass-on' : 'ctl-glass'} !flex !h-9 !w-auto min-w-9 shrink-0 items-center justify-center gap-1.5 !px-2.5 text-sm short:!h-8 short:min-w-8 [&_svg]:size-4 [&_svg]:shrink-0`}
+        className={`${on ? 'ctl-glass-on' : 'bar-btn'} !flex !h-9 !w-auto min-w-9 shrink-0 items-center justify-center gap-1.5 !px-2.5 text-sm short:!h-8 short:min-w-8 [&_svg]:size-4 [&_svg]:shrink-0`}
       >
         <Icon />
         <span aria-hidden className="whitespace-nowrap @max-2xl:hidden">
@@ -141,61 +139,4 @@ export function useChatPasteBar(
       </>
     ),
   };
-}
-
-function SettingsChoice({ bridge }: { bridge: BrowserApi }) {
-  const [prefs, setPrefs] = useState<BrowserPrefs | null>(null);
-  const [loadFailed, setLoadFailed] = useState(false);
-  const { choose, save, error, notice } = useChatPaste(bridge, setPrefs);
-
-  useEffect(() => {
-    let current = true;
-    bridge
-      .getPrefs()
-      .then((next) => current && setPrefs(next))
-      .catch(() => current && setLoadFailed(true));
-    // While the browser is open, main reports a mode changed anywhere else.
-    const unsubscribe = bridge.onState((state) => {
-      if (state.open) setPrefs((value) => value && { ...value, pasteMode: state.pasteMode });
-    });
-    return () => {
-      current = false;
-      unsubscribe();
-    };
-  }, [bridge]);
-
-  const message = error ?? (loadFailed ? 'Could not read these settings. Try again.' : null);
-  return (
-    <>
-      {prefs && (
-        <>
-          <Toggle
-            label="Send subtitles to ChatGPT"
-            description="In browser mode, on chatgpt.com only."
-            checked={prefs.pasteMode !== 'off'}
-            onChange={(on) => void choose(on ? 'send' : 'off')}
-          />
-          {prefs.pasteMode !== 'off' && (
-            <Toggle
-              label="Send my own voice too"
-              checked={prefs.pasteMyVoice}
-              onChange={(pasteMyVoice) => void save({ pasteMyVoice })}
-            />
-          )}
-        </>
-      )}
-      {message && (
-        <p role="alert" className="alert-glass p-3 text-sm">
-          {message}
-        </p>
-      )}
-      {notice}
-    </>
-  );
-}
-
-/** Settings > Subtitles: the same choice as the browser bar; hidden without the browser bridge. */
-export function ChatPasteSettings() {
-  const [bridge] = useState(bridgeBrowser);
-  return bridge ? <SettingsChoice bridge={bridge} /> : null;
 }

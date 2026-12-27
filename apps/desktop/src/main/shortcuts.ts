@@ -57,9 +57,11 @@ export function registerToggleShortcut(
   registry: ShortcutRegistry,
   accelerator: string = DEFAULT_TOGGLE_KEY,
   initiallyEnabled = true,
+  /** A window of its own (browser, captions) is on screen: the key hides that too. */
+  othersShown: () => boolean = () => false,
 ): ToggleShortcut {
   const toggle = (): void => {
-    if (win.isVisible() && !win.isMinimized()) {
+    if (win.isVisible() && (!win.isMinimized() || othersShown())) {
       win.hide();
     } else {
       if (win.isMinimized()) win.restore();

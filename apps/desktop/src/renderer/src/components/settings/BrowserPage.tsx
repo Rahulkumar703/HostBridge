@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
 import { DEFAULT_BROWSER_PREFS, type BrowserApi } from '@hostbridge/shared';
-import { ChatPasteSettings } from '../ChatPaste';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { Toggle } from '../ui/Toggle';
 import { SettingsGroup, SettingsRow } from './SettingsGroup';
 
-/** Settings > ChatGPT & browser (ADR-0033). */
+/** Settings > Browser (ADR-0033). */
 export function BrowserPage({ browser }: { browser: BrowserApi }) {
   const [keepLoaded, setKeepLoaded] = useState(DEFAULT_BROWSER_PREFS.keepLoaded);
   const [asking, setAsking] = useState(false);
@@ -37,10 +36,7 @@ export function BrowserPage({ browser }: { browser: BrowserApi }) {
 
   return (
     <>
-      <SettingsGroup title="ChatGPT">
-        <ChatPasteSettings />
-      </SettingsGroup>
-      <SettingsGroup title="Browser">
+      <SettingsGroup title="General">
         <Toggle
           label="Keep browser loaded"
           description="Opens faster, uses more memory."

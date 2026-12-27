@@ -185,7 +185,7 @@ test('screenshots of Settings (each page) and the share picker at the minimum si
     for (let i = 0; i < count; i++) {
       await tiles.nth(i).click();
       const title = (await dialog.getByRole('heading', { level: 2 }).textContent()) ?? '';
-      if (title === 'Subtitles')
+      if (title === 'Captions')
         await expect(dialog.getByRole('radiogroup', { name: 'Speech engine' })).toBeVisible();
       await shot(`${i + 1}-${title.replace(/\W+/g, '-')}`);
       await dialog.getByRole('button', { name: 'Back to all settings' }).click();

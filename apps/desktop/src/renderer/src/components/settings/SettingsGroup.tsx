@@ -30,7 +30,10 @@ export function SettingsRow({ label, children }: { label: string; children: Reac
   return (
     <div className="flex items-center justify-between gap-4 py-3 short:py-2">
       <span className="font-medium">{label}</span>
-      <span className="min-w-0 truncate text-right">{children}</span>
+      {/* A button is not cut: its shadow and rim lie outside its box. */}
+      <span className="min-w-0 truncate text-right has-[button]:shrink-0 has-[button]:overflow-visible">
+        {children}
+      </span>
     </div>
   );
 }

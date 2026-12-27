@@ -25,7 +25,8 @@ export function pictureSize(display: {
 export async function takeScreenPicture(
   win: BrowserWindow,
   captureVisibility: CaptureVisibility,
-  /** Pop-ups of a website (a sign-in): they are left out like the window itself. */
+  /** Pop-ups of a website (a sign-in) and detached windows: they are left out like the window itself. */
+  /** False: back to what they were. */
   hidePopups: (hidden: boolean) => void = () => undefined,
 ): Promise<string | null> {
   const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
@@ -46,6 +47,6 @@ export async function takeScreenPicture(
     return source.thumbnail.toJPEG(JPEG_QUALITY).toString('base64');
   } finally {
     if (!win.isDestroyed()) captureVisibility.reapply();
-    hidePopups(captureVisibility.get());
+    hidePopups(false);
   }
 }

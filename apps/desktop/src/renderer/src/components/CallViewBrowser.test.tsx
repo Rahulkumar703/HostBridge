@@ -117,7 +117,7 @@ describe('CallView and browser mode', () => {
     expect(all.onUnwatch).not.toHaveBeenCalled();
   });
 
-  it('keeps connection status outside the box and offers Stop sharing while locked', () => {
+  it('keeps connection status outside the box, and no Stop sharing row over the locked website', () => {
     const all = props({
       state: state({ status: 'reconnecting', sharing: true }),
       browser: browser(),
@@ -128,25 +128,59 @@ describe('CallView and browser mode', () => {
     const status = screen.getByRole('status');
     expect(box.contains(status)).toBe(false);
     expect(screen.getByRole('region', { name: 'Browser' }).contains(status)).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Stop sharing' }));
-    expect(all.onStopShare).toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Stop sharing' })).toBeNull(); // in the title bar
+  });
+
+  it('locking keeps the browser in full window without its address bar', () => {
+    const pane = browser();
+    const view = render(<CallView {...props({ browser: pane })} />);
+    const region = () => screen.getByRole('region', { name: 'Call' });
+    fireEvent.click(
+      within(screen.getByTestId('browser-bar')).getByRole('button', { name: 'Full window' }),
+    );
+    view.rerender(<CallView {...props({ browser: pane, locked: true })} />);
+    expect(region().className).toContain('fixed');
+    expect(screen.getByTestId('browser-bar').hidden).toBe(true);
+    // Escape only unlocks (the app does that): the full window stays.
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(region().className).toContain('fixed');
+    view.rerender(<CallView {...props({ browser: pane })} />);
+    expect(region().className).toContain('fixed');
+    expect(screen.getByTestId('browser-bar').hidden).toBe(false);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(region().className).not.toContain('fixed');
   });
 
   it('full window covers the call, drops the sidebar, and Escape leaves it', () => {
     const onFull = vi.fn();
     const pane = browser();
-    render(
+    const view = render(
       <CallView
         {...props({ browser: pane, participantsOpen: true, onFullWindowChange: onFull })}
       />,
     );
-    const region = () => screen.getByRole('region', { name: 'Browser' });
-    fireEvent.click(within(region()).getByRole('button', { name: 'Full window' }));
-    expect(region().className).toContain('fixed inset-x-0 top-9 bottom-0');
+    const region = () => screen.getByRole('region', { name: 'Call' });
+    fireEvent.click(
+      within(screen.getByTestId('browser-bar')).getByRole('button', { name: 'Full window' }),
+    );
+    expect(region().className).toContain('fixed inset-x-0 top-(--title-bar) bottom-0');
     expect(screen.queryByLabelText('Your video, Me')).toBeNull();
     expect(screen.getByTestId('control-bar').hidden).toBe(true);
     expect(screen.getByTestId('browser-bar')).toBeTruthy();
     expect(onFull).toHaveBeenLastCalledWith(true, expect.any(Function));
+    // The call buttons come when the mouse reaches the website's bottom edge, like the bar on top.
+    const at = (pointer: 'bottom') =>
+      view.rerender(
+        <CallView
+          {...props({
+            browser: { ...pane, state: { ...pane.state, pointer } },
+            participantsOpen: true,
+          })}
+        />,
+      );
+    at('bottom');
+    expect(screen.getByTestId('control-bar').hidden).toBe(false);
+    expect(screen.getByRole('button', { name: 'Leave' })).toBeTruthy();
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(region().className).not.toContain('fixed');
     expect(pane.command).not.toHaveBeenCalled();
@@ -158,11 +192,29 @@ describe('CallView and browser mode', () => {
     const view = render(<CallView {...props({ browser: pane })} />);
     view.rerender(<CallView {...props({ browser: full })} />);
     expect(screen.queryByTestId('browser-bar')).toBeNull();
-    expect(screen.getByRole('region', { name: 'Browser' }).className).toContain('fixed');
+    expect(screen.getByRole('region', { name: 'Call' }).className).toContain('fixed');
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(pane.command).toHaveBeenCalledWith('exitFullScreen');
     view.rerender(<CallView {...props({ browser: pane })} />);
     expect(screen.getByTestId('browser-bar')).toBeTruthy();
-    expect(screen.getByRole('region', { name: 'Browser' }).className).not.toContain('fixed');
+    expect(screen.getByRole('region', { name: 'Call' }).className).not.toContain('fixed');
+  });
+
+  it('sends subtitles out to their own window instead of drawing them here', () => {
+    const sendOut = vi.fn();
+    const captions = {
+      lines: [{ id: '1', sourceId: 'mic:Me', text: 'hello', final: true }],
+      status: { state: 'on' },
+      nameOf: () => 'Me',
+      position: null,
+      onMove: vi.fn(),
+      onOpenSettings: vi.fn(),
+      sendOut,
+    } as unknown as NonNullable<ComponentProps<typeof CallView>['captions']>;
+    const view = render(<CallView {...props({ captions })} />);
+    expect(sendOut).toHaveBeenLastCalledWith([{ name: '', tone: 0, text: 'hello' }]);
+    expect(screen.queryByTestId('caption-row')).toBeNull();
+    view.rerender(<CallView {...props()} />);
+    expect(sendOut).toHaveBeenLastCalledWith([]);
   });
 });

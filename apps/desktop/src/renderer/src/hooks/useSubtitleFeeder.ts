@@ -16,8 +16,10 @@ export const COMPUTER_SOURCE_ID = 'share:computer';
 
 export interface FeederInput {
   participants: readonly ParticipantView[];
-  /** Use what other people say and share (default true). */
+  /** Use what other people say (default true). */
   others?: boolean;
+  /** Use the sound of screens they share (default true). */
+  othersScreen?: boolean;
   /** Use your own microphone (default false here). */
   myVoice?: boolean;
   /** Use this PC's own sound: your shared sound, or the computer sound capture (default false). */
@@ -31,33 +33,33 @@ export interface FeederInput {
 /** Candidate sources and their tracks: the others (default) and/or you, as chosen. */
 export function collectSources(
   participants: readonly ParticipantView[],
-  scope: { others?: boolean; myVoice?: boolean; mySound?: boolean } = {},
+  scope: { others?: boolean; othersScreen?: boolean; myVoice?: boolean; mySound?: boolean } = {},
   computerSound: MediaStreamTrack | null = null,
 ): {
   candidates: SourceCandidate[];
   tracks: Map<string, MediaStreamTrack>;
 } {
-  const { others = true, myVoice = false, mySound = false } = scope;
+  const { others = true, othersScreen = true, myVoice = false, mySound = false } = scope;
   const candidates: SourceCandidate[] = [];
   const tracks = new Map<string, MediaStreamTrack>();
   for (const participant of participants) {
-    if (participant.isLocal ? !myVoice && !mySound : !others) continue;
+    const voice = participant.isLocal ? myVoice : others;
+    const screen = participant.isLocal ? mySound : othersScreen;
+    if (!voice && !screen) continue;
     const rank = participant.speakingRank ?? Number.POSITIVE_INFINITY;
-    const share =
-      participant.isLocal && !mySound
-        ? null
-        : rawTrack(
-            participant.isLocal ? participant.ownShareAudioTrack : participant.shareAudioTrack,
-          );
+    const share = !screen
+      ? null
+      : rawTrack(
+          participant.isLocal ? participant.ownShareAudioTrack : participant.shareAudioTrack,
+        );
     if (share) {
       const sourceId = `share:${participant.id}`;
       candidates.push({ sourceId, kind: 'share', rank });
       tracks.set(sourceId, share);
     }
-    const mic =
-      participant.isLocal && !myVoice
-        ? null
-        : rawTrack(participant.isLocal ? participant.ownAudioTrack : participant.audioTrack);
+    const mic = !voice
+      ? null
+      : rawTrack(participant.isLocal ? participant.ownAudioTrack : participant.audioTrack);
     if (mic) {
       const sourceId = `mic:${participant.id}`;
       candidates.push({ sourceId, kind: 'mic', rank });

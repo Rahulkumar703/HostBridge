@@ -10,9 +10,13 @@ import {
   browserNavigateResultSchema,
   browserPrefsSchema,
   browserPrefsUpdateSchema,
-  ownVoiceSourceSchema,
   browserShortcutSchema,
   browserStateSchema,
+  FLOAT_IPC,
+  floatCaptionsSchema,
+  floatLiveSchema,
+  floatPrefsSchema,
+  floatPrefsUpdateSchema,
   captionDragSchema,
   captionViewSchema,
   checkServerAddressPayloadSchema,
@@ -75,10 +79,12 @@ import {
   subtitleSetEngineSchema,
   subtitleModelsStateSchema,
   subtitleTextSchema,
+  subtitleListeningSchema,
   subtitlePcmMessageSchema,
   type HostBridgeApi,
   type SubtitleStatus,
   type SubtitleText,
+  type SubtitleListening,
 } from '@hostbridge/shared';
 
 // The audio port to the subtitle engine lives here and never reaches the page (ADR-0016).
@@ -90,6 +96,7 @@ interface WebPort {
 }
 let subtitlePort: WebPort | null = null;
 const textListeners = new Set<(text: SubtitleText) => void>();
+const listeningListeners = new Set<(event: SubtitleListening) => void>();
 
 function closeSubtitlePort(): void {
   subtitlePort?.close();
@@ -121,7 +128,12 @@ const subtitles: HostBridgeApi['subtitles'] = {
     const { port1, port2 } = new MessageChannel() as unknown as { port1: WebPort; port2: never };
     port1.onmessage = (event): void => {
       const parsed = subtitleTextSchema.safeParse(event.data);
-      if (parsed.success) for (const listener of textListeners) listener(parsed.data);
+      if (parsed.success) {
+        for (const listener of textListeners) listener(parsed.data);
+        return;
+      }
+      const speech = subtitleListeningSchema.safeParse(event.data);
+      if (speech.success) for (const listener of listeningListeners) listener(speech.data);
     };
     subtitlePort = port1;
     ipcRenderer.postMessage(IPC.subtitlesPort, null, [port2]);
@@ -155,6 +167,12 @@ const subtitles: HostBridgeApi['subtitles'] = {
     textListeners.add(listener);
     return () => {
       textListeners.delete(listener);
+    };
+  },
+  onListening: (listener) => {
+    listeningListeners.add(listener);
+    return () => {
+      listeningListeners.delete(listener);
     };
   },
   listModels: async () =>
@@ -301,9 +319,6 @@ const browser: HostBridgeApi['browser'] = {
   clearData: async () => {
     await ipcRenderer.invoke(BROWSER_IPC.clearData);
   },
-  setOwnVoice: async (sourceId) => {
-    await ipcRenderer.invoke(BROWSER_IPC.setOwnVoice, ownVoiceSourceSchema.parse(sourceId));
-  },
   setCaptions: async (captions) => {
     await ipcRenderer.invoke(BROWSER_IPC.setCaptions, captionViewSchema.parse(captions));
   },
@@ -319,12 +334,37 @@ const browser: HostBridgeApi['browser'] = {
   },
 };
 
+const floats: HostBridgeApi['floats'] = {
+  getPrefs: async () => floatPrefsSchema.parse(await ipcRenderer.invoke(FLOAT_IPC.getPrefs)),
+  setPrefs: async (prefs) =>
+    floatPrefsSchema.parse(
+      await ipcRenderer.invoke(FLOAT_IPC.setPrefs, floatPrefsUpdateSchema.parse(prefs)),
+    ),
+  onPrefs: (listener) => {
+    const handler = (_event: unknown, payload: unknown): void => {
+      const parsed = floatPrefsSchema.safeParse(payload);
+      if (parsed.success) listener(parsed.data);
+    };
+    ipcRenderer.on(FLOAT_IPC.prefs, handler);
+    return () => {
+      ipcRenderer.removeListener(FLOAT_IPC.prefs, handler);
+    };
+  },
+  setCaptions: async (rows) => {
+    await ipcRenderer.invoke(FLOAT_IPC.setCaptions, floatCaptionsSchema.parse(rows));
+  },
+  setLive: async (live) => {
+    await ipcRenderer.invoke(FLOAT_IPC.setLive, floatLiveSchema.parse(live));
+  },
+};
+
 // One method per IPC message. Never expose ipcRenderer itself.
 const api: HostBridgeApi = {
   subtitles,
   history,
   updates,
   browser,
+  floats,
   openLogs: async () => openLogsResultSchema.parse(await ipcRenderer.invoke(IPC.openLogs)),
   openExternalLink: async (id) => {
     await ipcRenderer.invoke(IPC.openExternalLink, externalLinkIdSchema.parse(id));

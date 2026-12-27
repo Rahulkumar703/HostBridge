@@ -17,7 +17,7 @@ export interface CaptureVisibility {
 /**
  * Whether other apps can capture this app's own window (Electron content protection; on Windows 10
  * 2004 and later the window is removed from capture entirely, older Windows shows a black window).
- * Only affects the main window. The state is always shown in the UI; nothing is hidden from the user.
+ * The browser's and the captions' own windows follow it (ADR-0039). The state is always shown in the UI; nothing is hidden from the user.
  */
 export function createCaptureVisibility(
   win: ProtectableWindow,

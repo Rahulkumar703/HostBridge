@@ -11,7 +11,7 @@ import {
   type BrowserWindow,
 } from 'electron';
 import { createAppLinkService, type AppLinkService } from './app-links';
-import { APP_LINK_SCHEME, IPC } from '@hostbridge/shared';
+import { APP_LINK_SCHEME, FLOAT_IPC, IPC } from '@hostbridge/shared';
 import { registerAppProtocol, registerAppScheme } from './app-protocol';
 import { loadRuntimeConfig } from './config';
 import { ENVIRONMENT_FILE_NAME, loadEnvironmentStoreSync } from './environment-store';
@@ -31,23 +31,29 @@ import {
   loadAlertPrefs,
   loadAlwaysOnTop,
   loadBrowserPrefs,
+  loadFloatPlaces,
+  loadFloatPrefs,
   loadCaptureHidden,
   loadKeyEnabled,
   loadOpacity,
   saveKeyEnabled,
 } from './window-settings-store';
 import { createBrowserMode } from './browser/mode';
+import { createFloats, type Floats } from './floats/floats';
+import { registerFloatIpc } from './floats/ipc';
+import { createFloatBrowserWindow, createFloatCaptionsWindow } from './floats/windows';
 import { createCaptureVisibility } from './capture-visibility';
 import { createKeyEnabledService } from './key-enabled-service';
 import { applySecurity } from './security';
 import { registerToggleShortcut } from './shortcuts';
 import { createAlwaysOnTop } from './always-on-top';
+import { createWindowStack } from './window-stack';
 import { createSnipGuard } from './snip-guard';
 import { createFocusStamp, STAMP_BEFORE_BLUR_MS } from './focus-stamp';
 import { createCrashRecovery } from './crash-recovery';
 import { createMainWindow, loadMainWindow } from './window';
 import { floorOpacity, reclampToDisplay, retryOnce } from './window-recovery';
-import type { Rect } from './window-placement';
+import { keepReachable, type Rect } from './window-placement';
 import { createClickThrough, type ClickThrough } from './click-through';
 import { autoUpdater } from 'electron-updater';
 import { createUpdater, type UpdateDriver } from './updater';
@@ -151,7 +157,16 @@ if (!app.requestSingleInstanceLock()) {
     Menu.setApplicationMenu(null); // no menu bar at all
     registerAppProtocol();
     const settingsFile = join(app.getPath('userData'), 'window-settings.json');
-    const windowSettings = createWindowSettingsSink(settingsFile);
+    const settingsSink = createWindowSettingsSink(settingsFile);
+    /** Set once the detached windows exist (below): they are as see-through as the main window. */
+    let followOpacity: (opacity: number) => void = () => undefined;
+    const windowSettings = {
+      ...settingsSink,
+      saveOpacity: (opacity: number): void => {
+        settingsSink.saveOpacity(opacity);
+        followOpacity(opacity);
+      },
+    };
     // Call alerts are opt-in and off by default (ADR-0029); the notification permission follows them.
     const alerts = createAlertPrefsService(await loadAlertPrefs(settingsFile), (prefs) =>
       windowSettings.saveAlertPrefs(prefs),
@@ -184,12 +199,15 @@ if (!app.requestSingleInstanceLock()) {
     const reclamp = (): void => void reclampToDisplay(win, workAreaFor);
     screen.on('display-removed', reclamp);
     screen.on('display-metrics-changed', reclamp);
+    /** Set once the detached windows exist (below); the window keys act on them too. */
+    let ownWindows: Floats | null = null;
     // Hide/show key (D-03). Start Menu launch also brings the window back (single instance).
     const toggle = registerToggleShortcut(
       win,
       globalShortcut,
       initialKeymap.toggleWindow,
       savedKeyEnabled.toggleWindow,
+      () => ownWindows?.anyShown() ?? false,
     );
     app.on('will-quit', toggle.unregister);
     // Click-through (D-29): off at every start; can only be switched on while its key works.
@@ -198,7 +216,10 @@ if (!app.requestSingleInstanceLock()) {
     let pauseForScreenshot: () => void = () => undefined;
     const clickThroughControl = createClickThrough(win, {
       canEnable: () => registeredKeys?.isBound('toggleClickThrough') ?? false,
-      onChange: (on) => win.webContents.send(IPC.clickThroughChanged, on),
+      onChange: (on) => {
+        win.webContents.send(IPC.clickThroughChanged, on);
+        ownWindows?.setClickThrough(on);
+      },
     });
     clickThrough = clickThroughControl;
     // Move and resize keys (D-21), global like the toggle.
@@ -217,6 +238,8 @@ if (!app.requestSingleInstanceLock()) {
         onPauseOnTopForScreenshot: () => pauseForScreenshot(),
         onBrowserScroll: (direction) => browserMode.scroll(direction),
         onBrowserSendScreen: () => browserMode.sendScreen(),
+        other: () => ownWindows?.shownBrowser() ?? null,
+        onOtherMoved: () => ownWindows?.rememberPlace(),
         enabled: savedKeyEnabled,
       },
     );
@@ -231,7 +254,7 @@ if (!app.requestSingleInstanceLock()) {
       if (!windowKeys.isBound('toggleClickThrough')) clickThroughControl.set(false);
       if (!toggleOk && !win.isVisible()) win.show();
       floorOpacity(win); // never recover to a window that is too faint to find
-      reclampToDisplay(win, workAreaFor);
+      reclampToDisplay(win, workAreaFor, keepReachable); // it may hang past the edge on purpose
       return toggleOk;
     };
     // Windows can still hold the keys right after resume or unlock: try once more after 2 s.
@@ -263,9 +286,31 @@ if (!app.requestSingleInstanceLock()) {
     // window finish taking the top before this one goes above it.
     // While a Windows snipping tool is up after a blur, the guard lowers the window and its reassert
     // does nothing until focus returns (or a safety timeout), so the capture overlay can go over it.
-    const snipGuard = createSnipGuard(win, alwaysOnTop, {
-      log: (event) => log.info('app', event),
+    // The browser's own window counts as this window: a click on it is not "another app".
+    const stack = createWindowStack(win, alwaysOnTop, {
+      focus: () => {
+        focusStamp.markFocus();
+        snipGuard.onFocus();
+      },
+      blur: () => {
+        const blurAt = Date.now();
+        setTimeout(() => {
+          if (stack.focused() || focusStamp.otherFocusedSince(blurAt - STAMP_BEFORE_BLUR_MS))
+            return;
+          reassert();
+        }, ALWAYS_ON_TOP_REASSERT_MS);
+        snipGuard.onBlur();
+      },
     });
+    const snipGuard = createSnipGuard(
+      {
+        isDestroyed: () => win.isDestroyed(),
+        isFocused: stack.focused,
+        setAlwaysOnTop: (on) => win.setAlwaysOnTop(on),
+      },
+      stack,
+      { log: (event) => log.info('app', event) },
+    );
     pauseForScreenshot = () => void snipGuard.togglePause();
     const reassert = snipGuard.reassert;
     // Two HostBridge processes: when the user clicked the other one, do not raise this window again
@@ -273,19 +318,6 @@ if (!app.requestSingleInstanceLock()) {
     const focusStamp = createFocusStamp();
     win.on('show', reassert);
     win.on('restore', reassert);
-    win.on('focus', () => {
-      focusStamp.markFocus();
-      snipGuard.onFocus();
-      reassert();
-    });
-    win.on('blur', () => {
-      const blurAt = Date.now();
-      setTimeout(() => {
-        if (focusStamp.otherFocusedSince(blurAt - STAMP_BEFORE_BLUR_MS)) return;
-        reassert();
-      }, ALWAYS_ON_TOP_REASSERT_MS);
-      snipGuard.onBlur();
-    });
     win.on('closed', snipGuard.dispose);
     // Only when the flag was switched off by the system (the guard also stops a loop with reassert).
     win.on('always-on-top-changed', (_event, isOnTop) => {
@@ -332,9 +364,38 @@ if (!app.requestSingleInstanceLock()) {
       keyEnabled,
       history,
     ); // before the UI loads, so its first call has a handler
+    // The browser and the subtitles in windows of their own (ADR-0039): made only when used.
+    const floats = createFloats({
+      win,
+      createBrowserWindow: (bounds) => {
+        const created = createFloatBrowserWindow(bounds);
+        stack.add(created);
+        return created;
+      },
+      createCaptionsWindow: createFloatCaptionsWindow,
+      workAreaFor,
+      mainWantsTop: alwaysOnTop.get,
+      captureVisibility,
+      clickThroughKey: () => keymap.get().toggleClickThrough,
+      prefs: await loadFloatPrefs(settingsFile),
+      savePrefs: (prefs) => windowSettings.saveFloatPrefs(prefs),
+      places: await loadFloatPlaces(settingsFile),
+      savePlaces: (places) => windowSettings.saveFloatPlaces(places),
+      onPrefs: (prefs) => {
+        browserMode.setDetached(prefs.browser);
+        if (!win.isDestroyed()) win.webContents.send(FLOAT_IPC.prefs, prefs);
+      },
+      log: (event, data) => log.info('floats', event, data),
+    });
+    ownWindows = floats;
+    followOpacity = floats.setOpacity;
+    screen.on('display-removed', floats.reclamp);
+    screen.on('display-metrics-changed', floats.reclamp);
+    registerFloatIpc(win, floats);
     browserMode.attach({
       win,
       captureVisibility,
+      floats,
       prefs: await loadBrowserPrefs(settingsFile),
       savePrefs: (prefs) => windowSettings.saveBrowserPrefs(prefs),
       getKeymap: () => keymap.get(),
@@ -408,7 +469,8 @@ if (!app.requestSingleInstanceLock()) {
       win.webContents.send(IPC.windowVisibility, {
         visible: win.isVisible() && !win.isMinimized(),
       });
-      subtitles.setWindowVisible(win.isVisible() && !win.isMinimized());
+      // Subtitles in their own window go on while the main window is minimized.
+      subtitles.setWindowVisible(win.isMinimized() ? floats.getPrefs().captions : win.isVisible());
     };
     win.on('show', sendVisibility);
     win.on('hide', sendVisibility);

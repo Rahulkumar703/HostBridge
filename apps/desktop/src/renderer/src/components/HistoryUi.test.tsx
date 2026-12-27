@@ -5,7 +5,7 @@ import { DEFAULT_SUBTITLE_PREFS } from '@hostbridge/shared';
 import type { HistoryEntry, HistorySessionSummary, SubtitlePrefs } from '@hostbridge/shared';
 import RoomHistory from './RoomHistory';
 import { meetingLabel } from './HistoryDialog';
-import { SubtitleHistorySettings, SubtitleSourceToggles } from './SubtitlePrefToggles';
+import { SubtitleHistorySettings, CaptionSources } from './SubtitlePrefToggles';
 
 afterEach(() => {
   cleanup();
@@ -135,7 +135,7 @@ describe('RoomHistory', () => {
   });
 
   it('shows a hint when empty and saving is off, and an alert on failure', async () => {
-    render(<RoomHistory code="ABCDEFGH" api={historyApi()} />);
+    render(<RoomHistory code="ABCDEFGH" api={historyApi([], { saveHistory: false })} />);
     expect((await screen.findByText(/Nothing saved yet\./)).textContent).toContain('Settings');
     cleanup();
     const api = historyApi();
@@ -147,7 +147,7 @@ describe('RoomHistory', () => {
 
 describe('subtitle preference toggles', () => {
   it('auto copy lines saves at once', async () => {
-    const api = historyApi();
+    const api = historyApi(entries, { autoCopyLines: false });
     render(<SubtitleHistorySettings api={api} />);
     const sw = await screen.findByRole('switch', { name: 'Auto copy finished lines' });
     await act(async () => fireEvent.click(sw));
@@ -157,30 +157,35 @@ describe('subtitle preference toggles', () => {
     });
   });
 
-  it('my voice and my computer sound are off by default and save separately', async () => {
+  it('microphone and screen, for me and for others, save separately', async () => {
     const api = historyApi();
-    render(<SubtitleSourceToggles api={api} />);
-    const voice = await screen.findByRole('switch', { name: 'My own voice' });
-    const sound = screen.getByRole('switch', { name: 'My computer sound' });
-    expect(voice.getAttribute('aria-checked')).toBe('false');
-    expect(sound.getAttribute('aria-checked')).toBe('false');
-    await act(async () => fireEvent.click(sound));
-    expect(api.setSubtitlePrefs).toHaveBeenCalledWith({
-      ...DEFAULT_SUBTITLE_PREFS,
-      subtitleMySound: true,
-    });
-    await act(async () => fireEvent.click(voice));
+    render(<CaptionSources api={api} />);
+    const button = (name: string) => screen.getByRole('button', { name });
+    await screen.findByRole('group', { name: 'Me' });
+    const state = () =>
+      ['Me: Microphone', 'Me: Screen', 'Others: Microphone', 'Others: Screen'].map(
+        (name) => button(name).getAttribute('aria-pressed') === 'true',
+      );
+    expect(state()).toEqual([false, false, true, true]);
+    await act(async () => fireEvent.click(button('Me: Screen')));
+    expect(state()).toEqual([false, true, true, true]);
+    await act(async () => fireEvent.click(button('Others: Screen')));
+    await act(async () => fireEvent.click(button('Others: Microphone')));
     expect(api.setSubtitlePrefs).toHaveBeenLastCalledWith({
       ...DEFAULT_SUBTITLE_PREFS,
       subtitleMySound: true,
-      subtitleMyVoice: true,
+      subtitleOthers: false,
+      subtitleOthersScreen: false,
     });
+    expect(screen.queryByRole('status')).toBeNull();
+    await act(async () => fireEvent.click(button('Me: Screen')));
+    expect(screen.getByRole('status').textContent).toContain('no captions');
   });
 
-  it('saving history needs the notice; confirm sends both flags together', async () => {
-    const api = historyApi();
+  it('saving history, never agreed to before, needs the notice; confirm sends both flags', async () => {
+    const api = historyApi(entries, { saveHistory: false, historyNoticeAccepted: false });
     render(<SubtitleHistorySettings api={api} />);
-    fireEvent.click(await screen.findByRole('switch', { name: 'Save subtitles on this PC' }));
+    fireEvent.click(await screen.findByRole('switch', { name: 'Save captions on this PC' }));
     expect(api.setSubtitlePrefs).not.toHaveBeenCalled();
     expect(screen.getByRole('alertdialog').textContent).toContain('24 hours');
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Turn on' })));
@@ -194,7 +199,7 @@ describe('subtitle preference toggles', () => {
   it('turning history off asks about deleting it', async () => {
     const api = historyApi(entries, { saveHistory: true, historyNoticeAccepted: true });
     render(<SubtitleHistorySettings api={api} />);
-    fireEvent.click(await screen.findByRole('switch', { name: 'Save subtitles on this PC' }));
+    fireEvent.click(await screen.findByRole('switch', { name: 'Save captions on this PC' }));
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Delete it' })));
     expect(api.setSubtitlePrefs).toHaveBeenCalledWith(
       expect.objectContaining({ saveHistory: false }),

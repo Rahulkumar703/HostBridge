@@ -182,7 +182,7 @@ export function HistoryDialog({
           </IconButton>
           {shareStore && (
             <IconButton
-              label="Share saved subtitles"
+              label="Share saved captions"
               disabled={busy || !entries?.length}
               onClick={() => setSharing(true)}
             >

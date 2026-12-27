@@ -16,7 +16,7 @@ import {
 const LABELS: Record<KeymapAction, { name: string; hint?: string }> = {
   toggleMicrophone: { name: 'Microphone on or off' },
   toggleCamera: { name: 'Camera on or off' },
-  toggleSubtitles: { name: 'Subtitles on or off' },
+  toggleSubtitles: { name: 'Captions on or off' },
   toggleLock: { name: 'Lock or unlock the view' },
   browserScrollUp: { name: 'Scroll up in the browser' },
   browserScrollDown: { name: 'Scroll down in the browser' },

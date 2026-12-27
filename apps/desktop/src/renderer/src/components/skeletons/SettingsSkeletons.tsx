@@ -52,8 +52,8 @@ export function ServerSettingsSkeleton({ label }: { label: string }) {
 /** Speech engine: the two engine cards. */
 export function SubtitleEngineSkeleton({ label }: { label: string }) {
   return (
-    <Frame label={label} className="grid gap-2">
-      <Slab className="h-20 w-full !rounded-card" />
+    <Frame label={label} className="grid grid-cols-2 gap-2">
+      <Slab className="h-24 w-full !rounded-card" />
       <Slab className="h-24 w-full !rounded-card" />
     </Frame>
   );

@@ -155,7 +155,7 @@ describe('select mode', () => {
 describe('forward', () => {
   it('sends several selected messages in order, text as text and a card as a card', async () => {
     await show([
-      msg('6', { kind: 'subtitle', text: 'Subtitles (1 line)', subtitle: CARD }),
+      msg('6', { kind: 'subtitle', text: 'Captions (1 line)', subtitle: CARD }),
       msg('5', { text: 'second' }),
       msg('4', { text: 'first' }),
     ]);

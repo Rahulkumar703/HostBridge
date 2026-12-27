@@ -39,7 +39,7 @@ export const SubtitleCardView = memo(function SubtitleCardView({
           <Pressable
             onPress={copy}
             accessibilityRole="button"
-            accessibilityLabel="Copy all subtitle text"
+            accessibilityLabel="Copy all caption text"
             hitSlop={8}
             style={{ marginLeft: 'auto' }}
           >

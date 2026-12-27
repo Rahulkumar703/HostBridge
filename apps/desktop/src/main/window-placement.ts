@@ -9,6 +9,8 @@ export interface Rect {
 export const CORNER_MARGIN = 16;
 /** How far one nudge key press moves the window. */
 export const NUDGE_STEP = 40;
+/** How much of a window that was moved past the edge stays on the screen, so it can be found. */
+export const REACHABLE = 80;
 /** Preset window sizes, smallest first (the app minimum is 640 x 420). */
 export const SIZE_PRESETS: readonly { width: number; height: number }[] = [
   { width: 640, height: 420 },
@@ -50,12 +52,42 @@ export function nextCorner(bounds: Rect, area: Rect): Rect {
   };
 }
 
-/** Moves by one step in the given direction, never off the screen. */
+/** Lets the window hang past the edges, with a strip left on the screen. Never resizes it. */
+export function keepReachable(bounds: Rect, area: Rect): Rect {
+  return {
+    ...bounds,
+    x: clamp(bounds.x, area.x + REACHABLE - bounds.width, area.x + area.width - REACHABLE),
+    y: clamp(bounds.y, area.y + REACHABLE - bounds.height, area.y + area.height - REACHABLE),
+  };
+}
+
+/** Moves by one step in the given direction, also past the edge of the screen. */
 export function nudge(bounds: Rect, area: Rect, dx: -1 | 0 | 1, dy: -1 | 0 | 1): Rect {
-  return keepInside(
+  return keepReachable(
     { ...bounds, x: bounds.x + dx * NUDGE_STEP, y: bounds.y + dy * NUDGE_STEP },
     area,
   );
+}
+
+/** Sizes that differ by less than this are the same size, rounded for another place on the screen. */
+const ROUNDING = 4;
+export const sameSize = (a: Rect, b: Rect): boolean =>
+  Math.abs(a.width - b.width) <= ROUNDING && Math.abs(a.height - b.height) <= ROUNDING;
+
+/**
+ * Places the window at exactly this size. With a screen scale like 125%, Windows rounds the size up
+ * a little on every call, so a window that is only moved would grow with each key press.
+ */
+export function placeExactly(
+  win: { getBounds(): Rect; setBounds(bounds: Rect): void },
+  next: Rect,
+): void {
+  win.setBounds(next);
+  const got = win.getBounds();
+  const width = got.width - next.width;
+  const height = got.height - next.height;
+  if (width === 0 && height === 0) return;
+  win.setBounds({ ...next, width: next.width - width, height: next.height - height });
 }
 
 /**

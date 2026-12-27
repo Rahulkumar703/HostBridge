@@ -19,16 +19,22 @@ export interface WebsiteFullScreen {
 }
 
 /** Full screen asked for by a website. Electron switches the window; the app page does the layout. */
-export function createFullScreen(win: BrowserWindow, onChange: () => void): WebsiteFullScreen {
+export function createFullScreen(
+  /** The window the website is in now. */
+  host: () => BrowserWindow,
+  onChange: () => void,
+): WebsiteFullScreen {
   let on = false;
   let wasMaximized = false;
 
   const exitWindow = (): void => {
+    const win = host();
     if (!win.isDestroyed() && win.isFullScreen()) win.setFullScreen(false);
   };
   const finish = (): void => {
     on = false;
     exitWindow();
+    const win = host();
     // A maximized window comes back maximized. Never on a hidden one: maximize() would show it.
     if (wasMaximized && !win.isDestroyed() && win.isVisible() && !win.isMinimized()) {
       if (!win.isMaximized()) win.maximize();
@@ -45,6 +51,7 @@ export function createFullScreen(win: BrowserWindow, onChange: () => void): Webs
   return {
     isOn: () => on,
     beforeInput() {
+      const win = host();
       if (!on && !win.isDestroyed() && !win.isFullScreen()) wasMaximized = win.isMaximized();
     },
     entered() {

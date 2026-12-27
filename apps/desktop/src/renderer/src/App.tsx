@@ -49,20 +49,21 @@ import { useCallSounds } from './hooks/useCallSounds';
 import { useAlerts } from './messaging/alertPrefs';
 import { IncomingCallPrompt } from './components/messaging/IncomingCallPrompt';
 import { StoredChatBridge } from './components/StoredChatBridge';
+import { useFloats } from './hooks/useFloats';
+import { setGlass } from './hooks/useGlass';
 import { useWindowShown } from './hooks/useWindowShown';
 import { CallView } from './components/CallView';
 import { ChatToggle, type SidebarTab } from './components/CallSidebar';
 import { MeetingTimer } from './components/MeetingTimer';
+import { CallStates, CallStatesPill } from './components/CallStates';
 import { TitleBar } from './components/TitleBar';
 import { JoinForm } from './components/JoinForm';
 import {
   CrownIcon,
   BackIcon,
-  CameraIcon,
   GearIcon,
   LockIcon,
   LogoMark,
-  MicIcon,
   ScreenIcon,
   GlobeIcon,
   ShieldIcon,
@@ -92,6 +93,8 @@ const IN_APP_ACTIONS: readonly InAppKeymapAction[] = [
   'toggleSubtitles',
 ];
 
+/** How long the way out is named after everything but the view is hidden. */
+const BARE_HINT_MS = 4000;
 const NO_SUBSCRIBE = () => () => undefined;
 const EMPTY_DM: Pick<DmState, 'conversations' | 'messages'> = { conversations: [], messages: {} };
 const getEmptyDm = () => EMPTY_DM;
@@ -129,6 +132,12 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
   const [homeError, setHomeError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const browser = useBrowser();
+  const floats = useFloats();
+  const plainPanels = floats.prefs.plainPanels;
+  useEffect(() => setGlass(plainPanels ? 'off' : 'on'), [plainPanels]);
+  /** The browser is in this window (not in its own, ADR-0039). Until main answers: the setting. */
+  const browserHere =
+    browser.active && !(browser.state.open ? browser.state.detached : floats.prefs.browser);
   /** Sign in and sign up live on their own screen, opened from the join screen. */
   const [showAuth, setShowAuth] = useState(false);
   const devices = useMemo(
@@ -228,6 +237,25 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
     inCall &&
     (tileFull || locked) &&
     (state.micEnabled || state.cameraEnabled || state.sharing || info !== null);
+  /** Full window and locked: only the view is on screen, without the title bar. */
+  const bare = inCall && tileFull && locked;
+  const [bareHint, setBareHint] = useState(false);
+  useEffect(() => {
+    setBareHint(bare);
+    if (!bare) return;
+    const timer = setTimeout(() => setBareHint(false), BARE_HINT_MS);
+    return () => clearTimeout(timer);
+  }, [bare]);
+  const setLive = floats.setLive;
+  useEffect(
+    () =>
+      setLive({
+        mic: inCall && state.micEnabled,
+        camera: inCall && state.cameraEnabled,
+        sharing: inCall && state.sharing,
+      }),
+    [setLive, inCall, state.micEnabled, state.cameraEnabled, state.sharing],
+  );
   const connecting = state.status === 'connecting';
   const windowShown = useWindowShown();
   const signedInId = account.status === 'signedIn' ? (account.user?.id ?? null) : null;
@@ -260,7 +288,7 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
   });
   const staged = isStaged(state, pinnedIds);
   // The sidebar never opens by itself over the browser.
-  const participantsOpen = sidebarChoice ?? (staged && !browser.active);
+  const participantsOpen = sidebarChoice ?? (staged && !browserHere);
   // The room's host: created here or opened from My rooms (ownedCode), or any signed-in owner who
   // joined by typing the code: the room data names its owner (the server enforces every host action).
   const roomOwner = useSyncExternalStore(
@@ -313,6 +341,7 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
     () => ({
       participants: state.participants,
       others: subtitlePrefs.subtitleOthers,
+      othersScreen: subtitlePrefs.subtitleOthersScreen,
       myVoice: subtitlePrefs.subtitleMyVoice,
       mySound: subtitlePrefs.subtitleMySound,
       computerSound: computerSound.track,
@@ -321,6 +350,7 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
     [
       state.participants,
       subtitlePrefs.subtitleOthers,
+      subtitlePrefs.subtitleOthersScreen,
       subtitlePrefs.subtitleMyVoice,
       subtitlePrefs.subtitleMySound,
       computerSound.track,
@@ -475,16 +505,6 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
   }, [inCall, settingsOpen, keyEnabled, onShortcut]);
 
   const closeBrowser = browser.close;
-
-  // Which subtitle source is your own voice, so main can leave it out of what goes to ChatGPT.
-  const setOwnVoice = browser.setOwnVoice;
-  const ownVoice = inCall && localId ? `mic:${localId}` : null;
-  const reportedVoice = useRef<string | null>(null);
-  useEffect(() => {
-    if (ownVoice === reportedVoice.current) return;
-    reportedVoice.current = ownVoice;
-    setOwnVoice(ownVoice);
-  }, [ownVoice, setOwnVoice]);
 
   // Browser mode belongs to a call; it ends when the call ends for any reason.
   useEffect(() => {
@@ -668,42 +688,15 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
   );
 
   // Mic, camera, screen share and capture hiding while the header is covered, and the ways out.
-  // While the browser shows, the website covers all below the title bar, so they sit in the bar.
-  const inTitleBar = browser.active;
-  const stateIcon = inTitleBar ? '[&_svg]:size-4' : '';
+  // They sit in the title bar, so nothing lies over the view (a website would cover them).
+  const liveStates = {
+    mic: state.micEnabled,
+    camera: state.cameraEnabled,
+    sharing: state.sharing,
+  };
+  const live = state.micEnabled || state.cameraEnabled || state.sharing;
   const statePill = showPill && (
-    <div
-      data-testid="locked-pill"
-      className={`pill-glass gap-1.5 px-1.5 text-xs ${stateIcon} ${inTitleBar ? 'h-7 py-0' : 'fixed top-11 left-2 z-50 py-1'}`}
-    >
-      {state.micEnabled && (
-        <span role="img" aria-label="Microphone is on" className="text-accent">
-          <MicIcon />
-        </span>
-      )}
-      {state.cameraEnabled && (
-        <span role="img" aria-label="Camera is on" className="text-accent">
-          <CameraIcon />
-        </span>
-      )}
-      {state.sharing && (
-        <span role="img" aria-label="Sharing your screen" className="text-accent">
-          <ScreenIcon />
-        </span>
-      )}
-      {info && (
-        <span
-          role="img"
-          aria-label={
-            info.contentProtection ? 'Hidden from screen share' : 'Visible in screen share'
-          }
-          title={info.contentProtection ? 'Hidden from screen share' : 'Visible in screen share'}
-          className={info.contentProtection ? 'text-ok' : 'text-danger'}
-        >
-          <ShieldIcon off={!info.contentProtection} />
-        </span>
-      )}
-    </div>
+    <CallStatesPill {...liveStates} hidden={info?.contentProtection ?? null} />
   );
   const unlockButton = inCall && locked && (
     // Locked: the header is hidden, so this subtle button is the always-reachable way out.
@@ -712,12 +705,35 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
       onClick={() => setLocked(false)}
       aria-label="Unlock view"
       title="Unlock view"
-      className={`ctl-glass transition-opacity hover:opacity-100 focus-visible:opacity-100 ${inTitleBar ? '!h-7 !w-7 [&_svg]:size-4' : 'fixed top-11 right-2 z-50 !h-8 !w-8 opacity-40'}`}
+      className="ctl-glass !h-7 !w-7 [&_svg]:size-4"
     >
       <LockIcon />
     </button>
   );
-  const exitFullButton = exitBrowserFull && (
+  /** The header is covered or hidden, so these sit in the title bar. */
+  const lockButton = inCall && tileFull && !locked && (
+    <button
+      type="button"
+      onClick={() => setLocked(true)}
+      aria-label="Lock view"
+      title="Lock view (hide everything but the view)"
+      className="ctl-glass !h-7 !w-7 [&_svg]:size-4"
+    >
+      <LockIcon open />
+    </button>
+  );
+  const stopShareButton = inCall && locked && state.sharing && (
+    <button
+      type="button"
+      onClick={() => void session.stopShare()}
+      aria-label="Stop sharing"
+      title="Stop sharing"
+      className="ctl-glass !h-7 !w-7 text-danger [&_svg]:size-4"
+    >
+      <ScreenIcon off />
+    </button>
+  );
+  const exitFullButton = exitBrowserFull && !locked && (
     <button
       type="button"
       onClick={exitBrowserFull}
@@ -728,40 +744,71 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
       <ExpandIcon shrink />
     </button>
   );
-  const titleControls = inTitleBar && (statePill || unlockButton || exitFullButton);
+  const titleControls = statePill || unlockButton || lockButton || exitFullButton;
+  const lockKey = keyEnabled.toggleLock ? `${formatAccelerator(keymap.toggleLock)} or Esc` : 'Esc';
+  /**
+   * What stays when only the view is on screen: how to get back, for a moment, and what is live
+   * (never hidden). A website would cover it, so there it is a thin row above the page.
+   */
+  const bareStatus = bare && (bareHint || live) && (
+    <div
+      data-testid="bare-status"
+      className={`fixed top-0 z-[60] flex items-center gap-2 text-xs text-muted select-none ${browserHere ? 'titlebar-drag inset-x-0 h-6 justify-center bg-bg px-2 [&_svg]:size-3.5' : 'pill-glass pointer-events-none left-2 !top-2 px-2 py-0.5 opacity-70 [&_svg]:size-4'}`}
+    >
+      {live && (
+        <span className="flex items-center gap-1.5">
+          <CallStates {...liveStates} />
+        </span>
+      )}
+      {bareHint && <span role="status">{lockKey} to unlock</span>}
+      {browserHere && !bareHint && (
+        <span data-testid="website-host" className="min-w-0 truncate">
+          {browser.state.site}
+        </span>
+      )}
+    </div>
+  );
+  const barHeight = !bare
+    ? ''
+    : bareStatus && browserHere
+      ? '[--title-bar:1.5rem]'
+      : '[--title-bar:0px]';
 
   return (
     <SubtitleSenderContext.Provider value={senderForUser}>
-      <TitleBar
-        clickThroughKey={info?.clickThrough ? formatAccelerator(keymap.toggleClickThrough) : null}
-        site={browser.active ? browser.state.site : ''}
-        sendingToChat={
-          subtitles.enabled &&
-          browser.state.pasteMode === 'send' &&
-          browser.state.pasteStatus !== 'elsewhere'
-        }
-      >
-        {titleControls ? (
-          <>
-            {statePill}
-            {unlockButton}
-            {exitFullButton}
-          </>
-        ) : null}
-      </TitleBar>
-      <div className="h-screen pt-9">
+      {bareStatus}
+      {!bare && (
+        <TitleBar
+          clickThroughKey={info?.clickThrough ? formatAccelerator(keymap.toggleClickThrough) : null}
+          site={browserHere ? browser.state.site : ''}
+          sendingToChat={
+            subtitles.enabled &&
+            browser.state.pasteMode === 'send' &&
+            browser.state.pasteStatus !== 'elsewhere'
+          }
+        >
+          {titleControls ? (
+            <>
+              {statePill}
+              {stopShareButton}
+              {lockButton}
+              {unlockButton}
+              {exitFullButton}
+            </>
+          ) : null}
+        </TitleBar>
+      )}
+      <div className={`h-screen pt-(--title-bar) ${barHeight}`}>
         <main
           className={
             inCall
-              ? `flex h-full flex-col gap-3 overflow-hidden ${locked ? 'px-3 pb-2 pt-3' : 'px-5 py-3'} ${browser.active && !locked ? 'short:gap-1.5 short:py-1' : ''}`
+              ? `flex h-full flex-col gap-3 overflow-hidden ${locked ? 'px-3 pb-2 pt-3' : 'px-5 py-3'} ${browserHere && !locked ? 'short:gap-1.5 short:py-1' : ''}`
               : 'mx-auto flex h-full max-w-6xl flex-col gap-2 overflow-hidden px-5 py-3 short:py-1 sm:px-8 sm:py-4 short:sm:py-1'
           }
         >
-          {!inTitleBar && statePill}
-          {!inTitleBar && unlockButton}
           <header
-            hidden={inCall && locked}
-            className={`shrink-0 items-center justify-between gap-4 ${inCall && locked ? 'hidden' : 'flex'}`}
+            hidden={inCall && (locked || tileFull)}
+            className={`shrink-0 items-center justify-between gap-4 ${inCall && (locked || tileFull) ? 'hidden' : 'flex'}`}
           >
             <div className="flex shrink-0 items-center gap-3">
               <LogoMark />
@@ -970,7 +1017,7 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
                 pinnedIds={pinnedIds}
                 onTogglePin={(id) => {
                   // A pinned person is shown where the browser is.
-                  if (!pinnedIds.includes(id)) browser.close();
+                  if (browserHere && !pinnedIds.includes(id)) browser.close();
                   setPinnedIds((current) => togglePin(current, id));
                 }}
                 locked={locked}
@@ -981,6 +1028,9 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
                       captions: {
                         lines: subtitles.lines,
                         status: subtitles.status,
+                        listening: subtitles.listening,
+                        ...(floats.prefs.captions ? { sendOut: floats.setCaptions } : {}),
+                        onDetach: () => floats.set({ captions: true }),
                         nameOf: subtitleNameOf,
                         position: subtitlePrefs.captionPosition ?? null,
                         onMove: (position: number) => void saveCaptionPosition(position),
@@ -988,7 +1038,7 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
                       },
                     }
                   : {})}
-                {...(browser.active
+                {...(browserHere
                   ? {
                       browser: {
                         state: browser.state,
@@ -996,6 +1046,7 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
                         command: browser.command,
                         setBounds: browser.setBounds,
                         onClose: browser.close,
+                        onDetach: () => floats.set({ browser: true }),
                         setCaptions: browser.setCaptions,
                         onCaptionDrag: browser.onCaptionDrag,
                       },
@@ -1016,7 +1067,7 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
                 onStartShare={(withAudio) => void session.startShare(withAudio)}
                 onStopShare={() => void session.stopShare()}
                 onWatch={(id) => {
-                  browser.close();
+                  if (browserHere) browser.close();
                   session.watchShare(id);
                 }}
                 onUnwatch={(id) => session.unwatchShare(id)}
@@ -1136,11 +1187,15 @@ export default function App({ session, auth, rooms, dm, subtitleSender }: AppPro
                       }
                     : null
                 }
+                floats={floats}
                 windowOptions={{
                   onToggleContentProtection: () => void toggleContentProtection(),
                   onChangeOpacity: (value) => void changeOpacity(value),
                   onToggleClickThrough: (on) => void toggleClickThrough(on),
                   clickThroughRefused,
+                  both: floats.prefs.browser,
+                  plainPanels,
+                  onPlainPanels: (on) => floats.set({ plainPanels: on }),
                   clickThroughKey: formatAccelerator(keymap.toggleClickThrough),
                 }}
                 dm={dm && account.status === 'signedIn' ? dm : null}

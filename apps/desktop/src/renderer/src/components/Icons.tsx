@@ -28,6 +28,17 @@ export function MicIcon({ off = false }: { off?: boolean }) {
   );
 }
 
+/** Sound bars that breathe slowly: someone is being heard. */
+export function ListeningIcon() {
+  return (
+    <span className="flex animate-pulse motion-reduce:animate-none">
+      <Svg>
+        <path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 10.5v3" />
+      </Svg>
+    </span>
+  );
+}
+
 /** A speaker with sound waves; `off` shows it slashed (all incoming sound muted here). */
 export function SpeakerIcon({ off = false }: { off?: boolean }) {
   return (
@@ -430,6 +441,15 @@ export function ExternalLinkIcon() {
   return (
     <Svg>
       <path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" />
+    </Svg>
+  );
+}
+
+/** Back into the window: the arrow of `ExternalLinkIcon` the other way. */
+export function AttachIcon() {
+  return (
+    <Svg>
+      <path d="M17 13h-6V7M11 13l9-9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" />
     </Svg>
   );
 }

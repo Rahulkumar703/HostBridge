@@ -8,7 +8,10 @@ import { ResetZoomButton } from './ResetZoomButton';
 import { StatsChip, TileQualityMenu, useTileQuality } from './tileQuality';
 
 /** Fills the window below the title bar with no border, radius or chrome while maximized. */
-const MAXIMIZED = 'fixed inset-x-0 top-9 bottom-0 z-30 !rounded-none !border-0 bg-video';
+/** Room for the call buttons, which show on hover over a tile that fills the window. */
+const ABOVE_BAR = 'bottom-20 short:bottom-16';
+const MAXIMIZED =
+  'fixed inset-x-0 top-(--title-bar) bottom-0 z-30 !rounded-none !border-0 bg-video';
 
 function PinButton({
   name,
@@ -224,12 +227,12 @@ function VideoTileView({
           track={track}
           active={visible}
           // On a narrow tile it makes room for the name.
-          className="right-3 bottom-3 transition-opacity @max-[20rem]:group-focus-within:opacity-0 @max-[20rem]:group-hover:opacity-0"
+          className={`right-3 ${maximized ? ABOVE_BAR : 'bottom-3'} transition-opacity @max-[20rem]:group-focus-within:opacity-0 @max-[20rem]:group-hover:opacity-0`}
         />
       )}
       {!hideLabel && (
         <figcaption
-          className={`pill-glass absolute flex items-center font-medium transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 opacity-0 ${compact ? 'bottom-2 left-2 max-w-[calc(100%-1rem)] !px-2 !py-0.5 text-xs' : 'bottom-3 left-3 max-w-[calc(100%-1.5rem)] @min-[20rem]:max-w-[calc(100%-9rem)] !px-3 !py-1 text-sm'}`}
+          className={`pill-glass absolute flex items-center font-medium transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 opacity-0 ${compact ? 'bottom-2 left-2 max-w-[calc(100%-1rem)] !px-2 !py-0.5 text-xs' : `${maximized ? ABOVE_BAR : 'bottom-3'} left-3 max-w-[calc(100%-1.5rem)] @min-[20rem]:max-w-[calc(100%-9rem)] !px-3 !py-1 text-sm`}`}
         >
           <span className="min-w-0 truncate">{participant.name}</span>
           {/* "(you)" is its own styled element, so another person cannot fake it with their name. */}
@@ -251,8 +254,8 @@ function VideoTileView({
           {subtitlesOn && !participant.isLocal && (
             <span
               role="img"
-              aria-label={`${participant.name} has subtitles on`}
-              title={`${participant.name} has subtitles on`}
+              aria-label={`${participant.name} has captions on`}
+              title={`${participant.name} has captions on`}
               className="ml-1.5 inline-block shrink-0 align-middle text-accent [&_svg]:h-4 [&_svg]:w-4"
             >
               <CaptionsIcon />
@@ -392,12 +395,12 @@ function ShareTileView({
           videoRef={videoRef}
           track={track}
           active={visible}
-          className="right-3 bottom-3"
+          className={`right-3 ${maximized ? ABOVE_BAR : 'bottom-3'}`}
         />
       )}
       {!quiet && (
         <figcaption
-          className={`pill-glass absolute bottom-3 left-3 !gap-3 !px-3 !py-1 text-sm transition-opacity duration-300 focus-within:opacity-100 ${showControls ? 'opacity-100' : 'opacity-0'}`}
+          className={`pill-glass absolute ${maximized ? ABOVE_BAR : 'bottom-3'} left-3 !gap-3 !px-3 !py-1 text-sm transition-opacity duration-300 focus-within:opacity-100 ${showControls ? 'opacity-100' : 'opacity-0'}`}
         >
           {participant.name}&apos;s screen
           <button

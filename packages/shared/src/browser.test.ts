@@ -9,7 +9,6 @@ import {
   captionViewSchema,
   CLOSED_BROWSER_STATE,
   IN_APP_KEYMAP_ACTIONS,
-  ownVoiceSourceSchema,
 } from './browser';
 import { GLOBAL_KEYMAP_ACTIONS } from './keymap';
 
@@ -40,15 +39,9 @@ describe('browser contract', () => {
     expect(browserPrefsUpdateSchema.safeParse({ keepLoaded: true, x: 1 }).success).toBe(false);
   });
 
-  it('knows the paste settings and takes only a microphone as the own voice', () => {
+  it('knows the paste settings', () => {
     expect(browserPrefsUpdateSchema.safeParse({ pasteMode: 'send' }).success).toBe(true);
     expect(browserPrefsUpdateSchema.safeParse({ pasteMode: 'paste' }).success).toBe(false);
-    for (const ok of ['mic:abc', null]) {
-      expect(ownVoiceSourceSchema.safeParse(ok).success).toBe(true);
-    }
-    for (const bad of ['share:computer', 'abc', `mic:${'a'.repeat(64)}`, undefined]) {
-      expect(ownVoiceSourceSchema.safeParse(bad).success).toBe(false);
-    }
     const state = { ...CLOSED_BROWSER_STATE, pasteStatus: 'sending' };
     expect(browserStateSchema.safeParse(state).success).toBe(false);
   });
@@ -57,6 +50,8 @@ describe('browser contract', () => {
     const row = { name: 'Ada', tone: 1, text: 'hello' };
     const view = { rect: { x: 0, y: 0, width: 10, height: 10 }, compact: false, rows: [row] };
     expect(captionViewSchema.safeParse(null).success).toBe(true);
+    const listening = { ...row, text: '', listening: ['mic', 'screen'] };
+    expect(captionViewSchema.safeParse({ ...view, rows: [listening] }).success).toBe(true);
     expect(captionViewSchema.safeParse(view).success).toBe(true);
     for (const bad of [
       { ...view, rect: null },

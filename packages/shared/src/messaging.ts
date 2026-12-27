@@ -75,7 +75,7 @@ export const subtitleCardSchema = z
       card.lines.reduce((n, l) => n + l.text.length + l.speaker.length, 0) <=
       SUBTITLE_TOTAL_CHARS_MAX,
     {
-      message: 'Subtitles are too long',
+      message: 'Captions are too long',
     },
   );
 export type SubtitleCard = z.infer<typeof subtitleCardSchema>;
@@ -209,7 +209,7 @@ export const sendRoomSubtitlesRequestSchema = z.strictObject({
 
 /** Preview text of a subtitle message in lists. */
 export function subtitlePreview(lineCount: number): string {
-  return `Subtitles (${lineCount} ${lineCount === 1 ? 'line' : 'lines'})`;
+  return `Captions (${lineCount} ${lineCount === 1 ? 'line' : 'lines'})`;
 }
 
 export const roomMessageResponseSchema = z.object({

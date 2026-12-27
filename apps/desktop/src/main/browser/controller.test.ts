@@ -6,11 +6,12 @@ import {
   DEFAULT_BROWSER_PREFS,
   DEFAULT_KEY_ENABLED,
   DEFAULT_KEYMAP,
+  FLOAT_BROWSER_IPC,
 } from '@hostbridge/shared';
 import { CHAT_WORLD_ID, FOLLOW_RESULT_SCRIPT } from './chat-adapter';
 import { createBrowserController, STATE_PUSH_MS, type PastingPort } from './controller';
 import { EXIT_WORLD_ID } from './full-screen';
-import { MAX_WAIT_MS, QUIET_MS } from './paste';
+import { BOX_GRACE_MS, MAX_WAIT_MS, QUIET_MS } from './paste';
 
 type Handler = (...a: unknown[]) => void;
 
@@ -89,6 +90,12 @@ function setup(keepLoaded = false, homeUrl: string | null = 'https://home.exampl
     isVisible: vi.fn(() => true),
     isMinimized: () => false,
   };
+  const float = {
+    ...win,
+    webContents: { ...emitter(), focus: vi.fn(), send: vi.fn() },
+    contentView: { addChildView: vi.fn(), removeChildView: vi.fn() },
+    getContentBounds: () => ({ x: 0, y: 0, width: 500, height: 400 }),
+  };
   const deps = {
     win: win as never,
     createView: () => {
@@ -104,11 +111,16 @@ function setup(keepLoaded = false, homeUrl: string | null = 'https://home.exampl
       return view as never;
     },
     captionsUrl: 'app://hostbridge/captions.html',
+    detachCaptions: vi.fn(),
     testChatOrigin: null,
     getKeymap: () => ({ ...DEFAULT_KEYMAP }),
     getKeyEnabled: () => ({ ...DEFAULT_KEY_ENABLED }),
     closePopups: vi.fn(),
     takePicture: vi.fn((): Promise<string | null> => Promise.resolve('cGlj')),
+    openFloat: vi.fn(() => float as never),
+    loadFloat: vi.fn(),
+    closeFloat: vi.fn(),
+    detached: false,
     prefs: { ...DEFAULT_BROWSER_PREFS, keepLoaded },
     savePrefs: vi.fn(),
     log: vi.fn(),
@@ -120,13 +132,90 @@ function setup(keepLoaded = false, homeUrl: string | null = 'https://home.exampl
     if (!last) throw new Error('no view');
     return last;
   };
-  return { browser, deps, win, page, views, view, sent, full, captionViews };
+  return { browser, deps, win, float, page, views, view, sent, full, captionViews };
 }
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe('browser controller', () => {
+  describe('its own window (ADR-0039)', () => {
+    const RECT = { x: 4, y: 40, width: 900, height: 300 };
+
+    it('moves the same website there and back, and only the window it is in places it', () => {
+      const t = setup();
+      t.browser.open();
+      t.browser.setBounds({ x: 20, y: 60, width: 400, height: 300 });
+      const site = t.view();
+      t.browser.setDetached(true);
+      expect(t.win.contentView.removeChildView).toHaveBeenCalledWith(site);
+      expect(t.float.contentView.addChildView).toHaveBeenCalledWith(site);
+      expect(t.deps.loadFloat).toHaveBeenCalledTimes(1);
+      expect(t.browser.getState().detached).toBe(true);
+      expect(t.browser.isViewVisible()).toBe(false); // until that window's page says where
+
+      t.browser.setBounds(null); // the app page takes its box away: no longer its business
+      t.browser.setBounds(RECT, t.float as never);
+      expect(site.setBounds).toHaveBeenLastCalledWith({ ...RECT, width: 496 });
+      expect(t.browser.isViewVisible()).toBe(true);
+      t.browser.setBounds(null);
+      expect(t.browser.isViewVisible()).toBe(true);
+      expect(t.float.webContents.send).toHaveBeenCalledWith(
+        BROWSER_IPC.state,
+        expect.objectContaining({ detached: true }),
+      );
+
+      t.browser.setDetached(false);
+      expect(t.win.contentView.addChildView).toHaveBeenLastCalledWith(site);
+      expect(t.deps.closeFloat).toHaveBeenCalledTimes(1);
+      expect(t.browser.getState().detached).toBe(false);
+      expect(t.views).toHaveLength(1);
+      expect(site.webContents.loadURL).toHaveBeenCalledTimes(1);
+    });
+
+    it('opens there next time, and closing takes the window away', () => {
+      const t = setup(true);
+      t.browser.setDetached(true);
+      expect(t.deps.openFloat).not.toHaveBeenCalled();
+      t.browser.open();
+      const site = t.view();
+      expect(t.float.contentView.addChildView).toHaveBeenCalledWith(site);
+      t.browser.close();
+      expect(t.deps.closeFloat).toHaveBeenCalledTimes(1);
+      expect(t.win.contentView.addChildView).toHaveBeenLastCalledWith(site); // kept loaded
+      expect(site.webContents.close).not.toHaveBeenCalled();
+    });
+
+    it('the lock key locks that window; the other keys still belong to the call', () => {
+      const t = setup();
+      t.browser.setDetached(true);
+      t.browser.open();
+      const press = (accelerator: string) => {
+        const parts = accelerator.split('+');
+        const key = parts.at(-1) as string;
+        t.view().webContents.emit(
+          'before-input-event',
+          { preventDefault: vi.fn() },
+          {
+            type: 'keyDown',
+            key: key.toLowerCase(),
+            code: `Key${key.toUpperCase()}`,
+            control: parts.includes('Control'),
+            shift: parts.includes('Shift'),
+            alt: parts.includes('Alt'),
+            meta: false,
+            isAutoRepeat: false,
+          },
+        );
+      };
+      press(DEFAULT_KEYMAP.toggleLock);
+      expect(t.float.webContents.send).toHaveBeenCalledWith(FLOAT_BROWSER_IPC.toggleLock);
+      press(DEFAULT_KEYMAP.toggleMicrophone);
+      expect(t.sent).toContainEqual([BROWSER_IPC.shortcut, 'toggleMicrophone']);
+      expect(t.sent).not.toContainEqual([BROWSER_IPC.shortcut, 'toggleLock']);
+    });
+  });
+
   describe('screenshot to ChatGPT', () => {
     function onChat(answer: unknown = 'ok') {
       const t = setup();
@@ -450,7 +539,12 @@ describe('browser controller', () => {
       t.view().webContents.isLoadingMainFrame.mockReturnValue(true);
       await t.say();
       expect(t.calls()).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(BOX_GRACE_MS + 1000);
+      expect(t.calls()).toHaveLength(0);
       expect(t.browser.getState().pasteStatus).toBe('paused');
+      t.view().webContents.isLoadingMainFrame.mockReturnValue(false);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(t.calls()).toHaveLength(1);
     });
 
     it('copies lines only while open with a mode on, and pushes mode and status', () => {
@@ -528,50 +622,6 @@ describe('browser controller', () => {
       await vi.advanceTimersByTimeAsync(MAX_WAIT_MS);
       expect(t.calls()).toHaveLength(2);
     });
-
-    it('keeps the own voice across close, reopen, clear data and a website crash', async () => {
-      const t = pasting();
-      t.browser.setOwnVoice('mic:me'); // the call connected before browser mode ever opened
-      t.browser.setPrefs(on);
-      const pasted = async (): Promise<number> => {
-        t.browser.navigate('https://chatgpt.com/');
-        const current = t.setPasting.mock.calls.at(-1)?.[0];
-        current?.onLine({ sourceId: 'mic:me', text: 'mine' });
-        current?.onLine({ sourceId: 'mic:other', text: 'theirs' });
-        await vi.advanceTimersByTimeAsync(QUIET_MS);
-        const calls = t.calls();
-        const code = calls.at(-1)?.[1][0]?.code ?? '';
-        expect(code).toContain('"text":"theirs"');
-        expect(code).not.toContain('mine');
-        return calls.length;
-      };
-      t.browser.open();
-      await pasted();
-      t.browser.close();
-      t.browser.open();
-      await pasted();
-      await t.browser.clearData();
-      await pasted();
-      t.view().webContents.emit('render-process-gone', {}, { reason: 'crashed' });
-      t.browser.command('reload');
-      await pasted();
-    });
-
-    it.each(['did-start-loading', 'render-process-gone'])(
-      'forgets the own voice on app page %s',
-      async (name) => {
-        const t = pasting();
-        t.browser.setPrefs(on);
-        t.browser.setOwnVoice('mic:me');
-        t.page.emit(name);
-        t.browser.open();
-        t.browser.navigate('https://chatgpt.com/');
-        const sinkCall = t.setPasting.mock.calls.at(-1)?.[0];
-        sinkCall?.onLine({ sourceId: 'mic:other', text: 'who is this' });
-        await vi.advanceTimersByTimeAsync(QUIET_MS);
-        expect(t.calls()).toHaveLength(0);
-      },
-    );
   });
 
   it('logs no addresses or titles', () => {
@@ -751,6 +801,8 @@ describe('pointer', () => {
     expect(stateOf(t.sent).pointer).toBe('top');
     move(5);
     expect(stateOf(t.sent).pointer).toBe('inside');
+    move(BOX.height - 2);
+    expect(stateOf(t.sent).pointer).toBe('bottom');
     t.browser.command('home');
     expect(t.browser.getState().pointer).toBeNull();
     t.browser.command('back');
@@ -769,6 +821,31 @@ describe('pointer', () => {
     vi.advanceTimersByTime(STATE_PUSH_MS);
     const zones = t.sent.map(([, state]) => (state as { pointer: unknown }).pointer);
     expect(zones).toEqual(['inside', null]);
+  });
+});
+
+describe('Escape', () => {
+  it('goes to the app only while nothing but the website is on screen', () => {
+    const t = setup(false, null);
+    const toPage = vi.fn();
+    Object.assign(t.win.webContents, { focus: vi.fn(), sendInputEvent: toPage });
+    t.browser.open();
+    t.browser.setBounds(BOX);
+    t.browser.navigate('example.com');
+    const press = () => {
+      const preventDefault = vi.fn();
+      t.view().webContents.emit(
+        'before-input-event',
+        { preventDefault },
+        { type: 'keyDown', key: 'Escape', isAutoRepeat: false },
+      );
+      return preventDefault;
+    };
+    expect(press()).not.toHaveBeenCalled(); // the website's own Escape
+    expect(toPage).not.toHaveBeenCalled();
+    t.browser.setBounds({ ...BOX, bare: true });
+    expect(press()).toHaveBeenCalled();
+    expect(toPage).toHaveBeenCalledWith({ type: 'keyDown', keyCode: 'Escape' });
   });
 });
 

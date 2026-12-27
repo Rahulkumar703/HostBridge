@@ -93,16 +93,16 @@ test('1:1 audio call, subtitles off then on, real speech from the peer', async (
       if (await cam.count()) await cam.click();
     }
     await wait(3000);
-    await measure(a.app, '1:1 audio, subtitles OFF (budget 300 MB, 5%)', 30);
+    await measure(a.app, '1:1 audio, captions OFF (budget 300 MB, 5%)', 30);
 
-    await a.page.getByRole('button', { name: 'Turn subtitles on' }).click();
+    await a.page.getByRole('button', { name: 'Turn captions on' }).click();
     const captions = a.page.getByRole('group', { name: 'Captions' });
     const t0 = Date.now();
     await expect(captions).toBeVisible({ timeout: 120_000 });
-    await expect(captions).not.toContainText(/subtitle/i, { timeout: 120_000 });
+    await expect(captions).not.toContainText(/caption/i, { timeout: 120_000 });
     console.log('MEASURE-FIRST-TEXT-SECONDS ' + (Date.now() - t0) / 1000);
     console.log('MEASURE-TEXT ' + JSON.stringify(await captions.innerText()));
-    await measure(a.app, '1:1 audio, subtitles ON, peer speaking looped wav', 40);
+    await measure(a.app, '1:1 audio, captions ON, peer speaking looped wav', 40);
     console.log('MEASURE-TEXT-AFTER ' + JSON.stringify(await captions.innerText()));
   } finally {
     await Promise.allSettled([a.app.close(), b.app.close()]);

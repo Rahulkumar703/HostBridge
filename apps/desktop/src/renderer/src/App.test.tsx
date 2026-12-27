@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CLOSED_BROWSER_STATE,
   DEFAULT_BROWSER_PREFS,
+  DEFAULT_FLOAT_PREFS,
   DEFAULT_KEYMAP,
   DEFAULT_KEY_ENABLED,
   type HostBridgeApi,
@@ -177,6 +178,7 @@ function setBridge(overrides: Partial<HostBridgeApi> = {}): void {
         autoCopyLines: false,
         captionPosition: null,
         subtitleOthers: true,
+        subtitleOthersScreen: true,
         subtitleMyVoice: true,
         subtitleMySound: false,
         saveHistory: false,
@@ -191,6 +193,7 @@ function setBridge(overrides: Partial<HostBridgeApi> = {}): void {
       onStatus: () => () => undefined,
       pushPcm: () => undefined,
       onText: () => () => undefined,
+      onListening: () => () => undefined,
       getCloudState: async () => ({
         engine: 'local' as const,
         encryptionAvailable: true,
@@ -223,8 +226,14 @@ function setBridge(overrides: Partial<HostBridgeApi> = {}): void {
       onShortcut: () => () => undefined,
       getPrefs: async () => DEFAULT_BROWSER_PREFS,
       setPrefs: async (prefs) => ({ ...DEFAULT_BROWSER_PREFS, ...prefs }),
-      setOwnVoice: vi.fn(async () => undefined),
       clearData: async () => undefined,
+    },
+    floats: {
+      getPrefs: vi.fn(async () => DEFAULT_FLOAT_PREFS),
+      setPrefs: vi.fn(async (prefs) => ({ ...DEFAULT_FLOAT_PREFS, ...prefs })),
+      onPrefs: () => () => undefined,
+      setLive: vi.fn(async () => undefined),
+      setCaptions: vi.fn(async () => undefined),
     },
     updates: {
       getStatus: async () => ({ state: 'disabled' as const }),
@@ -707,11 +716,15 @@ describe('call screen', () => {
     expect(screen.getByRole('button', { name: 'Lock view' })).toBeTruthy();
   });
 
-  it('hides the control bar while a tile fills the window and restores it on exit', () => {
+  it('keeps the controls while a tile fills the window, and offers the lock in the title bar', () => {
     renderApp();
     session.set(inCall());
     fireEvent.click(screen.getAllByRole('button', { name: 'Full window' })[0]!);
-    expect(screen.getByTestId('control-bar').hidden).toBe(true);
+    // Full window only covers the rest: the call buttons and the tile's own still come on hover.
+    expect(screen.getByTestId('control-bar').hidden).toBe(false);
+    expect(screen.getByTestId('control-bar').className).toContain('fixed');
+    expect(screen.getByRole('button', { name: 'Leave' })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Lock view' })).toHaveLength(1);
     // The status pill stays for the live mic, without an Unlock button.
     expect(screen.getByTestId('locked-pill')).toBeTruthy();
     expect(screen.getByLabelText('Microphone is on')).toBeTruthy();
@@ -1163,13 +1176,50 @@ describe('call screen', () => {
       expect(screen.getByLabelText('Message everyone')).toBeTruthy();
     });
 
-    it('a tile filling the window is released by locking', () => {
+    it('locking in full window leaves only the view, and unlocking brings the full window back', () => {
+      vi.useFakeTimers();
       renderApp();
       session.set(inCall());
       fireEvent.click(screen.getAllByRole('button', { name: 'Full window' })[0]!);
       fireEvent.click(screen.getByRole('button', { name: 'Lock view' }));
-      expect(screen.queryByRole('button', { name: 'Exit full window' })).toBeNull();
-      expectBare();
+      poke();
+      const full = screen.getByLabelText('Your video, Rahul');
+      expect(full.className).toContain('fixed');
+      expect(screen.queryAllByRole('button', { hidden: false })).toHaveLength(0);
+      expect(screen.queryByRole('button', { name: 'Close window' })).toBeNull(); // no title bar
+      // The way out is named for a moment; a live microphone always stays visible.
+      const status = () => screen.getByTestId('bare-status');
+      expect(status().textContent).toBe('Ctrl + L or Esc to unlock');
+      act(() => vi.advanceTimersByTime(5000));
+      expect(status().textContent).toBe('');
+      expect(screen.getByLabelText('Microphone is on')).toBeTruthy();
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(full.className).toContain('fixed');
+      expect(screen.getByRole('button', { name: 'Exit full window' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Close window' })).toBeTruthy();
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(full.className).not.toContain('fixed');
+      vi.useRealTimers();
+    });
+
+    it('keeps a person from the people list in full window when locked', () => {
+      renderApp();
+      session.set(sharing());
+      session.set({ participants: sharing().participants! });
+      const small = screen.getByLabelText('Your video, Rahul');
+      fireEvent.click(within(small).getByRole('button', { name: 'Full window' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Lock view' }));
+      expect(screen.getByLabelText('Your video, Rahul').className).toContain('fixed');
+    });
+
+    it('a full window ends when its person leaves, also while locked', () => {
+      renderApp();
+      session.set(inCall());
+      const sam = screen.getByLabelText('Video of Sam');
+      fireEvent.click(within(sam).getByRole('button', { name: 'Full window' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Lock view' }));
+      session.set({ participants: [person('Rahul', true)] });
+      expect(screen.getByRole('button', { name: 'Unlock view' })).toBeTruthy(); // the title bar is back
     });
 
     it('your own sharing card shows no Stop sharing control bar button', () => {
@@ -1275,30 +1325,30 @@ describe('call screen', () => {
     renderApp();
     session.set(inCall({ participants: [person('me', true), person('guest')] }));
     await settle();
-    fireEvent.click(await screen.findByRole('button', { name: 'Turn subtitles on' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Turn captions on' }));
     await settle();
     const captions = () => screen.getByRole('group', { name: 'Captions' }).textContent;
     await act(async () => status({ state: 'loading' }));
-    expect(captions()).toBe('Getting subtitles ready…');
+    expect(captions()).toBe('Getting captions ready…');
     await act(async () => status({ state: 'downloading', percent: 40 }));
-    expect(captions()).toBe('Downloading subtitle model… 40%');
+    expect(captions()).toBe('Downloading speech model… 40%');
     await act(async () => {
       status({ state: 'on' });
       emit({ sourceId: 'mic:guest', seq: 1, text: 'What is a closure?', final: true });
     });
     expect(captions()).toBe('What is a closure?');
-    expect(screen.queryByRole('region', { name: 'Subtitles' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Captions' })).toBeNull();
   });
 
   it('turns subtitles on and off with the subtitles shortcut', async () => {
     renderApp();
     session.set(inCall({ participants: [person('me', true), person('guest')] }));
     await settle();
-    expect(await screen.findByRole('button', { name: 'Turn subtitles on' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Turn captions on' })).toBeTruthy();
     fireEvent.keyDown(window, { key: 'S', code: 'KeyS', ctrlKey: true, shiftKey: true });
-    expect(await screen.findByRole('button', { name: 'Turn subtitles off' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Turn captions off' })).toBeTruthy();
     fireEvent.keyDown(window, { key: 'S', code: 'KeyS', ctrlKey: true, shiftKey: true });
-    expect(await screen.findByRole('button', { name: 'Turn subtitles on' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Turn captions on' })).toBeTruthy();
   });
 
   it('changes a shortcut from the Keyboard shortcuts page', async () => {
@@ -2048,17 +2098,6 @@ describe('browser mode', () => {
     expect(screen.queryByRole('region', { name: 'Browser' })).toBeNull();
   });
 
-  it('reports your own voice source on change only, and clears it after the call', async () => {
-    setup(false);
-    await settle();
-    expect(bridge().setOwnVoice).not.toHaveBeenCalled();
-    session.set(connected);
-    session.set({ ...connected, micEnabled: false });
-    expect(vi.mocked(bridge().setOwnVoice).mock.calls).toEqual([['mic:Rahul']]);
-    session.set({ status: 'disconnected', participants: [] });
-    expect(vi.mocked(bridge().setOwnVoice).mock.calls).toEqual([['mic:Rahul'], [null]]);
-  });
-
   it('runs a key forwarded from the website once, and not while Settings is open', async () => {
     setup(false);
     await settle();
@@ -2089,5 +2128,49 @@ describe('browser mode', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Lock view' }));
     expect(bar.contains(screen.getByRole('button', { name: 'Unlock view' }))).toBe(true);
     expect(bar.contains(screen.getByTestId('locked-pill'))).toBe(true);
+  });
+
+  it('can be locked in full window, stays full, and still shows that you share', async () => {
+    setup(false);
+    await settle();
+    session.set({ ...connected, sharing: true });
+    await act(async () => {
+      fireEvent.click(toggle());
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Full window' }));
+    });
+    const bar = screen.getByRole('button', { name: 'Close window' }).parentElement!.parentElement!;
+    const region = () => screen.getByRole('region', { name: 'Call' });
+    fireEvent.click(within(bar).getByRole('button', { name: 'Lock view' }));
+    expect(region().className).toContain('fixed');
+    expect(screen.getByTestId('browser-bar').hidden).toBe(true);
+    // Only the website, under a thin row that says what is live: sharing is never hidden.
+    expect(screen.queryByRole('button', { name: 'Close window' })).toBeNull();
+    expect(
+      within(screen.getByTestId('bare-status')).getByLabelText('Sharing your screen'),
+    ).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.getAllByRole('button', { name: 'Lock view' })).toHaveLength(1);
+    expect(region().className).toContain('fixed');
+  });
+
+  it('keeps the call in this window while the browser is in its own', async () => {
+    setup(false);
+    vi.mocked(bridge().open).mockResolvedValue({
+      ...CLOSED_BROWSER_STATE,
+      open: true,
+      detached: true,
+    });
+    await settle();
+    session.set(connected);
+    await act(async () => {
+      fireEvent.click(toggle());
+    });
+    expect(bridge().open).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('region', { name: 'Browser' })).toBeNull();
+    expect(toggle().getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(toggle());
+    expect(bridge().close).toHaveBeenCalledTimes(1);
   });
 });

@@ -32,8 +32,8 @@ export function DirectCallHistory({ exclude }: { exclude: readonly string[] }) {
 
   if (codes.length === 0) return null;
   return (
-    <section aria-label="Saved subtitles from calls" className="grid gap-2">
-      <h3 className="text-sm text-muted">Saved subtitles from calls</h3>
+    <section aria-label="Saved captions from calls" className="grid gap-2">
+      <h3 className="text-sm text-muted">Saved captions from calls</h3>
       <ul className="grid gap-2">
         {codes.map((code) => (
           <li key={code} className="grid gap-2 row-glass rounded-card p-3">

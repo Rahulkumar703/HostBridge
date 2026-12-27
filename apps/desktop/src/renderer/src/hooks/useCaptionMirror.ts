@@ -8,7 +8,7 @@ import type { CaptionRow, CaptionView } from '@hostbridge/shared';
 export function useCaptionMirror(
   area: RefObject<HTMLElement | null>,
   block: RefObject<HTMLElement | null>,
-  view: { rows: CaptionRow[]; compact: boolean; on: boolean },
+  view: { rows: CaptionRow[]; compact: boolean; on: boolean; canDetach: boolean },
   send: ((captions: CaptionView) => void) | undefined,
 ): () => void {
   const latest = useRef({ view, send });
@@ -27,7 +27,7 @@ export function useCaptionMirror(
     if (frame.current !== null || !latest.current.send) return;
     frame.current = requestAnimationFrame(() => {
       frame.current = null;
-      const { rows, compact, on } = latest.current.view;
+      const { rows, compact, on, canDetach } = latest.current.view;
       const rect = block.current?.getBoundingClientRect();
       if (!on || rows.length === 0 || !rect || rect.width < 1 || rect.height < 1)
         return report(null);
@@ -42,6 +42,7 @@ export function useCaptionMirror(
         },
         compact,
         rows,
+        ...(canDetach ? { canDetach } : {}),
       });
     });
   }, [block, report]);

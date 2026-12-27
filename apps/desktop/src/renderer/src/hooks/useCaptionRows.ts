@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { CaptionRow } from '@hostbridge/shared';
+import type { CaptionInput, CaptionRow } from '@hostbridge/shared';
 import {
   sourceKind,
   sourceParticipantId,
@@ -16,6 +16,8 @@ const TURN_CHARS = 300;
 export interface CaptionsSource {
   lines: readonly SubtitleLine[];
   status: SubtitleStatus;
+  /** Inputs being heard whose words are not there yet. */
+  listening?: readonly CaptionInput[];
   nameOf(sourceId: string): string;
 }
 
@@ -50,9 +52,9 @@ function useSpeakerColors(): (sourceId: string) => number {
 function describeSubtitleStatus(status: SubtitleStatus): string | null {
   switch (status.state) {
     case 'downloading':
-      return `Downloading subtitle model… ${Math.round(Math.min(100, Math.max(0, status.percent)))}%`;
+      return `Downloading speech model… ${Math.round(Math.min(100, Math.max(0, status.percent)))}%`;
     case 'loading':
-      return 'Getting subtitles ready…';
+      return 'Getting captions ready…';
     case 'on':
       return status.message?.trim() || null;
     default:
@@ -113,13 +115,15 @@ export function useCaptionRows(source: CaptionsSource | undefined): {
     };
   });
   if (showNote) rows.push({ name: '', tone: 0, text: note.slice(0, 1000) });
+  else if (source.listening?.length)
+    rows.push({ name: '', tone: 0, text: '', listening: [...source.listening] });
 
   const done = lines.findLast((line) => line.final && line.text.trim() !== '');
   const spoken = done ? `${several ? `${source.nameOf(done.sourceId)}: ` : ''}${done.text}` : '';
   // Said once: the changing download percentage would be read again and again.
   const announce =
     state === 'downloading'
-      ? 'Downloading subtitle model'
+      ? 'Downloading speech model'
       : state === 'loading'
         ? (note ?? '')
         : spoken;

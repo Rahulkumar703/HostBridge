@@ -2,6 +2,7 @@ import type { BrowserWindow, WebContents, WebContentsView } from 'electron';
 import {
   BROWSER_IPC,
   CLOSED_BROWSER_STATE,
+  FLOAT_BROWSER_IPC,
   type BrowserBounds,
   type BrowserCommand,
   type BrowserPrefs,
@@ -46,6 +47,8 @@ export interface BrowserControllerDeps {
   /** The view that draws captions above the website, and the app page it loads. */
   createCaptionsView(): WebContentsView;
   captionsUrl: string;
+  /** The button on the captions: they move to a window of their own. */
+  detachCaptions(): void;
   /** The local test page lines may also be pasted into; null in the shipped app. */
   testChatOrigin: string | null;
   getKeymap(): Keymap;
@@ -53,6 +56,11 @@ export interface BrowserControllerDeps {
   closePopups(): void;
   /** A picture of the screen (JPEG, base64), or null when it could not be taken. */
   takePicture(): Promise<string | null>;
+  /** The browser's own window (ADR-0039). It loads its page after `openFloat` returned. */
+  openFloat(onClose: () => void): BrowserWindow;
+  loadFloat(float: BrowserWindow): void;
+  closeFloat(): void;
+  detached: boolean;
   prefs: BrowserPrefs;
   savePrefs(prefs: BrowserPrefs): void;
   /** Event names, codes and counts only: never addresses, titles or typed text. */
@@ -93,7 +101,10 @@ export interface BrowserController {
   };
   open(): BrowserState;
   close(): void;
-  setBounds(bounds: BrowserBounds): void;
+  /** `from`: the window whose page reports; only the one the website is in counts. */
+  setBounds(bounds: BrowserBounds, from?: BrowserWindow): void;
+  /** Into its own window, or back. Kept for the next opening. */
+  setDetached(on: boolean): void;
   navigate(address: string): boolean;
   command(command: BrowserCommand): void;
   /** One step, as a turn of the mouse wheel over the middle of the website. */
@@ -104,7 +115,6 @@ export interface BrowserController {
   getPrefs(): BrowserPrefs;
   setPrefs(prefs: BrowserPrefsUpdate): BrowserPrefs;
   clearData(): Promise<void>;
-  setOwnVoice(sourceId: string | null): void;
   /** Captions over the website, or null. Ignored while browser mode is closed. */
   setCaptions(captions: CaptionView): void;
   /** Subtitles start after the browser, so they are connected later. */
@@ -116,6 +126,9 @@ export function createBrowserController(deps: BrowserControllerDeps): BrowserCon
   const { win } = deps;
   let view: WebContentsView | null = null;
   let open = false;
+  let detached = deps.detached;
+  /** The window the website is in: the main window, or its own. */
+  let host = win;
   /** The app's own home page is showing; the website, if any, waits hidden behind it. */
   let home = deps.homeUrl === null;
   let pointer: BrowserState['pointer'] = null;
@@ -197,7 +210,6 @@ export function createBrowserController(deps: BrowserControllerDeps): BrowserCon
   /** Lines are copied only while browser mode is open and a paste mode is on. */
   const syncPasting = (): void => {
     const mode = open ? prefs.pasteMode : 'off';
-    paster.setMyVoice(prefs.pasteMyVoice);
     paster.setMode(mode);
     const wanted = mode !== 'off' && pastingPort !== null;
     if (wanted === tapped) return;
@@ -206,13 +218,14 @@ export function createBrowserController(deps: BrowserControllerDeps): BrowserCon
   };
 
   const isViewVisible = (): boolean =>
-    open && !home && shown && view !== null && win.isVisible() && !win.isMinimized();
+    open && !home && shown && view !== null && host.isVisible() && !host.isMinimized();
 
   const getState = (): BrowserState => {
     if (open && home) {
       return {
         ...CLOSED_BROWSER_STATE,
         open,
+        detached: host !== win,
         home,
         loading: leaving,
         canGoBack: view !== null || lastUrl !== null,
@@ -221,10 +234,12 @@ export function createBrowserController(deps: BrowserControllerDeps): BrowserCon
         screenshot,
       };
     }
-    if (!open || !view) return { ...CLOSED_BROWSER_STATE, open, screenshot };
+    if (!open || !view)
+      return { ...CLOSED_BROWSER_STATE, open, detached: host !== win, screenshot };
     const contents = view.webContents;
     return {
       open: true,
+      detached: host !== win,
       url: contents.getURL().slice(0, 2048),
       title: contents.getTitle().slice(0, 300),
       site: popupTitle(contents.getURL()),
@@ -245,7 +260,9 @@ export function createBrowserController(deps: BrowserControllerDeps): BrowserCon
   const push = (): void => {
     if (pushTimer) clearTimeout(pushTimer);
     pushTimer = null;
-    if (!win.isDestroyed()) win.webContents.send(BROWSER_IPC.state, getState());
+    const state = getState();
+    if (!win.isDestroyed()) win.webContents.send(BROWSER_IPC.state, state);
+    if (host !== win && !host.isDestroyed()) host.webContents.send(BROWSER_IPC.state, state);
   };
   const pushSoon = (): void => {
     if (open) pushTimer ??= setTimeout(push, STATE_PUSH_MS);
@@ -286,15 +303,19 @@ export function createBrowserController(deps: BrowserControllerDeps): BrowserCon
     return Promise.race([call, timeout]).finally(() => clearTimeout(timer));
   };
 
-  const fullScreen = createFullScreen(win, () => {
-    // Going back into full screen needs a new click.
-    if (!fullScreen.isOn()) inputAt = null;
-    pushSoon();
-  });
+  const fullScreen = createFullScreen(
+    () => host,
+    () => {
+      // Going back into full screen needs a new click.
+      if (!fullScreen.isOn()) inputAt = null;
+      pushSoon();
+    },
+  );
   const captions = createCaptions({
     win,
     createView: deps.createCaptionsView,
     url: deps.captionsUrl,
+    detach: deps.detachCaptions,
     focusSite() {
       if (isViewVisible() && win.isFocused()) view?.webContents.focus();
     },
@@ -310,11 +331,11 @@ export function createBrowserController(deps: BrowserControllerDeps): BrowserCon
   };
 
   const focusAppPage = (): void => {
-    if (!win.isDestroyed() && win.isFocused()) win.webContents.focus();
+    if (!host.isDestroyed() && host.isFocused()) host.webContents.focus();
   };
 
   const applyBounds = (): void => {
-    const rect = bounds && !home ? clampToContent(win, bounds) : null;
+    const rect = bounds && !home ? clampToContent(host, bounds) : null;
     shown = view !== null && rect !== null && rect.width > 0 && rect.height > 0;
     // After a move the mouse is somewhere else on the website: report its zone again.
     const next = JSON.stringify(shown ? rect : null);
@@ -325,7 +346,7 @@ export function createBrowserController(deps: BrowserControllerDeps): BrowserCon
       pushSoon();
     }
     placedAt = next;
-    captions.show(open && shown);
+    captions.show(open && shown && host === win);
     if (!view) return;
     if (rect && shown) {
       view.setBounds(rect);
@@ -408,6 +429,16 @@ export function createBrowserController(deps: BrowserControllerDeps): BrowserCon
         fullScreen.exit(contents);
         return;
       }
+      // Only the website is on screen: Escape is the way out, so the app page gets it (and the
+      // keyboard). At any other time the website keeps its Escape.
+      if (input.key === 'Escape' && host === win && bounds?.bare) {
+        event.preventDefault();
+        if (input.isAutoRepeat || win.isDestroyed()) return;
+        win.webContents.focus();
+        win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+        win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
+        return;
+      }
       const action = matchInAppKey(input, deps.getKeymap(), deps.getKeyEnabled());
       if (!action) {
         inputAt = Date.now();
@@ -415,9 +446,11 @@ export function createBrowserController(deps: BrowserControllerDeps): BrowserCon
         return;
       }
       event.preventDefault();
-      if (!input.isAutoRepeat && !win.isDestroyed()) {
-        win.webContents.send(BROWSER_IPC.shortcut, action);
-      }
+      if (input.isAutoRepeat || win.isDestroyed()) return;
+      // Its own window has its own lock; the other keys belong to the call.
+      if (action === 'toggleLock' && host !== win)
+        host.webContents.send(FLOAT_BROWSER_IPC.toggleLock);
+      else win.webContents.send(BROWSER_IPC.shortcut, action);
     });
     // Real mouse input only reaches main here; events made by the page's scripts do not.
     contents.on('before-mouse-event', (_event, mouse) => {
@@ -426,7 +459,9 @@ export function createBrowserController(deps: BrowserControllerDeps): BrowserCon
         inputAt = Date.now();
         fullScreen.beforeInput();
       } else if (mouse.type === 'mouseMove') {
-        const zone = mouse.y <= TOP_ZONE ? 'top' : 'inside';
+        const height = view?.getBounds().height ?? 0;
+        const zone =
+          mouse.y <= TOP_ZONE ? 'top' : mouse.y >= height - 1 - TOP_ZONE ? 'bottom' : 'inside';
         if (zone === pointer) return;
         pointer = zone;
         pushSoon();
@@ -441,7 +476,7 @@ export function createBrowserController(deps: BrowserControllerDeps): BrowserCon
     watch(created);
     created.setVisible(false); // until the page says where
     created.setBorderRadius(CORNER_RADIUS);
-    win.contentView.addChildView(created);
+    host.contentView.addChildView(created);
     captions.raise();
     load(url);
   };
@@ -458,7 +493,7 @@ export function createBrowserController(deps: BrowserControllerDeps): BrowserCon
     inputAt = null;
     pointer = null;
     captions.show(false);
-    if (!win.isDestroyed()) win.contentView.removeChildView(old);
+    if (!host.isDestroyed()) host.contentView.removeChildView(old);
     // Electron does not close a view's contents itself, not even when the window closes.
     const contents = old.webContents as WebContentsView['webContents'] | undefined;
     if (contents && !contents.isDestroyed()) contents.close();
@@ -497,10 +532,41 @@ export function createBrowserController(deps: BrowserControllerDeps): BrowserCon
     push();
   };
 
+  /** Moves the website, as it is, to the window it belongs in now. The page there places it. */
+  const syncHost = (): void => {
+    const wanted = open && detached;
+    if (wanted === (host !== win)) return;
+    fullScreen.leave(view?.webContents ?? null);
+    const from = host;
+    const float = wanted ? deps.openFloat(() => close()) : null;
+    const next = float ?? win;
+    view?.setVisible(false);
+    if (view) {
+      if (!from.isDestroyed()) from.contentView.removeChildView(view);
+      if (!next.isDestroyed()) next.contentView.addChildView(view);
+    }
+    host = next;
+    bounds = null;
+    pointer = null;
+    applyBounds();
+    if (float) {
+      watchMouse(float.webContents);
+      float.webContents.on('render-process-gone', () => {
+        if (host === float) close();
+      });
+      deps.loadFloat(float);
+    } else {
+      captions.raise();
+      deps.closeFloat();
+    }
+    deps.log(float ? 'detached' : 'attached');
+  };
+
   const close = (): void => {
     if (!open) return;
     fullScreen.leave(view?.webContents ?? null);
     open = false;
+    syncHost(); // a kept website waits in the main window
     captions.destroy();
     pointer = null;
     placedAt = '';
@@ -520,19 +586,19 @@ export function createBrowserController(deps: BrowserControllerDeps): BrowserCon
 
   // The website must never stay on top of the home screen: a reload or crash of the app page
   // leaves browser mode. (Before the first open these do nothing.)
-  const pageGone = (): void => {
-    paster.setOwnVoice(null); // the new page has to say it again
-    close();
-  };
+  const pageGone = (): void => close();
   win.webContents.on('did-start-loading', pageGone);
   win.webContents.on('render-process-gone', pageGone);
   // The mouse is on the app's own page (the address bar): the website's last report is over. Sent
   // at once, so that coming back to the website is always a change the page sees.
-  win.webContents.on('before-mouse-event', (_event, mouse) => {
-    if (pointer === null || mouse.type !== 'mouseMove') return;
-    pointer = null;
-    push();
-  });
+  function watchMouse(page: WebContents): void {
+    page.on('before-mouse-event', (_event, mouse) => {
+      if (pointer === null || mouse.type !== 'mouseMove') return;
+      pointer = null;
+      push();
+    });
+  }
+  watchMouse(win.webContents);
   win.on('closed', () => {
     open = false;
     syncPasting();
@@ -558,6 +624,7 @@ export function createBrowserController(deps: BrowserControllerDeps): BrowserCon
       if (!open) {
         open = true;
         deps.resetLog();
+        syncHost();
         const url = lastUrl ?? deps.homeUrl;
         if (!view && !home) {
           if (url === null) home = true;
@@ -570,10 +637,15 @@ export function createBrowserController(deps: BrowserControllerDeps): BrowserCon
       return getState();
     },
     close,
-    setBounds(next) {
-      if (!open) return;
+    setBounds(next, from = win) {
+      if (!open || from !== host) return;
       bounds = next;
       applyBounds();
+    },
+    setDetached(on) {
+      detached = on;
+      syncHost();
+      push();
     },
     navigate(address) {
       const target = parseAddress(address);
@@ -663,7 +735,6 @@ export function createBrowserController(deps: BrowserControllerDeps): BrowserCon
         }
       }
     },
-    setOwnVoice: paster.setOwnVoice,
     setCaptions(next) {
       if (open) captions.set(next);
     },

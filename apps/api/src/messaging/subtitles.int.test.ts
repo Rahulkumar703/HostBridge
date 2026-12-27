@@ -136,13 +136,13 @@ describe('room subtitles (ADR-0030)', () => {
     const body = roomMessageResponseSchema.parse(await res.json());
     expect(body.stored).toBe(true);
     expect(body.message.kind).toBe('subtitle');
-    expect(body.message.text).toBe('Subtitles (2 lines)');
+    expect(body.message.text).toBe('Captions (2 lines)');
     expect(body.message.subtitle?.lines).toHaveLength(2);
     expect(await db.select().from(dmConversations)).toHaveLength(1);
     const seen = await page(bob, body.conversationId);
     expect(seen[0]?.subtitle?.title).toBe('Standup');
     const list = await conversations(bob);
-    expect(list[0]?.lastMessage?.text).toBe('Subtitles (2 lines)');
+    expect(list[0]?.lastMessage?.text).toBe('Captions (2 lines)');
   });
 
   it('routes to the origin 1:1 for two people', async () => {

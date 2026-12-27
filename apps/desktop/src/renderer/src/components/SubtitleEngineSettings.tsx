@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   SUBTITLE_CLOUD_FREE_CREDIT_USD,
   type SubtitleCloudState,
@@ -6,7 +6,6 @@ import {
   type SubtitlesApi,
 } from '@hostbridge/shared';
 import {
-  ArrowDownIcon,
   CheckIcon,
   CloseIcon,
   CloudIcon,
@@ -72,15 +71,6 @@ function CreditMeter({ usd }: { usd: number }) {
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="grid gap-0.5 row-glass rounded-field px-2.5 py-1.5">
-      <dt className="text-[0.7rem] tracking-wide text-muted uppercase">{label}</dt>
-      <dd className="text-sm font-semibold tabular-nums">{value}</dd>
-    </div>
-  );
-}
-
 function KeyRow({
   entry,
   active,
@@ -89,7 +79,7 @@ function KeyRow({
 }: {
   entry: SubtitleKeyView;
   active: boolean;
-  run: (action: () => Promise<void>, message: string) => Promise<void>;
+  run: (action: () => Promise<void>, message: string) => Promise<boolean>;
   api: SubtitleEngineApi;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
@@ -147,6 +137,20 @@ function KeyRow({
             <span className="sr-only">Ends with </span>•••• {entry.tail}
           </p>
         </div>
+        {editing === null && (
+          <div className="flex shrink-0 gap-1">
+            <IconButton label={`Rename ${entry.label}`} onClick={() => setEditing(entry.label)}>
+              <PencilIcon />
+            </IconButton>
+            <IconButton
+              label={`Remove ${entry.label}`}
+              tone="danger"
+              onClick={() => setConfirming(true)}
+            >
+              <TrashIcon />
+            </IconButton>
+          </div>
+        )}
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         <span
@@ -160,35 +164,13 @@ function KeyRow({
       {entry.reason && <p className="text-xs break-words text-warn">{entry.reason}</p>}
 
       <div className="grid gap-1.5">
-        <p className="text-xs font-medium">Used this month ({usage.month})</p>
-        <CreditMeter usd={usage.estimatedUsd} />
-        <p className="truncate text-xs text-muted tabular-nums">
-          ≈ ${usage.estimatedUsd.toFixed(2)} of ${SUBTITLE_CLOUD_FREE_CREDIT_USD} free credit
+        {!unused && <CreditMeter usd={usage.estimatedUsd} />}
+        <p className="text-xs text-muted tabular-nums">
+          {unused
+            ? 'No use yet this month.'
+            : `This month: ${formatSeconds(usage.audioSeconds)}, ≈ $${usage.estimatedUsd.toFixed(2)} of $${SUBTITLE_CLOUD_FREE_CREDIT_USD} free credit`}
         </p>
-        {unused ? (
-          <p className="text-xs text-muted">No use yet this month.</p>
-        ) : (
-          <dl className="grid grid-cols-3 gap-1.5">
-            <Stat label="Speech" value={formatSeconds(usage.audioSeconds)} />
-            <Stat label="Billed" value={formatSeconds(usage.billedSeconds)} />
-            <Stat label="Cost" value={`≈ $${usage.estimatedUsd.toFixed(2)}`} />
-          </dl>
-        )}
       </div>
-      {editing === null && (
-        <div className="flex gap-1.5">
-          <IconButton label={`Rename ${entry.label}`} onClick={() => setEditing(entry.label)}>
-            <PencilIcon />
-          </IconButton>
-          <IconButton
-            label={`Remove ${entry.label}`}
-            tone="danger"
-            onClick={() => setConfirming(true)}
-          >
-            <TrashIcon />
-          </IconButton>
-        </div>
-      )}
       {confirming && (
         <ConfirmDialog
           title={`Remove ${entry.label}?`}
@@ -208,11 +190,17 @@ function KeyRow({
   );
 }
 
+const CLOUD_NOTICE =
+  'While captions are on, the audio of the call will be sent to AssemblyAI, a company outside this app. Do not use it for private calls.';
+
 /** The shared Dialog that adds one AssemblyAI key. The page keeps nothing after sending. */
 function AddKeyDialog({
+  useCloud,
   onClose,
   onAdd,
 }: {
+  /** The first key: adding it also switches to cloud, so the notice is here. */
+  useCloud: boolean;
   onClose: () => void;
   onAdd: (name: string, key: string) => void;
 }) {
@@ -240,7 +228,7 @@ function AddKeyDialog({
           onClick={submit}
         >
           <PlusIcon />
-          Add key
+          {useCloud ? 'Add and use cloud' : 'Add key'}
         </button>
       }
     >
@@ -271,100 +259,57 @@ function AddKeyDialog({
           onChange={(e) => setSecret(e.target.value)}
           placeholder="API key"
         />
+        {useCloud && <p className="text-sm text-muted">{CLOUD_NOTICE}</p>}
+        <GetKeyHelp />
       </form>
     </Dialog>
   );
 }
 
-function EngineCard({
+/** One of the two ways, as a tile. What belongs to it shows under the tiles once it is chosen. */
+function EngineTile({
   checked,
   disabled = false,
   onChange,
   icon,
   title,
-  badge,
   children,
-  panel,
 }: {
   checked: boolean;
   disabled?: boolean;
   onChange(): void;
   icon: React.ReactNode;
   title: string;
-  badge?: string;
   children: React.ReactNode;
-  /** Shown inside the card, under the choice, when it is selected. */
-  panel?: React.ReactNode;
 }) {
   return (
-    <div
-      className={`grid gap-3 rounded-card p-3 transition focus-within:outline-2 focus-within:outline-accent row-glass ${checked ? '!border-accent' : 'hover:border-accent/60'} ${disabled ? 'opacity-60' : ''}`}
+    <label
+      className={`relative grid min-w-0 content-start gap-2 rounded-card p-3 transition focus-within:outline-2 focus-within:outline-accent row-glass ${checked ? '!border-accent' : 'hover:border-accent/60'} ${disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
     >
-      <label
-        className={`relative flex items-start gap-3 ${disabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}
-      >
-        <input
-          type="radio"
-          name="subtitle-engine"
-          className="sr-only"
-          checked={checked}
-          disabled={disabled}
-          onChange={onChange}
-        />
+      <input
+        type="radio"
+        name="subtitle-engine"
+        className="sr-only"
+        checked={checked}
+        disabled={disabled}
+        onChange={onChange}
+      />
+      <span className="flex min-w-0 items-center gap-2">
         <span
           aria-hidden
-          className={`grid size-9 shrink-0 place-items-center rounded-full [&_svg]:size-5 ${checked ? 'gold-glass text-accent-ink' : 'bg-white/10 text-muted'}`}
+          className={`grid size-9 shrink-0 place-items-center rounded-full short:size-8 [&_svg]:size-5 ${checked ? 'gold-glass text-accent-ink' : 'bg-white/10 text-muted'}`}
         >
           {icon}
         </span>
-        <span className="grid min-w-0 gap-0.5">
-          <span className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-            {title}
-            {badge && <span className="pill-glass text-accent">{badge}</span>}
-            {checked && (
-              <span aria-hidden className="text-accent [&_svg]:size-4">
-                <CheckIcon />
-              </span>
-            )}
+        <span className="min-w-0 flex-1 font-semibold">{title}</span>
+        {checked && (
+          <span aria-hidden className="shrink-0 text-accent [&_svg]:size-5">
+            <CheckIcon />
           </span>
-          <span className="text-xs text-muted">{children}</span>
-        </span>
-      </label>
-      {panel}
-    </div>
-  );
-}
-
-/** The part of an engine card that can be folded away; open when its engine is chosen. */
-function Fold({
-  title,
-  openFirst,
-  children,
-}: {
-  title: string;
-  openFirst: boolean;
-  children: React.ReactNode;
-}) {
-  const [open, setOpen] = useState(openFirst);
-  const id = useId();
-  return (
-    <div className="grid gap-2">
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={id}
-        onClick={() => setOpen((value) => !value)}
-        className="inline-flex items-center gap-1.5 justify-self-start rounded-field py-1 text-sm font-medium text-accent focus-visible:outline-2 focus-visible:outline-accent [&_svg]:size-4"
-      >
-        <span className={`inline-flex transition-transform ${open ? 'rotate-180' : ''}`}>
-          <ArrowDownIcon />
-        </span>
-        {title}
-      </button>
-      <div id={id} hidden={!open} className="grid min-w-0 gap-3 [&[hidden]]:hidden">
-        {children}
-      </div>
-    </div>
+        )}
+      </span>
+      <span className="text-sm text-muted">{children}</span>
+    </label>
   );
 }
 
@@ -376,7 +321,7 @@ export function SubtitleEngineSettings({
 }: {
   api: SubtitleEngineApi;
   subtitlesRunning: boolean;
-  /** The local model panel, shown inside the "On this PC" card. */
+  /** The local model, shown while "On this PC" is chosen. */
   localPanel?: React.ReactNode;
 }) {
   const [state, setState] = useState<SubtitleCloudState | null>(null);
@@ -403,8 +348,10 @@ export function SubtitleEngineSettings({
       try {
         await action();
         setState(await api.getCloudState());
+        return true;
       } catch {
         setFailed(message);
+        return false;
       }
     },
     [api],
@@ -422,6 +369,7 @@ export function SubtitleEngineSettings({
 
   const cloud = state.engine === 'cloud';
   const count = state.keys.length;
+  const firstKey = count === 0 && !cloud;
   const needsRecheck = state.keys.some((k) => k.state !== 'ready');
 
   return (
@@ -432,92 +380,81 @@ export function SubtitleEngineSettings({
           {failed}
         </p>
       )}
-      <div role="radiogroup" aria-label="Speech engine" className="grid min-w-0 gap-2">
-        <EngineCard
+      <div
+        role="radiogroup"
+        aria-label="Speech engine"
+        className="grid min-w-0 grid-cols-2 gap-2 max-[30rem]:grid-cols-1"
+      >
+        <EngineTile
           checked={!cloud}
           onChange={() => void run(() => api.setEngine('local', false), 'Could not save.')}
           icon={<ComputerIcon />}
           title="On this PC"
-          badge="Private"
-          panel={
-            localPanel && (
-              <Fold title="Speech model" openFirst={!cloud}>
-                {localPanel}
-              </Fold>
-            )
-          }
         >
-          Sound never leaves this PC. Needs a small download.
-        </EngineCard>
-        <EngineCard
+          Private and free. English only.
+        </EngineTile>
+        <EngineTile
           checked={cloud}
-          disabled={count === 0}
-          onChange={() => setAsking(true)}
+          disabled={count === 0 && !state.encryptionAvailable}
+          // Without a key the next step is to add one; adding it chooses cloud.
+          onChange={() => (count === 0 ? setAddingKey(true) : setAsking(true))}
           icon={<CloudIcon />}
           title="Cloud (AssemblyAI)"
-          panel={
-            <Fold
-              title={count === 0 ? 'Add a key to use it' : `AssemblyAI keys (${count})`}
-              openFirst={cloud}
-            >
-              {!state.encryptionAvailable && (
-                <p role="alert" className="alert-glass alert-glass-warn px-3 py-2 text-xs">
-                  This PC cannot store secrets safely, so keys cannot be saved.
-                </p>
-              )}
-              <ul
-                className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-2"
-                aria-label="Saved keys"
-              >
-                {state.keys.map((entry) => (
-                  <KeyRow
-                    key={entry.id}
-                    entry={entry}
-                    active={state.activeKeyId === entry.id}
-                    run={run}
-                    api={api}
-                  />
-                ))}
-                <li className="grid min-w-0">
-                  <button
-                    type="button"
-                    disabled={!state.encryptionAvailable}
-                    onClick={() => setAddingKey(true)}
-                    className="grid min-h-20 place-items-center content-center gap-1 rounded-card border border-dashed border-line p-3 text-sm font-semibold text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    <PlusIcon />
-                    <span>Add a key</span>
-                  </button>
-                </li>
-              </ul>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <GetKeyHelp />
-                {needsRecheck && (
-                  <button
-                    type="button"
-                    className="btn-secondary-glass btn-sm"
-                    onClick={() => void run(() => api.recheckKeys(), 'Could not reset the keys.')}
-                  >
-                    <RefreshIcon />
-                    Try used-up keys again
-                  </button>
-                )}
-              </div>
-              <p className="text-xs text-muted">
-                Keys take turns; one without credit is skipped. The numbers are counted on this PC
-                and the cost is an estimate, so check your AssemblyAI dashboard for the real
-                balance. When every key is used up, subtitles go on with the model on this PC if it
-                is downloaded.
-              </p>
-            </Fold>
-          }
         >
-          Sends call sound, yours and other people&apos;s voices, to AssemblyAI. Free credit runs
-          out, then it costs money.
-        </EngineCard>
+          More languages. Call sound leaves this PC. Costs money after the free credit.
+        </EngineTile>
       </div>
+      {!state.encryptionAvailable && (
+        <p role="alert" className="alert-glass alert-glass-warn px-3 py-2 text-sm">
+          This PC cannot store secrets safely, so cloud keys cannot be saved.
+        </p>
+      )}
+      {!cloud && localPanel}
+      {cloud && (
+        <>
+          <ul
+            className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-2"
+            aria-label="Saved keys"
+          >
+            {state.keys.map((entry) => (
+              <KeyRow
+                key={entry.id}
+                entry={entry}
+                active={state.activeKeyId === entry.id}
+                run={run}
+                api={api}
+              />
+            ))}
+            <li className="grid min-w-0">
+              <button
+                type="button"
+                disabled={!state.encryptionAvailable}
+                onClick={() => setAddingKey(true)}
+                className="grid min-h-20 place-items-center content-center gap-1 rounded-card border border-dashed border-line p-3 text-sm font-semibold text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <PlusIcon />
+                <span>{count === 0 ? 'Add a key' : 'Add another key'}</span>
+              </button>
+            </li>
+          </ul>
+          {needsRecheck && (
+            <button
+              type="button"
+              className="btn-secondary-glass btn-sm justify-self-start"
+              onClick={() => void run(() => api.recheckKeys(), 'Could not reset the keys.')}
+            >
+              <RefreshIcon />
+              Try used-up keys again
+            </button>
+          )}
+          <p className="px-1 text-sm text-muted">
+            Costs are estimates. When all keys are used up, captions go on with the model on this
+            PC, if it is downloaded.
+          </p>
+        </>
+      )}
       {subtitlesRunning && (
-        <p className="px-1 text-sm text-muted">Applies the next time you turn subtitles on.</p>
+        <p className="px-1 text-sm text-muted">Applies the next time you turn captions on.</p>
       )}
       {asking && !cloud && (
         <ConfirmDialog
@@ -530,19 +467,22 @@ export function SubtitleEngineSettings({
             void run(() => api.setEngine('cloud', true), 'Could not switch to cloud.');
           }}
         >
-          While subtitles are on, the audio of the call will be sent to AssemblyAI, a company
-          outside this app. Do not use it for private calls. Continue?
+          {CLOUD_NOTICE} Continue?
         </ConfirmDialog>
       )}
       {addingKey && (
         <AddKeyDialog
+          useCloud={firstKey}
           onClose={() => setAddingKey(false)}
           onAdd={(name, key) => {
             setAddingKey(false);
             void run(
               () => api.addKey(name, key),
               'Could not save the key. Check it and try again.',
-            );
+            ).then((saved) => {
+              if (saved && firstKey)
+                void run(() => api.setEngine('cloud', true), 'Could not switch to cloud.');
+            });
           }}
         />
       )}

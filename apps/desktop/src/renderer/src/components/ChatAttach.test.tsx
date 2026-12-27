@@ -37,13 +37,13 @@ describe('chat attach popup', () => {
     expect(screen.queryByRole('button', { name: 'Add emoji' })).toBeNull();
     openPopup();
     expect(tab('Emoji').getAttribute('aria-selected')).toBe('true');
-    expect(tab('Subtitles').getAttribute('aria-selected')).toBe('false');
+    expect(tab('Captions').getAttribute('aria-selected')).toBe('false');
     expect(screen.getByRole('group', { name: 'Emoji' })).toBeTruthy();
-    fireEvent.click(tab('Subtitles'));
-    expect(tab('Subtitles').getAttribute('aria-selected')).toBe('true');
+    fireEvent.click(tab('Captions'));
+    expect(tab('Captions').getAttribute('aria-selected')).toBe('true');
     expect(screen.queryByRole('group', { name: 'Emoji' })).toBeNull();
-    expect(screen.getByText(/Settings > Subtitles/)).toBeTruthy();
-    fireEvent.keyDown(tab('Subtitles'), { key: 'ArrowLeft' });
+    expect(screen.getByText(/Settings > Captions/)).toBeTruthy();
+    fireEvent.keyDown(tab('Captions'), { key: 'ArrowLeft' });
     expect(tab('Emoji').getAttribute('aria-selected')).toBe('true');
   });
 
@@ -68,9 +68,9 @@ describe('chat attach popup', () => {
     const history = { sessions: vi.fn(async () => []), get: vi.fn() };
     render(<ChatPanel chat={chat()} historyCode="ABCDE-FGHJK" history={history} />);
     openPopup();
-    fireEvent.click(tab('Subtitles'));
+    fireEvent.click(tab('Captions'));
     await screen.findByText(/Nothing saved yet/);
-    expect(screen.getByText(/Settings > Subtitles/)).toBeTruthy();
+    expect(screen.getByText(/Settings > Captions/)).toBeTruthy();
   });
 
   it('shows saved meetings as tiles and sends only what was said by default', async () => {
@@ -78,14 +78,14 @@ describe('chat attach popup', () => {
     const history = { sessions: vi.fn(async () => [meeting]), get: vi.fn(async () => entries) };
     render(<ChatPanel chat={chat(send)} historyCode="ABCDE-FGHJK" history={history} />);
     openPopup();
-    fireEvent.click(tab('Subtitles'));
+    fireEvent.click(tab('Captions'));
     const tile = await screen.findByRole('button', { name: /1 line/ });
     expect(await screen.findByText(/Ann: Why\?/)).toBeTruthy();
     expect(tile.textContent).not.toMatch(/answer/i);
     fireEvent.click(tile);
     await screen.findByText(/1 item will be sent in 1 message/);
     expect(screen.queryByRole('switch')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /Send subtitles/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Send captions/ }));
     await screen.findByText('Sent to the chat.');
     expect(send).toHaveBeenCalledWith('Ann: Why?');
   });

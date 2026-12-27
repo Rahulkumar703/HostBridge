@@ -32,7 +32,7 @@ describe('KeyMapping groups', () => {
     expect(names('In a call')).toEqual([
       'Microphone on or off',
       'Camera on or off',
-      'Subtitles on or off',
+      'Captions on or off',
       'Lock or unlock the view',
     ]);
     const browser = names('Browser (works from any app)');

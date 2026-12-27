@@ -28,6 +28,8 @@ function list(text: string, senderId = ANA) {
   return screen.getByTestId('message-text');
 }
 
+const NO_CAPTIONS = { codes: [], api: undefined, send: async () => undefined };
+
 describe('emoji-only messages', () => {
   it('shows one emoji biggest, three large, five medium', () => {
     expect(list('😀').className).toContain('text-[2.9rem]');
@@ -49,15 +51,15 @@ describe('emoji-only messages', () => {
 describe('Composer emoji picker', () => {
   it('inserts at the cursor, closes on Escape, and Enter still sends', () => {
     const onSend = vi.fn();
-    render(<Composer name="Ana" onSend={onSend} />);
+    render(<Composer captions={NO_CAPTIONS} name="Ana" onSend={onSend} />);
     const box = screen.getByLabelText('Message Ana');
     writeMessage(box, 'ab');
     window.getSelection()?.collapse(box.firstChild, 1);
     fireEvent(document, new Event('selectionchange'));
-    fireEvent.click(screen.getByRole('button', { name: 'Add emoji' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Attach' }));
     fireEvent.keyDown(screen.getByLabelText('Search emoji'), { key: 'Escape' });
     expect(screen.queryByRole('group', { name: 'Emoji' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Add emoji' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Attach' }));
     fireEvent.click(screen.getByRole('button', { name: 'thumbs up' }));
     expect(box.textContent).toBe('a👍b');
     fireEvent.keyDown(box, { key: 'Enter' });
@@ -65,8 +67,8 @@ describe('Composer emoji picker', () => {
   });
 
   it('searches emoji by name', () => {
-    render(<Composer name="Ana" onSend={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Add emoji' }));
+    render(<Composer captions={NO_CAPTIONS} name="Ana" onSend={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Attach' }));
     fireEvent.change(screen.getByLabelText('Search emoji'), { target: { value: 'thumbs' } });
     expect(screen.getByRole('button', { name: 'thumbs up' })).toBeTruthy();
   });

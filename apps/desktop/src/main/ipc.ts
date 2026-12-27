@@ -55,8 +55,10 @@ export function handle<I, O>(
   channel: string,
   inputSchema: Schema<I>,
   fn: (input: I) => O | Promise<O>,
+  /** `win.webContents.ipc` for a window that comes and goes: its handlers go with it. */
+  registry: Pick<Electron.IpcMain, 'handle'> = ipcMain,
 ): void {
-  ipcMain.handle(channel, async (event: IpcMainInvokeEvent, payload: unknown) => {
+  registry.handle(channel, async (event: IpcMainInvokeEvent, payload: unknown) => {
     const frame = event.senderFrame;
     const trusted = isTrustedSender(
       {

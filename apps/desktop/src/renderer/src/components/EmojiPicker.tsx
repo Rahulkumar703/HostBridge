@@ -1,19 +1,11 @@
 import { useMemo, useState } from 'react';
 import { EMOJI, EMOJI_CATEGORIES, searchEmoji } from '@hostbridge/shared';
-import { ComposerPopup } from './ComposerPopup';
-import { SmileIcon } from './Icons';
 
 // The emoji data is shared with the phone app (packages/shared/src/emoji.ts).
 export { EMOJI };
 
 /** The emoji search, category chips and grid (the content of the "Emoji" tab). */
-export function EmojiGrid({
-  onPick,
-  dense = false,
-}: {
-  onPick(emoji: string): void;
-  dense?: boolean;
-}) {
+export function EmojiGrid({ onPick }: { onPick(emoji: string): void }) {
   const [categoryId, setCategoryId] = useState(EMOJI_CATEGORIES[0]?.id ?? 'common');
   const [query, setQuery] = useState('');
   const searching = query.trim().length > 0;
@@ -55,9 +47,7 @@ export function EmojiGrid({
       <div
         role="group"
         aria-label="Emoji"
-        className={`grid max-h-[min(14rem,40vh)] gap-1 overflow-x-hidden overflow-y-auto ${
-          dense ? 'grid-cols-[repeat(auto-fill,minmax(2.25rem,1fr))]' : 'grid-cols-7'
-        }`}
+        className="grid max-h-[min(14rem,40vh)] short:max-h-[5.25rem] grid-cols-[repeat(auto-fill,minmax(2.25rem,1fr))] gap-1 overflow-x-hidden overflow-y-auto"
       >
         {shown?.length === 0 && (
           <p className="col-span-full px-2 py-3 text-sm text-muted">No emoji found.</p>
@@ -69,46 +59,12 @@ export function EmojiGrid({
             aria-label={name}
             title={name}
             onClick={() => onPick(emoji)}
-            className={`grid place-items-center rounded-full transition hover:bg-white/10 focus-visible:bg-white/10 ${
-              dense ? 'h-9 min-w-0 text-xl' : 'size-11 text-2xl'
-            }`}
+            className="grid h-9 min-w-0 place-items-center rounded-full text-xl transition hover:bg-white/10 focus-visible:bg-white/10"
           >
             {emoji}
           </button>
         ))}
       </div>
     </>
-  );
-}
-
-/** Emoji-only popup (direct messages): the shared popup with one tab, closing after a pick. */
-export function EmojiPicker({
-  onPick,
-  disabled = false,
-}: {
-  onPick(emoji: string): void;
-  disabled?: boolean;
-}) {
-  return (
-    <ComposerPopup
-      triggerLabel="Add emoji"
-      triggerIcon={<SmileIcon />}
-      disabled={disabled}
-      tabs={[
-        {
-          id: 'emoji',
-          label: 'Emoji',
-          icon: <SmileIcon />,
-          content: ({ close }) => (
-            <EmojiGrid
-              onPick={(emoji) => {
-                close();
-                onPick(emoji);
-              }}
-            />
-          ),
-        },
-      ]}
-    />
   );
 }

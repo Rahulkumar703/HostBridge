@@ -304,11 +304,11 @@ export function ServerSettings({ api }: { api: ServerApi }) {
   const full = state.servers.length >= MAX_SAVED_SERVERS;
 
   async function choose(serverId: string) {
-    if (!state || serverId === selectedId) return;
+    if (serverId === selectedId) return;
     setError(null);
     try {
       await api.setEnvironmentSelection({ serverId });
-      setState({ ...state, selection: { serverId } });
+      setState((prev) => (prev ? { ...prev, selection: { serverId } } : prev));
       setNeedsRestart(true);
     } catch {
       setError('Could not save the choice. Try again.');
@@ -396,7 +396,9 @@ export function ServerSettings({ api }: { api: ServerApi }) {
             setAdding(false);
             setState((prev) => (prev ? { ...prev, servers } : prev));
             const added = servers.find((s) => s.address === address);
-            if (added) checkAll([added.id]);
+            if (!added) return;
+            checkAll([added.id]);
+            void choose(added.id); // added to be used: only the restart is left to ask
           }}
         />
       )}

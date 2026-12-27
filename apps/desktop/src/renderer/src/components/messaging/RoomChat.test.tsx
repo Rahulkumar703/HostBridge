@@ -209,6 +209,41 @@ describe('room chats', () => {
   });
 });
 
+describe('the clip in Messages', () => {
+  const saved = { t: 1, kind: 'line', who: 'Ana', src: 'mic', text: 'See you at five' } as const;
+  const history = {
+    sessions: vi.fn(async () => [{ session: 's', start: 1, end: 2, count: 1, answers: 0 }]),
+    get: vi.fn(async () => [saved]),
+  };
+  beforeEach(() => vi.stubGlobal('hostbridge', { ...window.hostbridge, history }));
+  afterEach(() => vi.unstubAllGlobals());
+  const sendCaptions = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Attach' }));
+    expect(screen.getByRole('group', { name: 'Emoji' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'Captions' }));
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: /1 line/ }));
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: 'Send captions' }));
+    await flush();
+    expect(screen.getByText('Sent to the chat.')).toBeTruthy();
+  };
+
+  it('sends saved captions of a call with this person to them, not to the room', async () => {
+    const call = msg('6', { kind: 'call_invite', text: null, roomCode: 'ABCDEFGHJK' });
+    api.conversations.mockResolvedValue([conv({ lastMessage: call })]);
+    api.messages.mockResolvedValue({ messages: [call], nextBefore: null });
+    await show();
+    fireEvent.click(screen.getByRole('button', { name: /^Ana/ }));
+    await flush();
+    await sendCaptions();
+    expect(history.sessions).toHaveBeenCalledWith('ABCDEFGHJK');
+    expect(api.sendSubtitles.mock.lastCall?.[1]).toBe(conv().id);
+    expect(JSON.stringify(api.sendSubtitles.mock.lastCall?.[3])).toContain('See you at five');
+    expect(api.sendRoomSubtitles).not.toHaveBeenCalled();
+  });
+});
+
 describe('call cards', () => {
   async function openWith(call: ReturnType<typeof msg>) {
     api.conversations.mockResolvedValue([conv({ lastMessage: call })]);

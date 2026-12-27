@@ -27,7 +27,7 @@ export interface FailureText {
   action: 'settings' | 'none';
 }
 
-const SUBTITLE_SETTINGS = 'Settings > Subtitles';
+const SUBTITLE_SETTINGS = 'Settings > Captions';
 
 /** The message for a failure. */
 export function describeFailure(info: FailureInfo): FailureText {
@@ -48,11 +48,11 @@ export function describeFailure(info: FailureInfo): FailureText {
       );
     case 'subtitle-rate':
       return text(
-        'AssemblyAI is limiting new sessions. Subtitles will try again in about a minute.',
+        'AssemblyAI is limiting new sessions. Captions will try again in about a minute.',
       );
     case 'subtitle-network':
       return text(
-        'Could not reach the subtitle service or download the speech model. Check your internet connection and try again.',
+        'Could not reach the caption service or download the speech model. Check your internet connection and try again.',
       );
     case 'subtitle-model':
       return text(
@@ -60,10 +60,10 @@ export function describeFailure(info: FailureInfo): FailureText {
         'settings',
       );
     case 'subtitle-stopped':
-      return text('The subtitle engine stopped. Turn subtitles off and on to try again.');
+      return text('The caption engine stopped. Turn captions off and on to try again.');
     case 'mic-missing':
       return text(
-        'No microphone or audio source was found. Check that it is connected and allowed, then turn subtitles on again.',
+        'No microphone or audio source was found. Check that it is connected and allowed, then turn captions on again.',
       );
   }
 }

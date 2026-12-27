@@ -1,5 +1,5 @@
 import type { BrowserWindow, WebContentsView } from 'electron';
-import type { CaptionDrag, CaptionView } from '@hostbridge/shared';
+import { CAPTIONS_MOVE_HASH, type CaptionDrag, type CaptionView } from '@hostbridge/shared';
 import { clampToContent } from './clamp';
 
 /** At most one drag message in this time (ms). */
@@ -16,6 +16,8 @@ export interface CaptionsDeps {
   /** Gives the keyboard back to the website. */
   focusSite(): void;
   sendDrag(drag: CaptionDrag): void;
+  /** Their button: into a window of their own. */
+  detach(): void;
   /** Never receives caption text. */
   log(event: string, data?: Record<string, string | number>): void;
 }
@@ -75,7 +77,11 @@ export function createCaptions(deps: CaptionsDeps): Captions {
     if (!target || !loaded || running) return;
     // JSON only: caption text is data, never part of the script's own source.
     const rows = latest?.rows ?? [];
-    const data = JSON.stringify({ rows, compact: latest?.compact ?? false });
+    const data = JSON.stringify({
+      rows,
+      compact: latest?.compact ?? false,
+      canDetach: latest?.canDetach ?? false,
+    });
     if (data === sent) return;
     sent = data;
     running = true;
@@ -126,6 +132,9 @@ export function createCaptions(deps: CaptionsDeps): Captions {
       if (view !== created) return;
       deps.log('captions-gone', { reason: details.reason });
       drop(); // made again for the next rows
+    });
+    contents.on('did-navigate-in-page', (_event, url) => {
+      if (view === created && new URL(url).hash.startsWith(CAPTIONS_MOVE_HASH)) deps.detach();
     });
     contents.on('before-mouse-event', (_event, mouse) => {
       if (view !== created) return;

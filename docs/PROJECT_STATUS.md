@@ -1,6 +1,54 @@
 # Project status
 
-_Last updated: 2026-12-26_
+_Last updated: 2026-12-27_
+
+**New default settings; the clip in Messages (2026-12-27, branch feat/browser-lock-detach, ADR-0021 amendment, ADR-0039 addendum 5):** part of 1.9.0. No server change.
+- **On for a new person:** auto copy, save captions (without the question first), captions of others (microphone and screen), Plain panels. Already so before: captions of me off, hide from screen share on, always on top on, only the incoming-call popup on. Whoever changed a captions setting in an older version keeps those choices.
+- **Messages** has the same paper clip as the chat in a call (one component, `AttachPopup`): emoji, and saved captions sent as a card. With a person it offers the captions of calls with them, in a room's chat those of that room.
+- The clip's window fits at 640x420, Escape always closes it, and a chosen meeting is readable.
+- **Checked by running:** typecheck, lint, format:check, build; unit tests shared 245, desktop 1441; app E2E 37 of 37; call tests 37 of 38 (12 more are skipped on purpose). The one that failed (call buttons at the bottom edge of a website) then passed 3 of 3. Likely cause, not proven: the test moves its mouse once, and the app forgets the edge if the page is laid out again or the real mouse touches the app just then. New call test: captions of a direct call saved with a new profile and sent from Messages, with pictures at 640x420. After these runs only one sentence at the save switch changed; then build, unit tests and the smoke tests (13) ran again.
+- **Not checked:** updating a PC with 1.8.1 and its saved settings, the clip in a room's chat in the real app (only the chat with a person), captions from a real voice, the phone app.
+
+**A click brings the browser window to the front; its buttons look like the main window's (2026-12-27, branch feat/browser-lock-detach, ADR-0039 addendum 4):** part of 1.9.0. No server change.
+- The main window put itself back on top 200 ms after every loss of focus, also when the click was on the browser. Now the window used last stays in front, and both go back above other apps.
+- Close and put back (minimize sign) in the browser window are the same buttons as in the main window.
+- **Checked by running:** typecheck, lint, format:check, build; desktop unit tests (1440); app E2E 36 of 37, with a new test that asks Windows which window is in front (fails on the old version). The one that failed (mouse at the top edge of the website) then passed 8 of 8; cause not found. The separate-windows call test; a picture of the bar.
+- **Not checked:** a real mouse click (the test gives the window the focus, as a click does), the snipping tool with the browser in front.
+
+**Every window follows the main one (2026-12-27, branch feat/browser-lock-detach, ADR-0039 addendum 3):** part of 1.9.0. No server change.
+- One "Hide from screen share" for the main window, the browser and the captions; the two "Show in screen share" settings are gone. If the main window is set to visible, the others are too.
+- "Plain panels" is for every window and is kept after a restart (it was forgotten before). "Always on top" is for the main window and the browser; captions stay on top.
+- The browser's address bar and search box are flat, with one focus ring.
+- **Checked by running:** typecheck, lint, format:check, build; unit tests shared 245, desktop 1437; app E2E 36 of 36; browser call tests: 4 of 5, and the 5th, which expected the old rule, passes after it was updated; pictures in both styles.
+- **Not checked:** a real screen share seen by another person (Windows was asked if each window is hidden).
+
+**Full window and lock apart; both windows act as one; pop-in button fixed (2026-12-27, branch feat/browser-lock-detach, ADR-0039 addendum 2):** part of 1.9.0. No server change.
+- **Moving by shortcut** goes past the edge of the screen (80 px stay on it) and no longer resizes. Cause: the move was stopped at the edge, and with a screen scale of 125% Windows added 2 px on every key press.
+- **Full window** keeps its controls on hover (over a website: address bar at the top edge, call buttons at the bottom edge). **Lock** hides all controls in any view. **Both** leave only the view; a small sign stays while the microphone, camera or screen share is on.
+- **Captions put-back button:** it jumped up to 400 px sideways with every new phrase, so clicks missed it. It now stays in one place and a press counts even if the words change.
+- **Main and browser window together:** one transparency setting, and the keys for transparency, moving, hiding and click-through act on both. The browser window shows the same signs as the main one, and a globe in place of the website's name.
+- **ChatGPT, signed in:** message box found at 6 sizes in its own window and at 5 sizes in the main window (normal, full window, lock, both), from one page load.
+- **Checked by running:** typecheck, lint, format:check, build; desktop and shared unit tests; app E2E 36 of 36; call tests browser-mode and fullscreen, 8 of 8; 200 moves at each of 3 window sizes on a real window at 125%; Windows asked whether the captions button can be clicked while the words change; pictures at 640x420.
+- **Not checked:** sending to ChatGPT while signed in (nothing was typed or sent), a real mouse on the captions button, two screens with different scaling, the other call tests.
+
+**Simpler settings; separate windows by a button in place (2026-12-27, branch feat/browser-lock-detach, ADR-0039 addendum):** part of 1.9.0. No server change.
+- Everything about captions is on Settings > Captions, about the browser on Settings > Browser. Options that depend on a choice show only after it; only the chosen speech engine's model or keys show. Two switches for calls while hidden became one.
+- A small button beside the captions moves them to their own window and back.
+- **Checked by running:** typecheck, lint, format:check, build; unit tests shared 245, desktop 1428; app E2E 36 of 36; call tests of the browser and the captions, 5 of 5, with the caption button pressed over the website and in its own window; every changed settings page looked at.
+- **Not checked:** dragging or pressing the caption button with a real mouse, two screens with different scaling.
+
+**Captions: one choice, new name, listening icon; ChatGPT message box; server and key selected at once (2026-12-27, branch feat/browser-lock-detach, ADR-0033 addendum 5):** part of 1.9.0.
+- "Subtitles" are called captions everywhere people read it (code names, saved settings and network messages keep the old word). What gets captions is one choice: me and others, microphone and screen. All of it goes to ChatGPT while the ChatGPT button is on. A small icon shows while someone is heard and the words are not there yet.
+- ChatGPT's page for people who are not signed in is known now; Cloudflare's human check is named.
+- An added server is selected and the restart is offered. The first AssemblyAI key selects cloud captions; the notice is in the same dialog.
+- **Checked by running:** typecheck, lint, format:check, build; unit tests shared 245, mobile 123, API 59, desktop 1424; app E2E 36 of 36. The real ChatGPT page, signed out: message box found at 5 widths (330 to 1400) and after resizing, one line sent, waiting while it answers, question kept at the top. Settings and the icon at 640x420.
+- **Not checked:** ChatGPT signed in (Cloudflare's check came back again and again in the test window, after many test loads; the released app sent there on 2026-12-25), call tests (Docker was off), the listening icon with a real voice, the phone app.
+
+**Lock in full window; browser and subtitles in windows of their own (2026-12-26, branch feat/browser-lock-detach, ADR-0039):** part of 1.9.0. No server change.
+- **Lock:** the browser stays in full window when locked, and no address bar comes back. The lock button is in the title bar; Escape unlocks first. "Stop sharing" moved from above the website to the title bar.
+- **Separate windows** (both off at first): on top of every app, movable, hidden from screen share until "Show in screen share" is on. Subtitles have a see-through background; the browser window is see-through as a whole (85% solid at first).
+- **Checked by running:** typecheck, lint, format:check, build; unit tests shared 245, desktop 1421; app E2E 36 of 36 (one expected list was updated for the new page methods); real calls: browser at every size, full window locked, both separate windows, leaving the call. A real picture of the screen shows both windows with the setting on and none with it off.
+- **Not checked:** the real ChatGPT page in its own window, a video in full screen there, two screens with different scaling, dragging with a real mouse (Windows was asked and answers "title bar" for both), memory of the extra windows.
 
 **Version 1.8.1 (2026-12-26, preprod; fix/chat-question-scroll merged into `main`): ChatGPT question kept at the top.** Unsigned, preprod address 100.121.82.97. **Published** as GitHub release `v1.8.1`; the tag is on the merge commit `e6414a4`, and the files downloaded from GitHub are identical to the build.
 - The test that failed about every second run was disturbed by the real mouse: a wheel turn over the test window counts as the person scrolling, and then the app stops on purpose. Shown by turning a real wheel over it (same failure). The test window now ignores the real mouse.

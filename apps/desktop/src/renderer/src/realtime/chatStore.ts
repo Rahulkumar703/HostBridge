@@ -238,7 +238,7 @@ export class ChatStore implements CallChat {
     room
       .sendData(SUBTITLE_NOTICE_TOPIC, encodeSubtitleNotice(this.localSubtitles, this.localHistory))
       .catch(() => {
-        log.debug('chat', 'subtitle notice not sent');
+        log.debug('chat', 'caption notice not sent');
       });
   }
 
@@ -396,7 +396,7 @@ export class ChatStore implements CallChat {
     try {
       await room.sendData(SUBTITLE_TOPIC, bytes);
     } catch {
-      log.warn('chat', 'subtitle card not sent live');
+      log.warn('chat', 'caption card not sent live');
       return false;
     }
     if (this.room !== room) return false; // left while sending

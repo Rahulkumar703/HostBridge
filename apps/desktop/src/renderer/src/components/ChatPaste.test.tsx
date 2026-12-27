@@ -9,16 +9,11 @@ import {
   type BrowserState,
 } from '@hostbridge/shared';
 import { BrowserPane } from './BrowserPane';
-import { ChatPasteSettings } from './ChatPaste';
 
-const NAME = 'Subtitles to ChatGPT';
+const NAME = 'Captions to ChatGPT';
 
 let prefs: BrowserPrefs;
 let listeners: Array<(state: BrowserState) => void>;
-const push = (state: Partial<BrowserState>) =>
-  act(() => {
-    for (const listener of listeners) listener({ ...CLOSED_BROWSER_STATE, open: true, ...state });
-  });
 const bridge = {
   getPrefs: vi.fn(async () => prefs),
   setPrefs: vi.fn(async (update: BrowserPrefsUpdate) => (prefs = { ...prefs, ...update })),
@@ -71,7 +66,7 @@ describe('subtitles to ChatGPT, browser bar', () => {
     expect(button().getAttribute('aria-pressed')).toBe('false');
     await click(button());
     expect(bridge.setPrefs).not.toHaveBeenCalled();
-    const dialog = screen.getByRole('alertdialog', { name: 'Send subtitles to ChatGPT?' });
+    const dialog = screen.getByRole('alertdialog', { name: 'Send captions to ChatGPT?' });
     expect(dialog.textContent).not.toContain('Paste only');
     await confirm('Turn on');
     expect(bridge.setPrefs.mock.calls).toEqual([
@@ -102,14 +97,15 @@ describe('subtitles to ChatGPT, browser bar', () => {
     render(pane({ pasteMode: 'send', pasteStatus: 'ready' }));
     await click(button());
     expect(screen.getByRole('alert').textContent).toBe('Could not save the setting. Try again.');
-    expect(button().title).toBe('Subtitles are sent to ChatGPT');
+    expect(button().title).toBe('Captions are sent to ChatGPT');
   });
 
   it.each([
-    ['ready', 'Subtitles are sent to ChatGPT', ''],
+    ['ready', 'Captions are sent to ChatGPT', ''],
     ['busy', 'Waiting for ChatGPT to finish', ''],
     ['draft', null, 'Text is waiting in the message box. Send or clear it.'],
-    ['paused', null, 'Message box not found. Sending is paused.'],
+    ['paused', null, 'The message box of ChatGPT is not ready. Trying again.'],
+    ['check', null, 'ChatGPT asks if you are human. Answer it on the page.'],
     ['elsewhere', null, 'Works only on chatgpt.com'],
   ] as const)('%s', (pasteStatus, title, row) => {
     render(pane({ pasteMode: 'send', pasteStatus }));
@@ -123,43 +119,9 @@ describe('subtitles to ChatGPT, browser bar', () => {
 
   it('asks for subtitles when sending is on and they are off', () => {
     const view = render(pane({ pasteMode: 'send', pasteStatus: 'ready' }, false));
-    expect(screen.getByRole('status').textContent).toBe('Turn on subtitles to send them');
+    expect(screen.getByRole('status').textContent).toBe('Turn on captions to send them');
     view.rerender(pane({}, false));
     expect(screen.queryByRole('status')).toBeNull();
     expect(button().className).not.toContain('ctl-glass-on');
-  });
-});
-
-describe('subtitles to ChatGPT, Settings', () => {
-  const field = () => screen.getByRole('switch', { name: 'Send subtitles to ChatGPT' });
-  const own = () => screen.queryByRole('switch', { name: 'Send my own voice too' });
-
-  it('uses the same notice, then offers your own voice', async () => {
-    render(<ChatPasteSettings />);
-    await act(async () => undefined);
-    expect(own()).toBeNull();
-    await click(field());
-    await confirm('Turn on');
-    expect(bridge.setPrefs.mock.calls).toEqual([
-      [{ pasteMode: 'send', pasteNoticeAccepted: true }],
-    ]);
-    await click(own()!);
-    expect(bridge.setPrefs).toHaveBeenLastCalledWith({ pasteMyVoice: true });
-    expect(own()!.getAttribute('aria-checked')).toBe('true');
-  });
-
-  it('follows a change reported by the open browser, and stops listening when closed', async () => {
-    const view = render(<ChatPasteSettings />);
-    await act(async () => undefined);
-    push({ pasteMode: 'send' });
-    expect(field().getAttribute('aria-checked')).toBe('true');
-    view.unmount();
-    expect(listeners).toHaveLength(0);
-  });
-
-  it('is absent without the browser bridge', () => {
-    Object.defineProperty(window, 'hostbridge', { configurable: true, value: {} });
-    const view = render(<ChatPasteSettings />);
-    expect(view.container.textContent).toBe('');
   });
 });

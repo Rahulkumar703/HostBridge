@@ -14,14 +14,12 @@ import type { ChatItem } from '../realtime/types';
 import { formatClockIST } from '../realtime/meetingTime';
 import type { ChatSource } from './chatSource';
 import { emojiOnlyLook } from './emojiOnly';
-import { CaptionsIcon, PaperclipIcon } from './ComposerIcons';
-import { ComposerPopup } from './ComposerPopup';
-import { EmojiGrid } from './EmojiPicker';
+import { AttachPopup } from './AttachPopup';
 import { COMPOSER_BUTTON, COMPOSER_INPUT, COMPOSER_ROW } from './composerStyles';
-import { CopyIcon, SendIcon, SmileIcon } from './Icons';
+import { CopyIcon, SendIcon } from './Icons';
 import { ContextMenuHost } from './ui/ContextMenu';
 import { cardCopyText } from '../subtitles/subtitleCard';
-import { SavedSubtitlesPicker, type SavedSubtitlesApi } from './SavedSubtitlesPicker';
+import type { SavedSubtitlesApi } from './SavedSubtitlesPicker';
 import { Markdown } from './Markdown';
 import { MessageInput } from './MessageInput';
 import { useComposer } from './useComposer';
@@ -94,7 +92,7 @@ function Row({ item, ownerIdentity }: { item: ChatItem; ownerIdentity: string | 
     } else if (item.kind === 'present') {
       line = `${item.name} is in the call`;
     } else if (item.kind === 'subtitles') {
-      line = `${item.name} turned subtitles ${item.on ? 'on' : 'off'}${item.on && item.answers ? ' (AI answers are on)' : ''}${item.on && item.history ? " (subtitles are saved on the owner's PC)" : ''} at ${formatClockIST(item.at)}`;
+      line = `${item.name} turned captions ${item.on ? 'on' : 'off'}${item.on && item.answers ? ' (AI answers are on)' : ''}${item.on && item.history ? " (captions are saved on the owner's PC)" : ''} at ${formatClockIST(item.at)}`;
     } else if (item.kind === 'started') {
       line = `Meeting started by ${item.name} at ${formatClockIST(item.at)}`;
     } else {
@@ -235,7 +233,7 @@ function ChatPanelImpl({
             </p>
           )}
           {saving === false && items.some((i) => i.kind === 'subtitle-card') && (
-            <p className="text-xs text-muted">Subtitles are not saved for guests.</p>
+            <p className="text-xs text-muted">Captions are not saved for guests.</p>
           )}
           {note && (
             <p aria-live="polite" className="text-xs text-warn">
@@ -249,31 +247,14 @@ function ChatPanelImpl({
           )}
           {chatClosed && isOwner && <p className="text-xs text-muted">Chat is closed for others</p>}
           <div className={COMPOSER_ROW}>
-            <ComposerPopup
-              wide
-              triggerLabel="Attach"
-              triggerIcon={<PaperclipIcon />}
+            <AttachPopup
+              onEmoji={insert}
               disabled={blocked}
-              tabs={[
-                {
-                  id: 'emoji',
-                  label: 'Emoji',
-                  icon: <SmileIcon />,
-                  content: () => <EmojiGrid dense onPick={insert} />,
-                },
-                {
-                  id: 'subtitles',
-                  label: 'Subtitles',
-                  icon: <CaptionsIcon />,
-                  content: () => (
-                    <SavedSubtitlesPicker
-                      code={historyCode}
-                      api={history}
-                      send={(value) => chat.send(value)}
-                    />
-                  ),
-                },
-              ]}
+              captions={{
+                codes: historyCode ? [historyCode] : [],
+                api: history,
+                send: (value) => chat.send(value),
+              }}
             />
             <MessageInput
               {...box}

@@ -15,6 +15,8 @@ export const QUIET_MS = 1500;
 export const MAX_WAIT_MS = 20_000;
 export const BUSY_RETRY_MS = 500;
 export const DRAFT_RETRY_MS = 1000;
+/** A page that is still drawing has no message box yet: this long nothing is said about it. */
+export const BOX_GRACE_MS = 6000;
 /** Words held back longer than this by a draft or a missing message box are forgotten. */
 export const HELD_MAX_MS = 60_000;
 /** A navigation can leave the page call unanswered for ever. */
@@ -27,6 +29,7 @@ const PAGE_RESULTS = [
   'busy',
   'draft',
   'no-composer',
+  'human-check',
   'no-send-button',
   'insert-failed',
   'wrong-page',
@@ -64,7 +67,8 @@ export function chatOriginOf(url: string, testOrigin: string | null): string | n
 
 /** Which conversation this address shows; null for a new chat that has no name yet. */
 export function conversationOf(url: string): string | null {
-  return /\/c\/([^/?#]+)/.exec(url)?.[1] ?? null;
+  // `/uc/` is a chat of someone who is not signed in.
+  return /\/u?c\/([^/?#]+)/.exec(url)?.[1] ?? null;
 }
 
 /** One line of plain text: a line break typed into the box could send it. */
@@ -99,8 +103,6 @@ export interface PasterDeps {
 export interface Paster {
   /** `off` also while browser mode is closed. A change drops everything waiting. */
   setMode(mode: ChatPasteMode): void;
-  setMyVoice(on: boolean): void;
-  setOwnVoice(sourceId: string | null): void;
   addLine(line: { sourceId: string; text: string }): void;
   /** Someone started or stopped speaking; the words come later. */
   setSpeaking(sourceId: string, speaking: boolean): void;
@@ -114,9 +116,7 @@ export interface Paster {
 
 export function createPaster(deps: PasterDeps): Paster {
   let mode: ChatPasteMode = 'off';
-  let myVoice = false;
-  let ownVoice: string | null = null;
-  let state: 'ready' | 'busy' | 'draft' | 'paused' = 'ready';
+  let state: 'ready' | 'busy' | 'draft' | 'paused' | 'check' = 'ready';
   let pending = '';
   /** When the oldest and the newest waiting line arrived. */
   let firstAt = 0;
@@ -129,6 +129,8 @@ export function createPaster(deps: PasterDeps): Paster {
   let inFlight = false;
   /** A question was sent: the page may still be keeping it in sight. */
   let sent = false;
+  /** Since when the page has no message box. */
+  let missingSince: number | null = null;
   /** Raised by every drop, so a late answer never brings dropped text back. */
   let epoch = 0;
 
@@ -149,6 +151,7 @@ export function createPaster(deps: PasterDeps): Paster {
     stopTimer();
     if (inFlight || sent) deps.cancelInPage();
     sent = false;
+    missingSince = null;
   };
   const wait = (ms: number, retry: boolean): void => {
     stopTimer();
@@ -208,6 +211,7 @@ export function createPaster(deps: PasterDeps): Paster {
         chars: text.length,
         ms: deps.now() - startedAt,
       });
+      if (result !== 'no-composer') missingSince = null;
       // Not inserted for certain, so it may be tried again.
       const keep = (): void => {
         if (result !== 'busy' && deps.now() - oldest > HELD_MAX_MS) return;
@@ -222,9 +226,15 @@ export function createPaster(deps: PasterDeps): Paster {
         keep();
         setState(result);
         if (pending) wait(result === 'busy' ? BUSY_RETRY_MS : DRAFT_RETRY_MS, true);
+      } else if (result === 'human-check') {
+        keep();
+        setState('check');
+        if (pending) wait(DRAFT_RETRY_MS, true);
       } else if (result === 'no-composer') {
-        setState('paused');
-        keep(); // waits for the next line or page load: no polling
+        missingSince ??= startedAt;
+        keep();
+        if (deps.now() - missingSince >= BOX_GRACE_MS || !pending) setState('paused');
+        if (pending) wait(DRAFT_RETRY_MS, true); // ends when the words are too old
       } else if (result === 'no-send-button') {
         setState('draft'); // the text is in the box now
         if (pending) wait(DRAFT_RETRY_MS, true);
@@ -238,10 +248,8 @@ export function createPaster(deps: PasterDeps): Paster {
     });
   }
 
-  /** Until the page says which microphone is the person's own, none is pasted. */
-  const isWanted = (sourceId: string): boolean =>
-    sourceId.startsWith('share:') ||
-    (sourceId.startsWith('mic:') && (myVoice || (ownVoice !== null && sourceId !== ownVoice)));
+  /** Everything that gets captions: which sound that is, is chosen once, for the captions. */
+  const isWanted = (sourceId: string): boolean => /^(share|mic):/.test(sourceId);
 
   return {
     setMode(next) {
@@ -249,13 +257,6 @@ export function createPaster(deps: PasterDeps): Paster {
       mode = next;
       drop();
       state = 'ready';
-    },
-    setMyVoice(on) {
-      if (myVoice && !on) drop();
-      myVoice = on;
-    },
-    setOwnVoice(sourceId) {
-      ownVoice = sourceId;
     },
     addLine({ sourceId, text }) {
       if (mode === 'off') return;
@@ -277,6 +278,7 @@ export function createPaster(deps: PasterDeps): Paster {
     pageLoaded() {
       if (mode === 'off') return;
       stopTimer();
+      missingSince = null;
       setState('ready');
       // The page needs a moment to draw its message box.
       if (pending && !inFlight) wait(QUIET_MS, false);

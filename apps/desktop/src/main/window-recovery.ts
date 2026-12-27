@@ -17,12 +17,17 @@ interface Fadeable {
 
 /**
  * Brings the window back inside the work area of the screen it is on (a monitor was unplugged, or
- * the resolution or scale changed). A maximized or full screen window is managed by Windows. Returns true if moved.
+ * the resolution or scale changed). A maximized or full screen window is managed by Windows. With
+ * `keepReachable` a window the person moved past the edge may stay there. Returns true if moved.
  */
-export function reclampToDisplay(win: Placeable, areaFor: (bounds: Rect) => Rect): boolean {
+export function reclampToDisplay(
+  win: Placeable,
+  areaFor: (bounds: Rect) => Rect,
+  keep: (bounds: Rect, area: Rect) => Rect = keepInside,
+): boolean {
   if (win.isDestroyed() || win.isMaximized() || win.isFullScreen?.()) return false;
   const bounds = win.getBounds();
-  const next = keepInside(bounds, areaFor(bounds));
+  const next = keep(bounds, areaFor(bounds));
   if (
     next.x === bounds.x &&
     next.y === bounds.y &&

@@ -68,6 +68,7 @@ describe('browser pop-ups', () => {
     expect(calls.at(-1)).toBe('showInactive:');
     events['hide']?.();
     expect(calls.at(-1)).toBe('hide:');
+    state.protected = false;
     protect(false);
     expect(calls.at(-1)).toBe('protect:false');
     events['always-on-top-changed']?.({}, false);

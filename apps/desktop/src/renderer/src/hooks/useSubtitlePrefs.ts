@@ -26,6 +26,7 @@ export function useSubtitlePrefs(): SubtitlePrefs {
             prev.autoCopyLines === next.autoCopyLines &&
             prev.captionPosition === next.captionPosition &&
             prev.subtitleOthers === next.subtitleOthers &&
+            prev.subtitleOthersScreen === next.subtitleOthersScreen &&
             prev.subtitleMyVoice === next.subtitleMyVoice &&
             prev.subtitleMySound === next.subtitleMySound &&
             prev.saveHistory === next.saveHistory &&

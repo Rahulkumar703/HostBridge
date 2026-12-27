@@ -123,7 +123,7 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
   const hiddenStopMs = options.hiddenStopMs ?? 120_000;
   const byId = new Map(options.models.map((m) => [m.id, m]));
   const first = options.models[0];
-  if (!first) throw new Error('No subtitle model configured');
+  if (!first) throw new Error('No caption model configured');
   const defaultModel: ServiceModel = first;
   let selected: SubtitleModelId = defaultModel.id;
   let legacyDone = false;
@@ -161,7 +161,7 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
 
   function model(id: SubtitleModelId): ServiceModel {
     const found = byId.get(subtitleModelIdSchema.parse(id));
-    if (!found) throw new Error('Unknown subtitle model');
+    if (!found) throw new Error('Unknown caption model');
     return found;
   }
 
@@ -202,7 +202,7 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
     const parsed = subtitleEngineSchema.parse(next);
     if (parsed === 'cloud') {
       // The privacy notice must have been accepted, and there must be a key to use.
-      if (confirmed !== true) throw new Error('Cloud subtitles need your confirmation');
+      if (confirmed !== true) throw new Error('Cloud captions need your confirmation');
       const keys = options.keys;
       if (!keys || (await keys.state()).keys.length === 0) throw new Error('Add a key first');
     }
@@ -379,7 +379,7 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
     const m = model(id);
     if (download) throw new Error('Cannot remove a model while a download is running');
     if (status.state !== 'off' && status.state !== 'error' && inUse.has(id)) {
-      throw new Error('Cannot remove a model that subtitles are using');
+      throw new Error('Cannot remove a model that captions are using');
     }
     await m.manager.remove();
     readyCache.set(id, false);
@@ -435,12 +435,12 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
       child.on('exit', (code) => {
         if (worker !== child) return;
         worker = null;
-        options.log?.('subtitle worker exited', { code });
+        options.log?.('caption worker exited', { code });
         generation++;
         teardown();
         setStatus({
           state: 'error',
-          message: 'The subtitle engine stopped. Turn subtitles on again.',
+          message: 'The caption engine stopped. Turn captions on again.',
           kind: 'subtitle-stopped',
         });
       });
@@ -497,14 +497,14 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
         } else if (m.type === 'log') {
           options.log?.(String(m.message).slice(0, 200));
         } else if (m.type === 'error') {
-          options.log?.('subtitle worker error', { message: String(m.message).slice(0, 200) });
+          options.log?.('caption worker error', { message: String(m.message).slice(0, 200) });
           stop();
           setStatus({
             state: 'error',
             message:
               m.message === 'cloud-unavailable-no-local'
-                ? 'All cloud keys are used up and the local model is not downloaded. Download it in Settings > Subtitles.'
-                : 'The subtitle engine could not start.',
+                ? 'All cloud keys are used up and the local model is not downloaded. Download it in Settings > Captions.'
+                : 'The caption engine could not start.',
             kind:
               m.message === 'cloud-unavailable-no-local' ? 'subtitle-quota' : 'subtitle-stopped',
           });
@@ -537,7 +537,7 @@ export function createSubtitleService(options: SubtitleServiceOptions): Subtitle
         setStatus({ state: 'off' });
         return;
       }
-      options.log?.('subtitle start failed', { error: String(error).slice(0, 200) });
+      options.log?.('caption start failed', { error: String(error).slice(0, 200) });
       teardown();
       setStatus({
         state: 'error',

@@ -8,6 +8,11 @@
 /* Short windows (the minimum is 420 px high): the `short:` variant compacts the layout. */
 @custom-variant short (@media (max-height: 560px));
 
+/* Height of the app's own title bar; the app sets it to 0 while only the view is on screen. */
+:root {
+  --title-bar: 2.25rem;
+}
+
 @theme {
   --font-sans:
     'Segoe UI Variable Display', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
@@ -703,6 +708,17 @@
     @apply w-full rounded-field border px-4 py-3.5 short:py-2 text-fg shadow-inset transition-colors placeholder:text-muted/70 focus:border-accent;
     background-color: rgb(0 0 0 / 0.25);
     border-color: var(--glass-border);
+  }
+  /* The browser's bar and search box: flat and quiet, so the website is what stands out. */
+  .bar-btn {
+    @apply flex h-9 shrink-0 items-center justify-center rounded-full text-fg hover:bg-white/10 disabled:pointer-events-none disabled:opacity-40 short:h-8 [&_svg]:size-4;
+  }
+  .bar-field {
+    @apply w-full rounded-full border border-transparent bg-white/8 text-fg placeholder:text-muted hover:bg-white/12;
+  }
+  /* One ring on its edge, not a second one around it. */
+  .bar-field:focus-visible {
+    outline-offset: -1px;
   }
   .pill-glass {
     @apply inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-sm;

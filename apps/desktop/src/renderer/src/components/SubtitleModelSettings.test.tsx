@@ -69,7 +69,7 @@ describe('Subtitles model panel', () => {
     const group = await screen.findByRole('group', { name: 'Parakeet 110M' });
     expect(within(group).getByText('120 MB')).toBeTruthy();
     expect(within(group).getByText('About parakeet-110m')).toBeTruthy();
-    expect(within(group).getByText('Not downloaded')).toBeTruthy();
+    expect(within(group).getByText('Download')).toBeTruthy();
     expect(within(group).getByText(/about \+200 MB/i)).toBeTruthy();
   });
 

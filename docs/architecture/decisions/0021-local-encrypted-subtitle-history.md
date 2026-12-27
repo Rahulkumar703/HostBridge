@@ -42,3 +42,9 @@ Relates to: ADR-0016 and ADR-0018 (subtitles), ADR-0019 (answers), ADR-0006 (cap
 - **Save history** saves lines and answers together. The separate "Save answers too" switch (`saveAnswers`) was removed; an old `saveAnswers` key in a settings file is ignored. [decision]
 - **Answer automatically** is now the one switch for answers (Settings > AI, `enabled`). On means answers are enabled and automatic; the manual "Answer this line" button also works while it is on. `autoAnswer` stays in the schema only so old files parse; the UI and controller no longer use it. [decision]
 - **Which rooms:** also rooms started or joined from a direct chat call; both people keep their own local copy (SH-70 to SH-72 in `docs/product/SUBTITLE_HISTORY.md`). Group-room chats and typed-code joins stay owner-only. [decision]
+
+## Amendment 2026-12-27: saving and auto copy start on
+- **[decision, yours]** From the next release a new person starts with **Save captions on this PC** and **Auto copy finished lines** on. This replaces "All default off" above, and "nothing is saved by default".
+- **[decision]** With saving on from the start, the privacy question is no longer asked first (`historyNoticeAccepted` starts true). The switch itself says that it keeps what everyone says, and others in the call still get the chat line "captions are saved on the owner's PC". Main still refuses to save when the notice is marked as not confirmed.
+- **Older versions:** saved settings win. Whoever ever changed a captions setting keeps every value from then, and is still asked before saving is turned on.
+- **Risks:** other people's words are now kept without the owner having chosen it (encrypted, up to 24 hours, this PC only). Auto copy replaces the clipboard while captions run, also something the person copied on purpose.

@@ -1,6 +1,11 @@
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useStableCallback } from '../hooks/useStableCallback';
-import { buildJoinLink, formatRoomCode, type ScreenshotStatus } from '@hostbridge/shared';
+import {
+  buildJoinLink,
+  formatRoomCode,
+  type CaptionRow,
+  type ScreenshotStatus,
+} from '@hostbridge/shared';
 import type { RoomsApi } from '../api/roomsClient';
 import { RoomSwitches } from './RoomSwitches';
 import { Tooltip } from './ui/Tooltip';
@@ -36,6 +41,7 @@ import type { ChatSource } from './chatSource';
 import { FitCell } from './FitCell';
 import { canPinMore, isStaged, stageColumns } from './layout';
 import { useIdle } from './useIdle';
+import { useAutoHideBar } from '../hooks/useAutoHideBar';
 import { RemoteAudio, ShareAudio, ShareTile, VideoTile } from './VideoTile';
 
 const SCREENSHOT_NOTES: Record<ScreenshotStatus, string> = {
@@ -70,6 +76,10 @@ interface CallViewProps {
   screenshot?: ScreenshotStatus | null;
   /** Set while subtitles are on: they show as captions over the picture or the website. */
   captions?: CaptionsSource & {
+    /** Set while subtitles show in a window of their own: gets the rows instead of this view. */
+    sendOut?(rows: CaptionRow[]): void;
+    /** Move them to a window of their own. */
+    onDetach?(): void;
     position: number | null;
     onMove(position: number): void;
     onOpenSettings(): void;
@@ -165,10 +175,17 @@ export function CallView({
   const pinStable = useStableCallback((id: string) => onTogglePin(id));
   const unwatchStable = useStableCallback((id: string) => onUnwatch(id));
 
-  // Locking never leaves a tile filling the window (its exit button is hidden while locked).
+  // Full window and lock are two things: locking never changes what fills the window. But a full
+  // window ends when its person or screen is gone.
+  const maxGone =
+    maxKey !== null &&
+    maxKey !== 'browser' &&
+    !state.participants.some(
+      ({ id, shareTrack }) => maxKey === `cam:${id}` || (maxKey === `share:${id}` && shareTrack),
+    );
   useEffect(() => {
-    if (locked) setMaxKey(null);
-  }, [locked]);
+    if (maxGone) setMaxKey(null);
+  }, [maxGone]);
 
   /** The website asked for full screen (a video): no address bar, no call chrome. */
   const siteFull = browser?.state.fullScreen ?? false;
@@ -177,13 +194,14 @@ export function CallView({
     if (siteFull) browser?.command('exitFullScreen');
   });
   useEffect(() => {
-    if (!maxKey && !siteFull) return;
+    // Locked: Escape unlocks first (the app does that), and the next one leaves the full window.
+    if ((!maxKey && !siteFull) || locked) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') exitFull();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [maxKey, siteFull, exitFull]);
+  }, [maxKey, siteFull, locked, exitFull]);
 
   async function copyCode() {
     try {
@@ -222,12 +240,26 @@ export function CallView({
   const active = awake || inBrowser;
   // A full-window tile never stays over the browser, or comes back after it.
   useEffect(() => setMaxKey(null), [inBrowser]);
-  // A full-window tile: the interaction chrome (control bar, code pill) is hidden
-  // with display:none (so it is unreachable by keyboard) and reserves no space.
-  // Locked: the same chrome is hidden too, plus the sidebar, notices and every tile button.
-  const chromeHidden = maxKey !== null || locked || siteFull;
+  // Locked (or a website's own full screen): the control bar and code pill are hidden with
+  // display:none (so they are unreachable by keyboard), plus the sidebar, notices and every tile
+  // button. A full window only covers the rest: its controls still come on hover.
+  const chromeHidden = locked || siteFull;
   const tileFull = maxKey !== null || siteFull;
   const browserFull = inBrowser && (maxKey === 'browser' || siteFull);
+  // Over a full-window website the call buttons come when the mouse reaches its bottom edge.
+  const [barHeld, setBarHeld] = useState(false);
+  const pointer = browser?.state.pointer ?? null;
+  const barCalled = useAutoHideBar(
+    '',
+    browserFull && !chromeHidden ? pointer : null,
+    barHeld && browserFull && !chromeHidden,
+    'bottom',
+  );
+  const barHidden = chromeHidden || (browserFull && !barCalled);
+  // The mouse is on the website again: the page may not have seen it leave the buttons.
+  useEffect(() => {
+    if (pointer !== null || !browserFull) setBarHeld(false);
+  }, [browser?.state, pointer, browserFull]);
   useEffect(() => {
     onFullWindowChange?.(tileFull, browserFull ? exitFull : undefined);
     return () => onFullWindowChange?.(false);
@@ -249,7 +281,7 @@ export function CallView({
     if (participant.shareTrack) {
       // Already watched but behind the browser: show it, do not stop watching.
       if (browser) {
-        browser.onClose();
+        browser.onClose?.();
         return;
       }
       onUnwatch(participant.id);
@@ -292,6 +324,22 @@ export function CallView({
         </span>
       )}
     </p>
+  );
+
+  /** A person who fills the window while their own tile is not on the page (locked, chat open). */
+  const fullPerson = state.participants.find(({ id }) => maxKey === `cam:${id}`);
+  const fullPersonDrawn =
+    fullPerson !== undefined &&
+    ((!inBrowser && (!staged || pinnedIds.includes(fullPerson.id))) ||
+      (participantsOpen && !locked && sidebarTab === 'people'));
+  const fullTile = fullPerson && !fullPersonDrawn && (
+    <VideoTile
+      participant={fullPerson}
+      maximized
+      onToggleMaximize={toggleCam}
+      hideLabel={locked}
+      subtitlesOn={subtitleIds.includes(fullPerson.id)}
+    />
   );
 
   /**
@@ -365,12 +413,13 @@ export function CallView({
   }, [notice]);
   const count = state.participants.length;
   // The floating control bar floats over the bottom edge: room is kept only while it shows.
-  const rowPad = active && !chromeHidden && !inBrowser ? 'pb-24 short:pb-[4.5rem]' : '';
+  const rowPad =
+    active && !chromeHidden && !inBrowser && !tileFull ? 'pb-24 short:pb-[4.5rem]' : '';
   // The room code floats in the control bar's row (bottom right). On a narrow window the bar moves
   // left to leave it room, so they never overlap and the code stays in the same row.
-  const codeFloating = !inBrowser && !participantsOpen && !chromeHidden;
+  const codeFloating = !inBrowser && !participantsOpen && !chromeHidden && !tileFull;
   // In browser mode nothing may float over the website: the code sits in the call bar's row.
-  const barCode = inBrowser && !participantsOpen && !chromeHidden;
+  const barCode = inBrowser && !participantsOpen && !chromeHidden && !tileFull;
   /** Native tooltips are drawn above the website; the app's own tooltips would be under it. */
   const nativeTitle = (text: string) => (inBrowser ? text : undefined);
 
@@ -390,9 +439,12 @@ export function CallView({
         {notice}
       </p>
     );
-  // While locked the call bar is hidden, so stopping your own share needs its own button.
-  const lockedStop = locked && state.sharing;
   const caption = useCaptionRows(captions);
+  const sendOut = captions?.sendOut;
+  const outRows = JSON.stringify(sendOut ? caption.rows : []);
+  useEffect(() => sendOut?.(JSON.parse(outRows) as CaptionRow[]), [sendOut, outRows]);
+  useEffect(() => () => sendOut?.([]), [sendOut]);
+  const hereRows = sendOut ? [] : caption.rows;
   const compactWindow = useCompactWindow();
   const screenshotNote = screenshot ? SCREENSHOT_NOTES[screenshot] : null;
   const captionsOver = (extra: { full?: boolean; mirror?: boolean; raised?: boolean } = {}) =>
@@ -400,12 +452,13 @@ export function CallView({
       <Captions
         rows={
           screenshotNote
-            ? [...caption.rows.slice(-2), { name: '', tone: 0, text: screenshotNote }]
-            : caption.rows
+            ? [...hereRows.slice(-2), { name: '', tone: 0, text: screenshotNote }]
+            : hereRows
         }
         compact={compactWindow}
         position={captions?.position ?? null}
         onMove={captions?.onMove ?? (() => undefined)}
+        {...(captions?.onDetach && !sendOut && !locked ? { onDetach: captions.onDetach } : {})}
         {...(browser?.setCaptions ? { setCaptions: browser.setCaptions } : {})}
         {...(browser?.onCaptionDrag ? { onCaptionDrag: browser.onCaptionDrag } : {})}
         {...extra}
@@ -420,7 +473,7 @@ export function CallView({
     <ProblemRow
       message={captionProblem.message}
       {...(captionProblem.action === 'settings'
-        ? { actionLabel: 'Open subtitle settings', onAction: captions.onOpenSettings }
+        ? { actionLabel: 'Open caption settings', onAction: captions.onOpenSettings }
         : {})}
     />
   );
@@ -438,16 +491,11 @@ export function CallView({
           ? { captions: (mirror: boolean) => captionsOver({ mirror, raised: onChatGpt }) }
           : {})}
         notice={
-          (state.status !== 'connected' || (notice && !locked) || lockedStop || problemRow) && (
+          (state.status !== 'connected' || (notice && !locked) || problemRow) && (
             <div className="flex shrink-0 flex-wrap items-center justify-center gap-2">
               {statusPill('')}
               {noticePill('min-w-0 truncate')}
               {problemRow}
-              {lockedStop && (
-                <button type="button" onClick={onStopShare} className="btn btn-danger btn-sm">
-                  Stop sharing
-                </button>
-              )}
             </div>
           )
         }
@@ -463,7 +511,7 @@ export function CallView({
         onPointerMove={wake}
         onPointerDown={wake}
         onKeyDown={wake}
-        className="relative flex min-h-0 flex-1 flex-col"
+        className={`flex min-h-0 flex-1 flex-col ${browserFull ? 'fixed inset-x-0 top-(--title-bar) bottom-0 z-30 bg-bg' : 'relative'}`}
       >
         {/* Room code: a floating pill that fades with the control bar, so video gets the full height.
           On a narrow window the control bar shifts left so the code stays in the same row without overlap.
@@ -494,7 +542,9 @@ export function CallView({
           </p>
         )}
         {!inBrowser && problemRow && (
-          <div className={`mb-2 shrink-0 ${maxKey ? 'fixed inset-x-2 top-11 z-40' : ''}`}>
+          <div
+            className={`mb-2 shrink-0 ${maxKey ? 'fixed inset-x-2 top-[calc(var(--title-bar)+0.5rem)] z-40' : ''}`}
+          >
             {problemRow}
           </div>
         )}
@@ -504,7 +554,7 @@ export function CallView({
             'pointer-events-none absolute top-2 left-1/2 z-30 -translate-x-1/2 animate-rise',
           )}
 
-        {!inBrowser && remote.length === 0 && (
+        {!inBrowser && !locked && remote.length === 0 && (
           // In normal flow above the video row, so it can never cover a tile, the share card, the
           // sidebar or the control bar. It is the one status line unless a connection pill is shown.
           <p
@@ -530,7 +580,7 @@ export function CallView({
               }
               className={`relative grid min-h-0 min-w-0 flex-1 auto-rows-fr gap-3 ${stageColumns(stageCount || 1)}`}
             >
-              {captionsOver({ full: maxKey !== null })}
+              {captionsOver({ full: tileFull, raised: tileFull && active && !locked })}
               {watched.map((participant) => (
                 <FitCell fill key={participant.id}>
                   <ShareTile
@@ -589,7 +639,7 @@ export function CallView({
             <div
               className={`relative grid min-h-0 min-w-0 flex-1 auto-rows-fr gap-3 ${columns(count)}`}
             >
-              {captionsOver({ full: maxKey !== null })}
+              {captionsOver({ full: tileFull, raised: tileFull && active && !locked })}
               {state.participants.map((participant) => (
                 <FitCell fill key={participant.id}>
                   <VideoTile
@@ -620,13 +670,16 @@ export function CallView({
             <ShareAudio key={participant.id} participant={participant} muted={soundMuted} />
           ))}
 
+        {fullTile}
         <LensFilter />
         {/* Floating control bar: shows on movement, hides when idle, takes no space of its own.
           The icons show their own state (gold = on, slashed = off). Keyboard focus keeps it open. */}
         <div
           data-testid="control-bar"
-          hidden={chromeHidden}
-          className={`pointer-events-none z-40 justify-center transition-opacity duration-300 focus-within:opacity-100 ${chromeHidden ? 'hidden' : 'flex'} ${inBrowser ? 'relative shrink-0 pt-1' : 'absolute inset-x-0 bottom-2'} ${codeFloating || barCode ? 'max-[1000px]:pr-44' : ''} ${active ? 'opacity-100' : 'opacity-0'}`}
+          hidden={barHidden}
+          onMouseEnter={() => setBarHeld(true)}
+          onMouseLeave={() => setBarHeld(false)}
+          className={`pointer-events-none z-40 justify-center transition-opacity duration-300 focus-within:opacity-100 ${barHidden ? 'hidden' : 'flex'} ${inBrowser ? `relative shrink-0 pt-1 ${browserFull ? 'pb-1' : ''}` : `${tileFull ? 'fixed' : 'absolute'} inset-x-0 bottom-2`} ${codeFloating || barCode ? 'max-[1000px]:pr-44' : ''} ${active ? 'opacity-100' : 'opacity-0'}`}
         >
           <div
             role="toolbar"

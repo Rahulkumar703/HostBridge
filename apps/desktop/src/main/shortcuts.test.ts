@@ -33,6 +33,17 @@ describe('registerToggleShortcut', () => {
     expect(win.focus).toHaveBeenCalledTimes(1);
   });
 
+  it('hides everything when only another window is on screen, and brings all back', () => {
+    const { registry, win, state, press } = setup();
+    registerToggleShortcut(win, registry, 'Control+\\', true, () => state.visible);
+    state.minimized = true; // the browser's own window is still there
+    press();
+    expect(win.hide).toHaveBeenCalledTimes(1);
+    press();
+    expect(win.restore).toHaveBeenCalledTimes(1);
+    expect(win.show).toHaveBeenCalledTimes(1);
+  });
+
   it('frees the key when switched off, registers it again when switched on', () => {
     const t = setup();
     const toggle = registerToggleShortcut(t.win, t.registry);

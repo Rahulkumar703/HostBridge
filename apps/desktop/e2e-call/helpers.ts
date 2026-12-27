@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { cleanLocalDatabase } from './global-setup';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -21,11 +21,19 @@ export interface Client {
   consoleErrors: string[];
 }
 
+/** Saved settings for a test. No auto copy: the clipboard belongs to the person at this PC. */
+export const writeTestSettings = (userData: string, settings: object): void =>
+  writeFileSync(
+    join(userData, 'window-settings.json'),
+    JSON.stringify({ subtitlePrefs: { autoCopyLines: false }, ...settings }),
+  );
+
 /** Starts one app instance with its own user-data folder and fake camera and microphone. */
 export async function launchClient(
   options: { extraArgs?: string[]; prepareUserData?: (userData: string) => void } = {},
 ): Promise<Client> {
   const userData = mkdtempSync(join(tmpdir(), 'hostbridge-e2e-'));
+  writeTestSettings(userData, {});
   options.prepareUserData?.(userData);
   const switches = [
     ...(options.extraArgs ?? []),

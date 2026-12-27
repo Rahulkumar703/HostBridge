@@ -63,6 +63,7 @@ test('starts with secure defaults and shows app info', async () => {
     'history', // grouped room-history methods
     'updates', // grouped auto-update methods
     'browser', // grouped browser mode methods (ADR-0033)
+    'floats', // the browser and the subtitles in windows of their own (ADR-0039)
     'openLogs', // opens the fixed log folder; takes nothing from the page
     'openExternalLink', // opens a help page from a fixed list, by id only
     'log', // one-way log line to the main process (schema-checked)

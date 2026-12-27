@@ -45,10 +45,31 @@ describe('what the captions show', () => {
     const view = render(
       <Harness {...source([], { status: { state: 'downloading', percent: 40 } })} />,
     );
-    expect(screen.getByText('Downloading subtitle model… 40%')).toBeTruthy();
-    expect(screen.getByText('Downloading subtitle model')).toBeTruthy();
+    expect(screen.getByText('Downloading speech model… 40%')).toBeTruthy();
+    expect(screen.getByText('Downloading speech model')).toBeTruthy();
     view.rerender(<Harness {...source([], { status: { state: 'on' } })} />);
     expect(screen.queryByText(/Downloading/)).toBeNull();
+  });
+
+  it('has a button for a window of its own only where it can move', () => {
+    const rows = [{ name: '', tone: 0, text: 'hello' }];
+    const onDetach = vi.fn();
+    const props = { rows, compact: false, position: null, onMove: vi.fn() };
+    const view = render(<Captions {...props} onDetach={onDetach} />);
+    const button = screen.getByRole('button', { name: 'Captions in their own window' });
+    fireEvent.click(button);
+    expect(onDetach).toHaveBeenCalledTimes(1);
+    view.rerender(<Captions {...props} />);
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('shows only icons while the words are on their way, next to what was said', () => {
+    const view = render(<Harness {...source([line(1, 'Sam', 'hello')], { listening: ['mic'] })} />);
+    const icons = screen.getByRole('img', { name: 'Listening' });
+    expect(icons.textContent).toBe('');
+    expect(texts()).toEqual(['hello']);
+    view.rerender(<Harness {...source([line(1, 'Sam', 'hello')])} />);
+    expect(screen.queryByRole('img', { name: 'Listening' })).toBeNull();
   });
 
   it('names nobody while one person speaks', () => {
@@ -80,7 +101,7 @@ describe('what the captions show', () => {
     vi.useFakeTimers();
     render(<Harness {...source([], { status: { state: 'loading' } })} />);
     act(() => void vi.advanceTimersByTime(20_000));
-    expect(texts()).toEqual(['Getting subtitles ready…']);
+    expect(texts()).toEqual(['Getting captions ready…']);
   });
 
   it('uses no classes that depend on the window size', () => {

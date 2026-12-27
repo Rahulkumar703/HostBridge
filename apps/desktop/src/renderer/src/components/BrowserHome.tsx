@@ -43,7 +43,7 @@ export function BrowserHome({ navigate }: { navigate(address: string): Promise<b
               setText(event.target.value);
               clear();
             }}
-            className="field-glass w-full !rounded-full !py-3 !pr-5 !pl-12 text-base short:!py-2"
+            className="bar-field py-3 pr-5 pl-12 text-base short:py-2"
           />
         </form>
         {refused && (

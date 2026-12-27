@@ -130,6 +130,8 @@ export interface SubtitlesApi extends SubtitleCloudApi {
   pushPcm(sourceId: string, pcm: Int16Array): void;
   /** One final line per spoken phrase (never partial). */
   onText(listener: (text: SubtitleText) => void): () => void;
+  /** Someone started or stopped speaking; the words come later. */
+  onListening(listener: (event: SubtitleListening) => void): () => void;
   /** All models and the selected one. Does not start recognition. */
   listModels(): Promise<SubtitleModelsState>;
   /** Saves the choice; takes effect when subtitles next start. Rejects unknown ids. */

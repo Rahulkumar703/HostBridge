@@ -149,6 +149,46 @@ describe('chat page script', () => {
     expect(await run()).toBe('no-composer');
   });
 
+  // As chatgpt.com serves it to people who are not signed in (2026-12-27).
+  const SIGNED_OUT = `<form data-mobile-composer><textarea id="mobile-composer-prompt" name="prompt"></textarea>
+    <button type="submit" data-composer-submit aria-label="Send message" aria-disabled="true"></button></form>`;
+  // A box nobody has seen yet, next to an old message that is being edited.
+  const UNKNOWN = `<form><textarea id="new"></textarea><button type="button" aria-label="Send"></button></form>
+    <article><form><textarea>old</textarea><button aria-label="Send"></button></form></article>`;
+
+  it.each([
+    ['signed out', SIGNED_OUT, '#mobile-composer-prompt'],
+    ['unknown', UNKNOWN.replace('aria-label', 'aria-disabled="true" aria-label'), '#new'],
+  ])('finds the message box: %s', async (_name, html, selector) => {
+    dom.document.body.innerHTML = html;
+    const button = $('form button') as Element & { setAttribute(k: string, v: string): void };
+    const clicked = vi.fn((event?: { preventDefault(): void }) => event?.preventDefault());
+    button.addEventListener('click', clicked);
+    dom.document.execCommand = (_command: string, _ui: boolean, text: string) => {
+      $(selector).value += text;
+      button.setAttribute('aria-disabled', 'false');
+      return true;
+    };
+    expect(await run()).toBe('ok');
+    expect($(selector).value).toBe('hello');
+    expect(clicked).toHaveBeenCalledTimes(1);
+  });
+
+  it('knows the human check of Cloudflare from a page without a message box', async () => {
+    dom.document.body.innerHTML = '<p>hi</p>';
+    expect(await run()).toBe('no-composer');
+    dom.document.body.innerHTML = '<iframe src="/cdn-cgi/challenge-platform/h/g/x"></iframe>';
+    expect(await run()).toBe('human-check');
+  });
+
+  it('waits while the signed-out page answers', async () => {
+    dom.document.body.innerHTML = SIGNED_OUT.replace(
+      'aria-label="Send message"',
+      'data-stop-generating aria-label="Arrêter"',
+    );
+    expect(await run()).toBe('busy');
+  });
+
   it('fills a plain textarea when editing commands do nothing', async () => {
     dom.document.execCommand = () => false;
     page('', '<textarea id="prompt-textarea" name="prompt-textarea"></textarea>');
